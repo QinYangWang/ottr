@@ -1,7 +1,10 @@
 package native
 
 import (
+	"context"
+	"sync"
 	"testing"
+	"time"
 
 	"ottr/internal/asr"
 )
@@ -61,4 +64,65 @@ func TestLiveWarningIsNotALine(t *testing.T) {
 	if a.liveWarn != "" {
 		t.Errorf("text did not clear the warning: %q", a.liveWarn)
 	}
+}
+
+// Live translation is opt-in, costs one request per finalized line, and drops
+// the line when the target language changes so it is never shown stale.
+func TestLiveTranslationFollowsFinalLines(t *testing.T) {
+	a := &App{}
+	var mu sync.Mutex
+	calls := 0
+	a.liveTranslator = func(_ context.Context, texts []string, source, target string) ([]string, error) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		return []string{"[" + target + "] " + texts[0]}, nil
+	}
+	a.trLang = "en"
+	a.liveTranslate = true
+
+	a.reviseLive(asr.LiveSubtitle{Utterance: 1, Text: "你好"})
+	a.drain()
+	if got := callCount(&mu, &calls); got != 0 {
+		t.Fatalf("a line still being spoken was translated: %d calls", got)
+	}
+
+	a.reviseLive(asr.LiveSubtitle{Utterance: 1, Text: "你好，世界", Final: true})
+	waitLive(t, a, func() bool { return a.liveTrans[1].translated != "" })
+	if got := a.liveTrans[1].translated; got != "[en] 你好，世界" {
+		t.Fatalf("translated line is %q", got)
+	}
+
+	// The same final revision again must not ask a second time.
+	a.reviseLive(asr.LiveSubtitle{Utterance: 1, Text: "你好，世界", Final: true})
+	a.drain()
+	if got := callCount(&mu, &calls); got != 1 {
+		t.Fatalf("the same line was translated twice: %d calls", got)
+	}
+
+	a.trLang = "zh"
+	a.restartLiveTranslation()
+	waitLive(t, a, func() bool { return a.liveTrans[1].translated == "[zh] 你好，世界" })
+	if got := callCount(&mu, &calls); got != 2 {
+		t.Fatalf("changing the language did not translate the line again: %d calls", got)
+	}
+}
+
+func callCount(mu *sync.Mutex, n *int) int {
+	mu.Lock()
+	defer mu.Unlock()
+	return *n
+}
+
+func waitLive(t *testing.T, a *App, done func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		a.drain()
+		if done() {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("the live translation did not arrive")
 }

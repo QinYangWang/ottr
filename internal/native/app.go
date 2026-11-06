@@ -3,7 +3,9 @@
 package native
 
 import (
+	"context"
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 
@@ -48,13 +50,15 @@ type App struct {
 	thumbLoading    map[int64]bool
 
 	// The library.
-	media      []library.Media
-	query      string
-	sel        int64
-	tab        int
-	err        string
-	renameID   int64
-	renameText string
+	media             []library.Media
+	query             string
+	sel               int64
+	tab               int
+	err               string
+	renameID          int64
+	renameText        string
+	renameSpeakerID   int
+	renameSpeakerText string
 
 	// The recording pane.
 	sources     []capture.Source
@@ -80,28 +84,46 @@ type App struct {
 	pausedTotal     time.Duration
 	liveWarn        string // why live text is behind, when it is
 	late            []liveLine
-	preview         *ui.Bitmap
-	previewW        int
-	previewH        int
-	previewAt       time.Time
+
+	// Translation of the provisional transcript: what each finalized line
+	// became in trLang, the requests in flight, and a generation that drops
+	// results a switch or a language change made stale.
+	liveTranslate  bool
+	liveTrans      map[int64]liveTranslation
+	liveTransBusy  map[int64]bool
+	liveTransErr   string
+	liveTransGen   int64
+	liveTranslator func(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error)
+	preview        *ui.Bitmap
+	previewW       int
+	previewH       int
+	previewAt      time.Time
 
 	// Playback belongs to the selected media and is closed before switching.
 	playback    playback
 	playbackGen int64
+	muted       bool
 
 	// The session shown, and its three tabs.
-	transcript      asr.Transcript
-	segs            []asr.Segment
-	trLoaded        bool
-	lang            string // the language the transcript says it is in
-	trLang          string
-	trans           translate.Translation
-	transLang       string
-	transLoading    bool
-	showTranslation bool
-	sum             summary.Summary
-	sumLoaded       bool
-	segQuery        string
+	transcript            asr.Transcript
+	segs                  []asr.Segment
+	trLoaded              bool
+	lang                  string // the language the transcript says it is in
+	trLang                string
+	trans                 translate.Translation
+	transLang             string
+	transLoading          bool
+	showTranslation       bool
+	subtitleSettingsOpen  bool
+	languageMenuOpen      bool
+	transcriptionMenuOpen bool
+	translationMenuOpen   bool
+	styleMenuOpen         bool
+	defaultLanguage       string
+	subtitleFontSize      float32
+	sum                   summary.Summary
+	sumLoaded             bool
+	segQuery              string
 
 	// job is background work over the media shown: what it does, how far it
 	// has come, and what became of it.
@@ -117,11 +139,20 @@ type App struct {
 	modelLoaded  bool
 	modelLoading bool
 
-	// Provider settings, read when the Settings window opens them.
-	transCfg    translate.Settings
-	loadedTrans bool
-	sumCfg      summary.Settings
-	loadedSum   bool
+	// Provider settings, read when the Settings window opens them. The page
+	// edits what translation and summaries share; the transcript menu still
+	// picks between the free and the AI translator.
+	transCfg       translate.Settings
+	loadedTrans    bool
+	provider       providerSettings
+	loadedProvider bool
+
+	// The speaker library: voices heard across recordings, and the row being
+	// renamed.
+	speakerLib      []asr.Speaker
+	loadedSpeakers  bool
+	speakerEditID   int
+	speakerEditText string
 
 	confirmDel bool
 	delID      int64
@@ -145,6 +176,13 @@ type liveLine struct {
 	final     bool
 }
 
+// liveTranslation is a translated live line and the text it was made from, so
+// that a revised final line is translated again instead of kept stale.
+type liveTranslation struct {
+	text       string
+	translated string
+}
+
 // View returns the window's content.
 func View(a *App) *ui.Content { return ui.View(a.view) }
 
@@ -152,13 +190,21 @@ func View(a *App) *ui.Content { return ui.View(a.view) }
 func (a *App) Begin(win *mygo.Window) {
 	a.win = win
 	a.trLang = "en"
+	a.renameSpeakerID = -1
+	a.speakerEditID = -1
 	if a.Prefs != nil {
 		if source := a.Prefs.Get(settings.Theme); source != "" {
 			a.theme = source
 		}
 		a.language = a.Prefs.Get(settings.Language)
 		a.font = a.Prefs.Get(settings.Font)
+		a.defaultLanguage = a.Prefs.Get(settings.TranscriptionLanguage)
+		a.subtitleFontSize = 14
+		if size, err := strconv.ParseFloat(a.Prefs.Get(settings.SubtitleFontSize), 32); err == nil && size >= 10 && size <= 24 {
+			a.subtitleFontSize = float32(size)
+		}
 	}
+	a.lang = a.defaultLanguage
 	a.reload()
 	a.loadAudioDevices()
 	if srcs, err := a.Rec.Sources(); err != nil {
@@ -387,11 +433,13 @@ func (a *App) mirror(c *ui.Context) {
 	case a.recording && !st.Recording && !a.busy:
 		// Stopped by something other than this window's Stop button.
 		a.recording, a.late, a.preview = false, nil, nil
+		a.resetLiveTranslation()
 		a.reload()
 		a.showLatest()
 		a.showPreview()
 	case st.Recording && !a.recording:
 		a.recording, a.startedAt, a.late, a.preview = true, st.StartedAt, nil, nil
+		a.resetLiveTranslation()
 		a.recordingPaused, a.pauseStarted, a.pausedTotal = false, time.Time{}, 0
 	}
 	if !a.recording {
@@ -454,6 +502,9 @@ func (a *App) reviseLive(sub asr.LiveSubtitle) {
 		a.late[i].text, a.late[i].at, a.late[i].final = sub.Text, at, sub.Final
 	} else {
 		a.late = append(a.late, liveLine{at: at, utterance: sub.Utterance, text: sub.Text, final: sub.Final})
+	}
+	if sub.Final {
+		a.translateLiveLine(sub.Utterance, sub.Text)
 	}
 	// Keep the newest six finalized lines. Provisional ones do not count, so
 	// the line being spoken is never scrolled away.
@@ -623,12 +674,16 @@ func (a *App) forget() {
 	a.closePlayback()
 	a.sel = 0
 	a.renameID, a.renameText = 0, ""
+	a.renameSpeakerID, a.renameSpeakerText = -1, ""
 	a.transcript, a.segs = asr.Transcript{}, nil
 	a.trLoaded, a.sumLoaded = false, false
 	a.trans, a.sum = translate.Translation{}, summary.Summary{}
 	a.transLang, a.segQuery = "", ""
 	a.showTranslation = false
-	a.lang = ""
+	a.subtitleSettingsOpen = false
+	a.languageMenuOpen, a.transcriptionMenuOpen = false, false
+	a.translationMenuOpen, a.styleMenuOpen = false, false
+	a.lang = a.defaultLanguage
 }
 
 // pending reports whether something the window shows is still being worked

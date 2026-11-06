@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/ui"
 
@@ -117,6 +118,9 @@ func (a *App) openPlaybackAt(m library.Media, position time.Duration, resume boo
 			if err == nil {
 				sound = audio.NewPlayer(pcm)
 				sound.Seek(position)
+				if a.muted {
+					audio.SetVolume(0)
+				}
 			} else {
 				if video != nil {
 					video.Close()
@@ -183,7 +187,7 @@ func (a *App) playbackPlaying() bool {
 }
 
 func (a *App) nativePlayerStage(c *ui.Context, t *ui.Theme, m library.Media) {
-	ui.Column(c).FillWidth().Clip().
+	ui.Column(c).FillWidth().Radius(16).Clip().
 		BorderWidth(1).BorderColor(t.Border).Children(func() {
 		from, to := mediaBackdrop(t.Dark)
 		ratio := float32(16.0 / 9.0)
@@ -216,48 +220,80 @@ func (a *App) nativePlayerStage(c *ui.Context, t *ui.Theme, m library.Media) {
 				}
 			}
 		})
-		a.playbackControls(c, t, m)
+		ui.Column(c).Attach(ui.AnchorBottomLeft, ui.AnchorBottomLeft).FillWidth().
+			Background(ui.RGBA(0, 0, 0, 0.55)).Children(func() {
+			a.playbackControls(c, t, m)
+		})
 	})
 }
 
 func (a *App) playbackControls(c *ui.Context, t *ui.Theme, m library.Media) {
-	ui.Column(c).Background(playerBar(t)).Children(func() {
-		ui.Row(c).Padding(t.Space(2), t.Space(3)).Gap(t.Space(3)).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).Children(func() {
+		ui.Row(c).Padding(t.Space(1), t.Space(2), 0, t.Space(2)).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
 			if m.Source != "screenshot" {
 				label := a.tr("Play")
 				icon := iconPlay
 				if a.playback.id == m.ID && a.playbackPlaying() {
 					label, icon = a.tr("Pause"), iconPause
 				}
-				btn := ui.ButtonBase(c).Label(label).Tooltip(label).Gap(t.Space(1.5)).TextColor(onMedia()).Shrink(0)
-				btn.Children(func() {
-					ui.Icon(c, icon).FontSize(t.FontSize + 1)
-					ui.Text(c, label).FontSize(t.FontSize - 2)
-				})
-				if btn.Clicked() {
-					a.togglePlayback(m)
-				}
-				a.playbackSeekSlider(c, t, m)
-			} else {
-				ui.Icon(c, iconScreen).FontSize(t.FontSize + 1).TextColor(onMedia())
+				a.playbackIconButton(c, t, icon, label, func() { a.togglePlayback(m) })
 			}
 			ui.Text(c, fmtDuration(a.playbackPosition(m).Milliseconds())+" / "+fmtDuration(m.DurationMs)).
-				FontSize(t.FontSize - 2).TextColor(onMedia()).Opacity(0.9).FontFeatures("tnum").SingleLine().Shrink(0)
+				FontSize(t.FontSize - 2).TextColor(onMedia()).FontFeatures("tnum").SingleLine().Shrink(0)
+			ui.Spacer(c)
+			if m.Source == "screenshot" {
+				ui.Text(c, a.tr("Still image")).FontSize(t.FontSize - 3).TextColor(onMedia()).Opacity(0.8)
+				return
+			}
+			volumeIcon := iconSpeaker
+			if a.muted {
+				volumeIcon = iconVolumeX
+			}
+			a.playbackIconButton(c, t, volumeIcon, a.tr("Mute"), a.toggleMute)
+			a.playbackIconButton(c, t, iconFullscreen, a.tr("Enter full screen"), func() {
+				if a.win != nil {
+					a.win.ToggleFullScreen()
+				}
+			})
+			more := ui.ButtonBase(c).Label(a.tr("More actions")).Tooltip(a.tr("More actions")).
+				Padding(t.Space(1.5)).Radius(t.Radius).TextColor(onMedia())
+			more.Children(func() { ui.Icon(c, iconMore).FontSize(t.FontSize + 2) })
+			more.Menu(func(mn *ui.Menu) {
+				if mn.Item(a.tr("Show the file")).Chosen() {
+					mygo.Shell.ShowItemInFolder(m.Path)
+				}
+			})
 		})
-		note := ""
-		switch {
-		case m.Source == "screenshot":
-			note = a.tr("Still image")
-		case a.playback.id == m.ID && a.playback.err != "":
-			note = a.playback.err
-		}
-		if note != "" {
-			ui.Row(c).Padding(0, t.Space(3), t.Space(2)).Children(func() {
-				ui.Text(c, note).FontSize(t.FontSize - 3).TextColor(onMedia()).Opacity(0.8).
-					SingleLine().MinWidth(0).Tooltip(note)
+		if a.playback.id == m.ID && a.playback.err != "" {
+			ui.Row(c).Padding(0, t.Space(3), t.Space(1)).Children(func() {
+				ui.Text(c, a.playback.err).FontSize(t.FontSize - 3).TextColor(onMedia()).Opacity(0.8).
+					SingleLine().MinWidth(0).Tooltip(a.playback.err)
 			})
 		}
+		if m.Source != "screenshot" {
+			a.playbackSeekSlider(c, t, m)
+		}
 	})
+}
+
+func (a *App) playbackIconButton(c *ui.Context, t *ui.Theme, icon *ui.SVG, label string, onClick func()) {
+	button := ui.ButtonBase(c).Label(label).Tooltip(label).Padding(t.Space(1.5)).Radius(t.Radius).TextColor(onMedia())
+	button.Children(func() { ui.Icon(c, icon).FontSize(t.FontSize + 2) })
+	if button.Hovered() {
+		button.Background(ui.RGBA(255, 255, 255, 0.14))
+	}
+	if button.Clicked() {
+		onClick()
+	}
+}
+
+func (a *App) toggleMute() {
+	a.muted = !a.muted
+	if a.muted {
+		audio.SetVolume(0)
+	} else {
+		audio.SetVolume(1)
+	}
 }
 
 // playbackSeekSlider draws its own high-contrast track because the player bar
@@ -271,10 +307,10 @@ func (a *App) playbackSeekSlider(c *ui.Context, t *ui.Theme, m library.Media) {
 	}
 	duration := float64(m.DurationMs) / 1000
 	slider := ui.SliderBase(c, &a.playback.seekSeconds, 0, duration).
-		Label(a.tr("Playback position")).Grow(1).MinWidth(60).Height(20).PaddingX(7)
+		Label(a.tr("Playback position")).Grow(1).MinWidth(60).Height(18)
 	fraction := float32(a.playback.seekSeconds / duration)
 	slider.Draw(func(p *ui.Painter, r ui.Rect) {
-		const inset = float32(7)
+		const inset = float32(0)
 		x, width := r.X+inset, r.W-2*inset
 		y := r.Y + r.H/2 - 2
 		p.Fill(ui.Rect{X: x, Y: y, W: width, H: 4}, ui.RGBA(255, 255, 255, 0.22), 2)

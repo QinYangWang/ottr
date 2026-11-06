@@ -99,6 +99,7 @@ func Select[T comparable](c *ui.Context, t *ui.Theme, selected *T, options []Sel
 		ui.PopoverBase(c, root, open, func(panel ui.Element) {
 			panel.Width(root.Bounds().W).Padding(t.Space(1)).Radius(0, 0, t.Radius, t.Radius).
 				Background(t.Surface).BorderWidth(0, 1, 1, 1).BorderColor(t.Border).Clip()
+			panel.Shadow(0, 8, 40, 0, ui.RGBA(0, 0, 0, 0.05)).Shadow(0, 12, 32, -16, ui.RGBA(0, 0, 0, 0.15))
 			ui.Scroll(c).MaxHeight(280).Children(func() {
 				ui.Column(c).Role(ui.RoleRadioGroup).Label(accessibility).Children(func() {
 					items := make([]ui.Element, len(options))

@@ -21,6 +21,9 @@ import (
 	"ottr/internal/translate"
 )
 
+// settingsSnapshotHeight captures a settings page whole, like docs/design does.
+const settingsSnapshotHeight = 1050
+
 // TestPreview draws the window to PNG files for looking at by hand. It is off
 // unless OTTR_PREVIEW names the folder to write them to.
 func TestPreview(t *testing.T) {
@@ -51,12 +54,12 @@ func TestPreview(t *testing.T) {
 	sumSvc.Open(db)
 
 	// Two models on disk, one of them broken.
-	for _, name := range []string{"sherpa-onnx-streaming-zipformer-zh-14M", "zipformer-en-20M"} {
+	for _, name := range []string{"sherpa-onnx-sense-voice-zh-en-ja-ko-yue", "funasr-nano-int8"} {
 		modelDir := filepath.Join(modelsDir, name)
 		if err := os.MkdirAll(modelDir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		for _, f := range []string{"tokens.txt", "encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx"} {
+		for _, f := range []string{"tokens.txt", "model.int8.onnx"} {
 			if err := os.WriteFile(filepath.Join(modelDir, f), make([]byte, 5<<20), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -100,6 +103,17 @@ func TestPreview(t *testing.T) {
 			VALUES (?, ?, ?, ?, ?)`, trID, i+1, i*4200, i*4200+3900, text); err != nil {
 			t.Fatal(err)
 		}
+	}
+
+	// Two voices in the speaker library, so the page has rows to show.
+	for _, name := range []string{"Speaker 1", "Speaker 2"} {
+		if _, err := db.Exec(`INSERT INTO speaker (name, embedding, created_at) VALUES (?, x'00000000', ?)`,
+			name, now.Format(time.RFC3339)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`UPDATE segment SET speaker = CASE WHEN idx % 2 = 1 THEN 1 ELSE 2 END`); err != nil {
+		t.Fatal(err)
 	}
 
 	a := &App{Lib: lib, Rec: &capture.Recorder{Lib: lib, Dir: t.TempDir()}, ASR: asrSvc, Trans: trSvc, Sum: sumSvc, Jobs: js, MM: mm}
@@ -173,16 +187,28 @@ func TestPreview(t *testing.T) {
 	a.libraryGridView = false
 	a.openDetail(id)
 	shot("01-session")
+	a.subtitleSettingsOpen = true
+	shot("18-settings-main")
+	a.transcriptionMenuOpen = true
+	shot("19-settings-transcription")
+	a.transcriptionMenuOpen = false
+	a.languageMenuOpen = true
+	shot("20-settings-language")
+	a.closeSettingsMenus()
 
-	tt = ui.NewTester(a.settingsView, settingsWidth, settingsHeight)
+	tt = ui.NewTester(a.settingsView, settingsWidth, settingsSnapshotHeight)
 	tt.SetTitleBar(ui.TitleBar{Height: titleBarHeight, Right: 138})
 	a.settingsTab = 0
-	shot("02-settings-appearance")
+	shot("07-settings-appearance")
 	a.settingsTab = 1
-	shot("03-settings-transcription")
+	shot("08-settings-transcription")
 	a.settingsTab = 2
-	a.loadedTrans = true
-	shot("04-settings-translation")
+	a.loadedProvider = true
+	a.provider = providerSettings{
+		BaseURL: "https://api.deepseek.com/v1", Model: "deepseek-chat",
+		TranslatePrompt: translate.DefaultPrompt, SummaryPrompt: summary.DefaultPrompt,
+	}
+	shot("09-settings-provider")
 	tt = mainTT
 	a.tab = 0
 	shot("06-sidebar")
@@ -217,11 +243,10 @@ func TestPreview(t *testing.T) {
 	}
 
 	tt.SetDark(false)
-	tt = ui.NewTester(a.settingsView, settingsWidth, settingsHeight)
+	tt = ui.NewTester(a.settingsView, settingsWidth, settingsSnapshotHeight)
 	tt.SetTitleBar(ui.TitleBar{Height: titleBarHeight, Right: 138})
 	a.settingsTab = 3
-	a.loadedSum = true
-	shot("09-settings-summary")
+	shot("06-settings-speakers")
 }
 
 // deskPicture is a stand-in for the frame the previewer draws: something with
@@ -286,6 +311,9 @@ func TestPreviewRecording(t *testing.T) {
 	a.preview = ui.NewBitmap(deskPicture())
 	a.previewW, a.previewH = 640, 360
 	a.late = []liveLine{{at: 4000, utterance: 1, text: "The compact preview keeps its own aspect ratio.", final: true}}
+	a.trLang = "en"
+	a.liveTranslate = true
+	a.liveTrans = map[int64]liveTranslation{1: {text: a.late[0].text, translated: "紧凑预览保持自己的宽高比。"}}
 	tt = ui.NewTester(func(c *ui.Context) {
 		t := a.applyTheme(c)
 		ui.Column(c).Fill().Children(func() {

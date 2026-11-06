@@ -41,16 +41,22 @@ var (
 	iconTrash  = loadIcon("trash-2")
 	// download: the export menu of a tab.
 	iconDownload = loadIcon("download")
-	// play and pause: the player in the detail page.
-	iconPlay  = loadIcon("play")
-	iconPause = loadIcon("pause")
+	// play, pause, fullscreen and more: the player in the detail page.
+	iconPlay       = loadIcon("play")
+	iconPause      = loadIcon("pause")
+	iconFullscreen = loadIcon("maximize")
+	iconVolumeX    = loadIcon("volume-x")
+	iconMore       = loadIcon("more-vertical")
 	// Library's empty state, layout switch and right-panel toggle.
 	iconLibrary    = loadIcon("library")
 	iconGrid       = loadIcon("layout-grid")
 	iconList       = loadIcon("list")
 	iconPanelOpen  = loadIcon("panel-left-open")
 	iconPanelClose = loadIcon("panel-left-close")
-	// languages and file-text: the Settings window's last two sections.
+	// languages and file-text: the two tabs outside Settings' own pages.
 	iconLanguages = loadIcon("languages")
 	iconSummary   = loadIcon("file-text")
+	// server and users: Settings' provider and speaker sections.
+	iconProvider = loadIcon("server")
+	iconSpeakers = loadIcon("users")
 )

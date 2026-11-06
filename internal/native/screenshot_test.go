@@ -9,6 +9,18 @@ import (
 	"ottr/internal/capture"
 )
 
+func TestStartRecordingShowsSpinnerInButton(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.sources = []capture.Source{{ID: "screen", Kind: "screen", Name: "Full screen"}}
+	a.pickSource()
+	a.busy = true
+	tt := ui.NewTester(a.view, CompactWidth, CompactHeight)
+	tt.Frame()
+	if !tt.HasText("Starting…") || tt.HasText("Working…") {
+		t.Fatalf("start loading is not inside the button: %q", tt.Texts())
+	}
+}
+
 // The recording form offers a Screenshot button beside Start, and it reports
 // the backend's failure instead of pretending a file was made.
 func TestScreenshotButton(t *testing.T) {

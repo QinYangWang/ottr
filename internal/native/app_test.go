@@ -109,6 +109,11 @@ func TestWindowShowsTranscript(t *testing.T) {
 	if !tt.HasText("No summary yet") {
 		t.Errorf("the Summary tab says %q", tt.Texts())
 	}
+	a.subtitleSettingsOpen = true // the title bar has a separate Settings button
+	tt.Frame()
+	if !tt.HasText("Transcription model") {
+		t.Fatalf("the playback Settings menu has no model settings: %q", tt.Texts())
+	}
 	if err := tt.Click("Transcript"); err != nil {
 		t.Fatal(err)
 	}
@@ -377,7 +382,7 @@ func TestSettingsChooseAModel(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		for _, f := range []string{"tokens.txt", "encoder.onnx", "decoder.onnx", "joiner.onnx"} {
+		for _, f := range []string{"tokens.txt", "model.int8.onnx"} {
 			if err := os.WriteFile(filepath.Join(dir, f), []byte("dummy"), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -392,14 +397,14 @@ func TestSettingsChooseAModel(t *testing.T) {
 	if err := tt.Click("Transcription"); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 40 && !tt.HasText("zzz-model"); i++ {
+	for i := 0; i < 40 && !tt.HasText("SenseVoice"); i++ {
 		time.Sleep(5 * time.Millisecond)
 		tt.Frame()
 	}
-	if !tt.HasText("aaa-model") || !tt.HasText("zzz-model") {
+	if !tt.HasText("SenseVoice") {
 		t.Fatalf("the installed models are not listed: %q", tt.Texts())
 	}
-	if !tt.HasText("missing tokens.txt") {
+	if !tt.HasText("not a supported SenseVoice, FunASR Nano or Qwen3 ASR model") {
 		t.Errorf("the unusable folder does not say why: %q", tt.Texts())
 	}
 	// Without a choice the first valid model is the one in use; the other is
@@ -636,6 +641,23 @@ func TestMainWindowExpandsLibrary(t *testing.T) {
 	tt.Frame()
 	if tt.HasText("Transcript") || !tt.HasText("standup") {
 		t.Errorf("back did not return to the library: %q", tt.Texts())
+	}
+}
+
+func TestRecordingSettingsTab(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.recording = true
+	a.startedAt = time.Now()
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.recorderPage(c, a.applyTheme(c))
+	}, CompactWidth, CompactHeight)
+	tt.Frame()
+	if err := tt.Click("Settings"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Transcription model") {
+		t.Fatalf("the recording Settings menu has no model settings: %q", tt.Texts())
 	}
 }
 

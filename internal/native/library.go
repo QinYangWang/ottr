@@ -15,7 +15,7 @@ import (
 	"ottr/internal/capture"
 	"ottr/internal/jobs"
 	"ottr/internal/library"
-	"ottr/ui/native/kit"
+	"ottr/internal/native/kit"
 )
 
 // sidebar is the recording form. Beside an expanded library it keeps its
@@ -81,7 +81,18 @@ func (a *App) startBar(c *ui.Context, t *ui.Theme) {
 	}
 	ui.Column(c).Padding(t.Space(2.5), t.Space(4), t.Space(3), t.Space(4)).Gap(t.Space(2)).Children(func() {
 		ui.Row(c).Gap(t.Space(2)).Children(func() {
-			if ui.PrimaryButton(c, a.tr("Start recording")).Disabled(a.busy).Grow(1).Clicked() {
+			start := ui.PrimaryButton(c, "").Label(a.tr("Start recording")).Disabled(a.busy).Grow(1)
+			start.Children(func() {
+				ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+					if a.busy {
+						ui.Spinner(c).Label(a.tr("Starting"))
+						ui.Text(c, a.tr("Starting…"))
+					} else {
+						ui.Text(c, a.tr("Start recording"))
+					}
+				})
+			})
+			if start.Clicked() {
 				a.startRecording()
 			}
 			if ui.Button(c, a.tr("Screenshot")).Tooltip(a.tr("Save a PNG of the source")).
@@ -89,12 +100,6 @@ func (a *App) startBar(c *ui.Context, t *ui.Theme) {
 				a.takeScreenshot()
 			}
 		})
-		if a.busy {
-			ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-				ui.Spinner(c).Label(a.tr("Working"))
-				ui.Text(c, a.tr("Working…")).FontSize(t.FontSize - 2).TextColor(t.TextMuted)
-			})
-		}
 	})
 }
 

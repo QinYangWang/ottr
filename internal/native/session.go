@@ -33,7 +33,7 @@ func langName(code string) string {
 // langChoices are the spoken languages the user can set, in the order the
 // select shows them: what was detected first, then the ones this app knows.
 func (a *App) langChoices() (names, codes []string) {
-	names = append(names, a.tr("Detected"))
+	names = append(names, a.tr("Auto"))
 	codes = append(codes, asr.DefaultLanguage)
 	for _, l := range langs {
 		names = append(names, l.name)
@@ -44,7 +44,7 @@ func (a *App) langChoices() (names, codes []string) {
 
 func (a *App) langLabel(code string) string {
 	if code == "" || code == asr.DefaultLanguage {
-		return a.tr("Detected")
+		return a.tr("Auto")
 	}
 	return langName(code)
 }
@@ -228,6 +228,7 @@ func (a *App) tabs(c *ui.Context, t *ui.Theme, m library.Media) {
 			AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 			ui.Tabs(c, &a.tab, a.tr("Transcript"), a.tr("Summary")).Grow(1)
 			a.exportButton(c, t, m)
+			a.subtitleSettingsButton(c, t, &m)
 		})
 		ui.Column(c).Grow(1).MinHeight(0).Padding(t.Space(3), t.Space(4)).Children(func() {
 			switch a.tab {
@@ -345,7 +346,7 @@ func (a *App) transcriptTab(c *ui.Context, t *ui.Theme, m library.Media) {
 		}
 		rows := a.filteredSegments()
 		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Gap(1).Children(func() {
+			ui.Column(c).Gap(t.Space(2)).Children(func() {
 				if len(rows) == 0 {
 					ui.Text(c, a.tr("Nothing matches that search.")).TextColor(t.TextMuted)
 				}
@@ -358,21 +359,12 @@ func (a *App) transcriptTab(c *ui.Context, t *ui.Theme, m library.Media) {
 				for _, seg := range rows {
 					at := fmtDuration(seg.StartMs)
 					line := ui.ButtonBase(c.Key(seg.ID)).Label(a.tr("Seek to ")+at).Tooltip(a.tr("Seek to ")+at).
-						FillWidth().Padding(t.Space(2), t.Space(2.5)).Radius(t.Space(2)).Cursor(ui.CursorPointer)
+						FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Radius(t.Space(2)).Cursor(ui.CursorPointer)
 					if line.Hovered() {
 						line.Background(t.SurfaceHover)
 					}
 					line.Children(func() {
-						ui.Row(c).FillWidth().Gap(t.Space(3)).AlignItems(ui.Start).Children(func() {
-							ui.Text(c, at).FontSize(t.FontSize - 3).
-								TextColor(t.TextMuted).FontFeatures("tnum").Width(44).Shrink(0)
-							ui.Column(c).Grow(1).MinWidth(0).Gap(t.Space(1)).Children(func() {
-								ui.Text(c, seg.Text).Selectable()
-								if text := translated[seg.ID]; text != "" {
-									ui.Text(c, text).TextColor(t.TextMuted).Selectable()
-								}
-							})
-						})
+						a.subtitleContent(c, t, seg.Speaker, at, seg.Text, translated[seg.ID])
 					})
 					if line.Clicked() {
 						a.seekPlayback(m, time.Duration(seg.StartMs)*time.Millisecond)
@@ -418,6 +410,93 @@ func (a *App) translationControls(c *ui.Context, t *ui.Theme, m library.Media) {
 			}
 		}
 	})
+}
+
+// subtitleContent is shared by saved and live transcript rows: speaker, time and
+// message, laid out like a chat thread — avatar on the left, the line in a
+// bubble so that consecutive turns are easy to tell apart.
+func (a *App) subtitleContent(c *ui.Context, t *ui.Theme, speaker int, at, text, translation string) {
+	name := a.transcript.SpeakerNames[speaker]
+	if name == "" {
+		name = a.trf("Speaker %d", speaker+1)
+	}
+	avatar, ink := speakerTint(t, speaker)
+	ui.Row(c).FillWidth().Gap(t.Space(2.5)).AlignItems(ui.Start).Children(func() {
+		ui.Column(c).Size(32, 32).Shrink(0).Radius(16).Center().Background(avatar).Children(func() {
+			ui.Text(c, speakerInitials(name, speaker)).FontSize(t.FontSize - 3).Bold().TextColor(ink)
+		})
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Padding(0, 0, t.Space(0.5), 0).Children(func() {
+				ui.Text(c, at).FontSize(t.FontSize - 3).TextColor(t.TextMuted).FontFeatures("tnum")
+				if a.renameSpeakerID == speaker {
+					input := ui.TextInput(c, &a.renameSpeakerText).Label(a.tr("Speaker name")).Grow(1).MinWidth(0)
+					if input.Submitted() {
+						a.saveSpeakerName(speaker)
+					}
+					if ui.Button(c, a.tr("Save")).Clicked() {
+						a.saveSpeakerName(speaker)
+					}
+				} else {
+					button := ui.ButtonBase(c).Label(a.tr("Rename speaker")).Tooltip(a.tr("Rename speaker"))
+					button.Children(func() { ui.Text(c, name).FontSize(t.FontSize - 2).Bold().SingleLine() })
+					if button.Clicked() {
+						a.renameSpeakerID, a.renameSpeakerText = speaker, name
+					}
+				}
+			})
+			ui.Column(c).FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Radius(t.Space(2.5)).
+				Background(t.Surface).Gap(t.Space(1)).Children(func() {
+				ui.Text(c, text).FontSize(a.subtitleSize()).Selectable()
+				if translation != "" {
+					ui.Text(c, translation).FontSize(max(a.subtitleSize()-1, 10)).TextColor(t.TextMuted).Selectable()
+				}
+			})
+		})
+	})
+}
+
+// speakerTint is the colour of a speaker's avatar: decoration like a chat app's,
+// so two voices are told apart at a glance, not an identity.
+func speakerTint(t *ui.Theme, speaker int) (ui.Color, ui.Color) {
+	colors := []ui.Color{t.Accent, t.Success, t.Warning, t.Danger}
+	c := colors[speaker%len(colors)]
+	return c.Alpha(0.16), c
+}
+
+func speakerInitials(name string, speaker int) string {
+	parts := strings.Fields(name)
+	if len(parts) == 0 || strings.HasPrefix(name, "Speaker ") {
+		return fmt.Sprintf("S%d", speaker+1)
+	}
+	var initials strings.Builder
+	for _, part := range parts[:min(2, len(parts))] {
+		for _, r := range part {
+			initials.WriteString(strings.ToUpper(string(r)))
+			break
+		}
+	}
+	return initials.String()
+}
+
+func (a *App) saveSpeakerName(id int) {
+	name := strings.TrimSpace(a.renameSpeakerText)
+	if name == "" {
+		a.setError(fmt.Errorf("speaker name cannot be empty"))
+		return
+	}
+	go func() {
+		if err := a.ASR.RenameSpeaker(id, name); err != nil {
+			a.update(func() { a.setError(err) })
+			return
+		}
+		a.update(func() {
+			if a.transcript.SpeakerNames == nil {
+				a.transcript.SpeakerNames = map[int]string{}
+			}
+			a.transcript.SpeakerNames[id] = name
+			a.renameSpeakerID, a.renameSpeakerText = -1, ""
+		})
+	}()
 }
 
 // spokenLanguageSelect overrules the detected language without adding a
