@@ -7,6 +7,9 @@ and a local video knowledge base.
 - **UI:** [MyGo](https://github.com/egoist/mygo) v0.9.0, native UI written in Go (no webview, no HTML)
 - **Database:** SQLite via `modernc.org/sqlite` (pure Go, no cgo)
 - **Media:** FFmpeg / ffprobe (system binaries)
+- **Audio:** MyGo's Go decoders — mp3, flac, ogg-vorbis, wav and ALAC in m4a; AAC in
+  m4a and ADTS comes from `tphakala/go-aac`, which is **LGPL 2.1 or later** unlike
+  the rest of MyGo (MIT). It is linked into the binary, not run as a program.
 - **Capture:** GDI screen capture + WASAPI audio (Windows)
 
 ## Contents
