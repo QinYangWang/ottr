@@ -110,6 +110,7 @@ type Recorder struct {
 type session struct {
 	file     string
 	started  time.Time
+	poster   []byte
 	cmd      *exec.Cmd
 	stdin    io.WriteCloser
 	stderr   *bytes.Buffer
@@ -220,6 +221,8 @@ func (r *Recorder) Start(cfg Config) error {
 		video.close()
 	}
 	video.offer(fitFrame(frame, width, height))
+	// The Library's card shows this frame: encoded now, written with the file.
+	poster, _ := encodePoster(frame)
 
 	sink := newLiveFeed(r.Live)
 	var audio []*audioStream
@@ -280,7 +283,7 @@ func (r *Recorder) Start(cfg Config) error {
 		return fmt.Errorf("start ffmpeg: %w", err)
 	}
 	sess := &session{
-		file: file, started: time.Now(), cmd: cmd, stdin: stdin, stderr: stderr,
+		file: file, started: time.Now(), poster: poster, cmd: cmd, stdin: stdin, stderr: stderr,
 		audio: audio, preview: preview, cancel: cancel, video: video,
 		done: make(chan error, 1), sink: sink,
 	}
@@ -403,6 +406,11 @@ func (r *Recorder) Stop() (library.Media, error) {
 	if err != nil {
 		os.Remove(sess.file)
 		return library.Media{}, err
+	}
+	if len(sess.poster) > 0 {
+		// A poster that cannot be written is a missing picture, not a lost
+		// recording.
+		_ = os.WriteFile(library.PosterPath(m.Path), sess.poster, 0o644)
 	}
 	StateChanged.Broadcast(State{})
 	return m, nil

@@ -123,3 +123,33 @@ func TestOrphansAndDeleteFiles(t *testing.T) {
 		t.Errorf("no folder: %v, %v", orphans, err)
 	}
 }
+
+// Removing a recording with its file takes the poster written beside it too.
+func TestRemoveDeletesThePoster(t *testing.T) {
+	s, db := openTest(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "clip.mp4")
+	poster := PosterPath(path)
+	if poster != filepath.Join(dir, "clip.jpg") {
+		t.Fatalf("PosterPath = %q", poster)
+	}
+	for _, p := range []string{path, poster} {
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := db.Exec(`INSERT INTO media (name, source, path, created_at)
+		VALUES ('clip', 'recording', ?, ?)`, path, time.Now().UTC().Format(time.RFC3339))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := res.LastInsertId()
+	if err := s.Remove(id, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{path, poster} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("%s survived the removal: %v", filepath.Base(p), err)
+		}
+	}
+}

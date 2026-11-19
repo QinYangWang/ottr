@@ -44,6 +44,13 @@ type Media struct {
 // imported: they have no media streams to transcribe.
 var Extensions = []string{"mp4", "mov", "mkv", "webm", "mp3", "wav", "m4a"}
 
+// PosterPath is the card's still image beside a media file: the recording's
+// first frame, written when it stops. Imports have none until a decoder hands
+// one out, and a missing one is not an error.
+func PosterPath(mediaPath string) string {
+	return strings.TrimSuffix(mediaPath, filepath.Ext(mediaPath)) + ".jpg"
+}
+
 // Service is bound to the frontend as "Library".
 type Service struct {
 	mu sync.Mutex
@@ -293,6 +300,9 @@ func (s *Service) Remove(id int64, withFile bool) error {
 	if withFile {
 		if err := os.Remove(m.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("record removed, but deleting the file failed: %w", err)
+		}
+		if err := os.Remove(PosterPath(m.Path)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("record removed, but deleting its poster failed: %w", err)
 		}
 	}
 	Changed.Broadcast(struct{}{})
