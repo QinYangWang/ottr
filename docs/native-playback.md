@@ -1,6 +1,6 @@
 # In-window native playback implementation plan
 
-Status: **basic playback implemented**. MyGo v0.7.4 displays video and plays
+Status: **basic playback implemented**. MyGo v0.9.0 displays video and plays
 audio inside the Library item page, with play, pause, replay, slider/subtitle
 seeking and cleanup on media switch/delete. The current decoder is Ottr's
 existing FFmpeg invoked in process-bound pipes, never the system player.

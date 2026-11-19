@@ -4,7 +4,7 @@ Offline-first screen recorder with live transcription, translation, AI summaries
 and a local video knowledge base.
 
 - **Language:** Go 1.27
-- **UI:** [MyGo](https://github.com/egoist/mygo) v0.7.4, native UI written in Go (no webview, no HTML)
+- **UI:** [MyGo](https://github.com/egoist/mygo) v0.9.0, native UI written in Go (no webview, no HTML)
 - **Database:** SQLite via `modernc.org/sqlite` (pure Go, no cgo)
 - **Media:** FFmpeg / ffprobe (system binaries)
 - **Capture:** GDI screen capture + WASAPI audio (Windows)
