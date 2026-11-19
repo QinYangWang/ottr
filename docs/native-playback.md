@@ -2,9 +2,11 @@
 
 Status: **basic playback implemented**. MyGo v0.9.0 displays video and plays
 audio inside the Library item page, with play, pause, replay, slider/subtitle
-seeking and cleanup on media switch/delete. The current decoder is Ottr's
-existing FFmpeg invoked in process-bound pipes, never the system player.
-Volume, native demux/decode and the A/V-clock work below remain future phases.
+seeking and cleanup on media switch/delete. Video and its sound play through
+MyGo's `ui/video`, which decodes and syncs them with the system's own media
+framework (Media Foundation, AVFoundation, GStreamer): no FFmpeg pipe, no
+process. FFmpeg still supplies the card poster frame and audio-only imports,
+and the volume and A/V-clock work below remains a future phase.
 
 The interaction target is the
 [UI design reference](design/README.md): compact recorder, a card-grid Library

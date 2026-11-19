@@ -11,6 +11,8 @@ import (
 	"ottr/internal/library"
 	"ottr/internal/native/kit"
 	player "ottr/internal/player"
+
+	videoengine "github.com/egoist/mygo/ui/video"
 )
 
 type playback struct {
@@ -98,36 +100,34 @@ func (a *App) openPlaybackAt(m library.Media, position time.Duration, resume boo
 	gen := a.playbackGen
 	a.playback = playback{id: m.ID, cancel: cancel, loading: true, offset: position, seekSeconds: position.Seconds(), paused: !resume}
 	go func() {
+		// A picture's own sound comes from the engine that decodes it, so video
+		// opens one player and no FFmpeg pipe.
 		var video *ui.VideoPlayer
-		if m.HasVideo {
-			decoder, err := player.OpenVideoAt(ctx, m.Path, m.Width, m.Height, position)
+		var sound *audio.Player
+		switch {
+		case m.HasVideo:
+			engine, err := videoengine.Open(m.Path)
 			if err != nil {
 				cancel()
 				a.update(func() { a.playbackFailed(gen, m.ID, err) })
 				return
 			}
-			video, err = ui.NewVideoPlayer(decoder)
+			engine.SetMuted(a.muted)
+			if position > 0 {
+				engine.Seek(position)
+			}
+			video = engine
+		case m.HasAudio:
+			pcm, err := player.OpenAudio(ctx, m.Path, duration)
 			if err != nil {
-				decoder.Close()
+				cancel()
 				a.update(func() { a.playbackFailed(gen, m.ID, err) })
 				return
 			}
-		}
-		var sound *audio.Player
-		if m.HasAudio {
-			pcm, err := player.OpenAudio(ctx, m.Path, time.Duration(m.DurationMs)*time.Millisecond)
-			if err == nil {
-				sound = audio.NewPlayer(pcm)
-				sound.Seek(position)
-				if a.muted {
-					audio.SetVolume(0)
-				}
-			} else {
-				if video != nil {
-					video.Close()
-				}
-				a.update(func() { a.playbackFailed(gen, m.ID, err) })
-				return
+			sound = audio.NewPlayer(pcm)
+			sound.Seek(position)
+			if a.muted {
+				audio.SetVolume(0)
 			}
 		}
 		a.update(func() {
@@ -165,6 +165,9 @@ func (a *App) playbackFailed(gen int64, id int64, err error) {
 func (a *App) playbackPosition(m library.Media) time.Duration {
 	p := a.playback
 	duration := time.Duration(m.DurationMs) * time.Millisecond
+	if p.video != nil && p.video.Ready() {
+		return min(p.video.Position(), duration)
+	}
 	if p.audio != nil {
 		return min(p.audio.Position(), duration)
 	}
@@ -310,6 +313,9 @@ func (a *App) toggleMute() {
 		audio.SetVolume(0)
 	} else {
 		audio.SetVolume(1)
+	}
+	if p := a.playback.video; p != nil {
+		p.SetMuted(a.muted)
 	}
 }
 
