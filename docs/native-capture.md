@@ -215,6 +215,11 @@ The muxer owns:
 - DTS/PTS ordering, keyframe flags and track timescales;
 - an initialization segment and one `moof`/`mdat` fragment per keyframe group;
 - final duration and clean finalization, with the last complete fragment still
+  playable after a crash. The only place a player reads a length is the movie
+  header, so `Close` seeks back and rewrites the init segment with the real
+  durations in `mvhd`, `tkhd` and `mdhd`. The header keeps its size, and a file
+  that never reached `Close` says 0 — measured on Media Foundation: an
+  unpatched file reported 13 ms instead of 1200 ms;
   playable after a crash.
 
 Recording canvas dimensions are fixed after the first valid frame. A resized
@@ -392,7 +397,7 @@ supported media and transcribe.
 |---|---|
 | 0. Lock behavior, prove the native ABI | **done on Windows.** WGC + D3D11 staging readback delivers BGRA physical pixels with monotonic PTS; built by mingw cgo, no MSVC DLL needed. |
 | 1. Common frame pipeline and preview | **done on Windows.** `capture.Backend`/`Stream`/`Frame`, typed errors, bounded queue and the native JPEG preview (no TCP, no subprocess). |
-| 2. Encoders, PCM, fragmented MP4 | **not started.** Recording still hands raw BGRA to FFmpeg over a named pipe; no `internal/media` yet. |
+| 2. Encoders, PCM, fragmented MP4 | **muxer done.** `internal/media/mp4.go` writes a fragmented MP4 in Go over `mp4ff` (MIT), one fragment per keyframe group, real durations patched at `Close`, and its output plays in the system engine. Still missing: the MF/AAC encoder adapters, the PCM queue in place of WASAPI's named pipes, and `Recorder` feeding this writer |
 
 ### What phase 1 changed
 
