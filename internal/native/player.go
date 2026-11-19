@@ -1,25 +1,32 @@
 package native
 
 import (
-	"context"
+	"os"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/ui"
 
-	"ottr/internal/library"
-	"ottr/internal/native/kit"
-	player "ottr/internal/player"
+	// The formats an audio-only import can be. AAC is go-aac, LGPL 2.1 or
+	// later, unlike the rest of MyGo: importing it is what makes this app's
+	// binary carry that licence.
+	_ "github.com/egoist/mygo/audio/aac"
+	_ "github.com/egoist/mygo/audio/flac"
+	_ "github.com/egoist/mygo/audio/mp3"
+	_ "github.com/egoist/mygo/audio/mp4"
+	_ "github.com/egoist/mygo/audio/vorbis"
 
 	videoengine "github.com/egoist/mygo/ui/video"
+
+	"ottr/internal/library"
+	"ottr/internal/native/kit"
 )
 
 type playback struct {
 	id          int64
 	video       *ui.VideoPlayer
 	audio       *audio.Player
-	cancel      context.CancelFunc
 	loading     bool
 	err         string
 	at          time.Time
@@ -33,9 +40,6 @@ func (a *App) closePlayback() {
 	a.playbackGen++
 	p := a.playback
 	a.playback = playback{}
-	if p.cancel != nil {
-		p.cancel()
-	}
 	if p.video != nil {
 		p.video.Close()
 	}
@@ -95,10 +99,9 @@ func (a *App) openPlaybackAt(m library.Media, position time.Duration, resume boo
 	a.closePlayback()
 	duration := time.Duration(m.DurationMs) * time.Millisecond
 	position = max(0, min(position, duration))
-	ctx, cancel := context.WithCancel(context.Background())
 	a.playbackGen++
 	gen := a.playbackGen
-	a.playback = playback{id: m.ID, cancel: cancel, loading: true, offset: position, seekSeconds: position.Seconds(), paused: !resume}
+	a.playback = playback{id: m.ID, loading: true, offset: position, seekSeconds: position.Seconds(), paused: !resume}
 	go func() {
 		// A picture's own sound comes from the engine that decodes it, so video
 		// opens one player and no FFmpeg pipe.
@@ -108,7 +111,6 @@ func (a *App) openPlaybackAt(m library.Media, position time.Duration, resume boo
 		case m.HasVideo:
 			engine, err := videoengine.Open(m.Path)
 			if err != nil {
-				cancel()
 				a.update(func() { a.playbackFailed(gen, m.ID, err) })
 				return
 			}
@@ -118,13 +120,19 @@ func (a *App) openPlaybackAt(m library.Media, position time.Duration, resume boo
 			}
 			video = engine
 		case m.HasAudio:
-			pcm, err := player.OpenAudio(ctx, m.Path, duration)
+			// Sound alone decodes in Go: an import needs no FFmpeg either.
+			// OpenStream closes the file when the player closes.
+			file, err := os.Open(m.Path)
 			if err != nil {
-				cancel()
 				a.update(func() { a.playbackFailed(gen, m.ID, err) })
 				return
 			}
-			sound = audio.NewPlayer(pcm)
+			sound, err = audio.OpenStream(file)
+			if err != nil {
+				file.Close()
+				a.update(func() { a.playbackFailed(gen, m.ID, err) })
+				return
+			}
 			sound.Seek(position)
 			if a.muted {
 				audio.SetVolume(0)

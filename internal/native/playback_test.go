@@ -1,9 +1,15 @@
 package native
 
 import (
+	"bytes"
+	"encoding/binary"
+	"math"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -53,6 +59,71 @@ func TestPlaybackOpensInTheSystemEngine(t *testing.T) {
 	}
 	if !a.playbackPlaying() {
 		t.Fatal("the player did not start playing")
+	}
+	drawUntil(t, tt, "the position to move", func() bool { return a.playbackPosition(m) > 0 })
+}
+
+// writeWAV writes a short mono WAV, for an import that decodes in Go.
+func writeWAV(t *testing.T, rate int, d time.Duration) string {
+	t.Helper()
+	frames := int(d.Seconds() * float64(rate))
+	pcm := make([]byte, frames*2)
+	for i := 0; i < frames; i++ {
+		sample := int16(8000 * math.Sin(2*math.Pi*440*float64(i)/float64(rate)))
+		binary.LittleEndian.PutUint16(pcm[i*2:], uint16(sample))
+	}
+	var buf bytes.Buffer
+	put := func(v any) { _ = binary.Write(&buf, binary.LittleEndian, v) }
+	buf.WriteString("RIFF")
+	put(uint32(36 + len(pcm)))
+	buf.WriteString("WAVEfmt ")
+	put(uint32(16))
+	put(uint16(1)) // PCM
+	put(uint16(1)) // mono
+	put(uint32(rate))
+	put(uint32(rate * 2)) // bytes per second
+	put(uint16(2))        // bytes per frame
+	put(uint16(16))       // bits per sample
+	buf.WriteString("data")
+	put(uint32(len(pcm)))
+	buf.Write(pcm)
+	path := filepath.Join(t.TempDir(), "voice.wav")
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// An audio-only import plays from the Go decoders: no FFmpeg process, and no
+// video engine is opened for a file with no picture.
+func TestAudioOnlyImportPlaysInGo(t *testing.T) {
+	wav := writeWAV(t, 8000, 500*time.Millisecond)
+	a, id, db := newTestAppDB(t)
+	if _, err := db.Exec(`UPDATE media SET path = ?, duration_ms = 500, has_video = 0, has_audio = 1 WHERE id = ?`,
+		wav, id); err != nil {
+		t.Fatal(err)
+	}
+	a.reload()
+	m, ok := a.byID(id)
+	if !ok {
+		t.Fatal("the media is gone from the list")
+	}
+	a.muted = true
+	defer audio.SetVolume(1)
+	tt := ui.NewTester(a.view, 1100, 720)
+	defer a.closePlayback()
+
+	a.openDetail(id)
+	tt.Frame()
+	a.openPlayback(m)
+	drawUntil(t, tt, "an audio player", func() bool {
+		return a.playback.err != "" || a.playback.audio != nil
+	})
+	if a.playback.err != "" {
+		t.Fatalf("an audio import did not play: %s", a.playback.err)
+	}
+	if a.playback.video != nil {
+		t.Fatal("an audio file opened the video engine")
 	}
 	drawUntil(t, tt, "the position to move", func() bool { return a.playbackPosition(m) > 0 })
 }

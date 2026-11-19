@@ -5,9 +5,9 @@ audio inside the Library item page, with play, pause, replay, slider/subtitle
 seeking and cleanup on media switch/delete. Video and its sound play through
 MyGo's `ui/video`, which decodes and syncs them with the system's own media
 framework (Media Foundation, AVFoundation, GStreamer): no FFmpeg pipe, no
-process. FFmpeg still decodes the poster of an imported file, and plays
-audio-only imports; the volume and A/V-clock work below remains a phase of its
-own.
+process. An import's sound decodes in Go (`mygo/audio`, AAC through go-aac,
+LGPL), and FFmpeg is left with one job in playback: the poster of an imported
+file. The volume and A/V-clock work below remains a phase of its own.
 
 The interaction target is the
 [UI design reference](design/README.md): compact recorder, a card-grid Library
