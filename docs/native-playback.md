@@ -5,8 +5,9 @@ audio inside the Library item page, with play, pause, replay, slider/subtitle
 seeking and cleanup on media switch/delete. Video and its sound play through
 MyGo's `ui/video`, which decodes and syncs them with the system's own media
 framework (Media Foundation, AVFoundation, GStreamer): no FFmpeg pipe, no
-process. FFmpeg still supplies the card poster frame and audio-only imports,
-and the volume and A/V-clock work below remains a future phase.
+process. FFmpeg still decodes the poster of an imported file, and plays
+audio-only imports; the volume and A/V-clock work below remains a phase of its
+own.
 
 The interaction target is the
 [UI design reference](design/README.md): compact recorder, a card-grid Library
@@ -35,9 +36,10 @@ in, casting, streaming, DRM or fullscreen mode in the first implementation.
   there is no finished-media surface.
 - `ui.Bitmap` already displays and updates decoded preview frames in
   `grabPreview`, so a custom MyGo video element is not a prerequisite.
-- The Library card grid needs one decoded frame per card as a thumbnail. Until
-  a thumbnail cache exists, cards draw a source glyph, and the first `Ready`
-  frame of a player opened for that media fills its card.
+- The Library card grid needs one frame per card as a thumbnail. A recording
+  writes its first frame beside the file as `<name>.jpg` when it stops
+  (`library.PosterPath`), so its card needs no decoder at all; an import still
+  has its poster taken by FFmpeg, and a card with neither draws a source glyph.
 - `App.update` marshals state changes to the UI thread. Decoder/audio threads
   must never touch `ui.Bitmap` or view state directly.
 - Selecting, closing or deleting media currently changes only Library state;

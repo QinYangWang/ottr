@@ -38,7 +38,12 @@ func (a *App) ensureThumbnails() {
 			if m.Source == "screenshot" {
 				img = decodeStill(m.Path)
 			} else {
-				img, _ = decodeVideoPoster(m)
+				// A recording wrote its first frame beside the file; only an
+				// import has to be decoded for one.
+				img = decodeStill(library.PosterPath(m.Path))
+				if img == nil {
+					img, _ = decodeVideoPoster(m)
+				}
 			}
 			a.update(func() {
 				delete(a.thumbLoading, m.ID)
