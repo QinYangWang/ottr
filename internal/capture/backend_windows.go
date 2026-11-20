@@ -93,7 +93,34 @@ type wgcStream struct {
 	height int
 	closed bool
 
+	// ring is the BGRA memory a frame is read back into: reused, so that a
+	// frame costs no allocation. Three, because the queue holds two while the
+	// pump reads the next, and a slot is only written again after three.
+	ring   [ringFrames][]byte
+	ringAt int
+
 	stopWatch chan struct{}
+}
+
+// ringFrames is how many readback buffers a stream keeps in flight: the queue
+// holds two, the pump keeps the newest while it is being written, and one is
+// being filled.
+const ringFrames = queueFrames + 1
+
+// frameBuffer returns the next readback buffer, sized tightly for now, and a
+// later call may return the same memory again.
+func (s *wgcStream) frameBuffer(width, height, stride int) []byte {
+	row := width * 4
+	size := row * height
+	buf := s.ring[s.ringAt]
+	if cap(buf) < size {
+		buf = make([]byte, size)
+	} else {
+		buf = buf[:size]
+	}
+	s.ring[s.ringAt] = buf
+	s.ringAt = (s.ringAt + 1) % ringFrames
+	return buf
 }
 
 func (s *wgcStream) Next(ctx context.Context) (Frame, error) { return s.queue.Next(ctx) }
@@ -150,9 +177,19 @@ func goWGCFrame(handle C.uintptr_t, data unsafe.Pointer, width, height, stride C
 	if w <= 0 || h <= 0 {
 		return
 	}
-	bgra := C.GoBytes(data, C.int(row*h))
+	// Read straight into reused memory: what used to be two allocations per
+	// frame (C.GoBytes, then a tight copy) is now one copy into a ring slot.
+	dst := st.frameBuffer(w, h, row)
+	src := unsafe.Slice((*byte)(data), row*h)
+	if row == w*4 {
+		copy(dst, src)
+	} else {
+		for y := 0; y < h; y++ {
+			copy(dst[y*w*4:(y+1)*w*4], src[y*row:y*row+w*4])
+		}
+	}
 	st.queue.push(Frame{
-		Data:   tightCopy(bgra, w, h, row),
+		Data:   dst,
 		Width:  w,
 		Height: h,
 		PTS:    time.Duration(pts),
