@@ -1,9 +1,11 @@
 package asr
 
 import (
+	"bufio"
 	"context"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"unicode/utf8"
@@ -87,48 +89,97 @@ func recognizeOffline(ctx context.Context, mdl models.ASRModel, samples []float3
 
 // readWav reads a 16 kHz mono 16-bit WAV file into float samples, and says what
 // rate they are at in case the file is not 16 kHz.
+//
+// The file's bytes are not held: an hour of 16 kHz mono is 115 MB as a WAV and
+// 230 MB as float samples, and a transcription of a long recording used to keep
+// both. The header is read first, then the sound is decoded block by block
+// straight into the samples the recognizer takes.
 func readWav(path string) ([]float32, int, error) {
-	data, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if err != nil {
 		return nil, 0, err
 	}
-	if len(data) < 12 || string(data[:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
+	defer file.Close()
+	r := bufio.NewReaderSize(file, 64<<10)
+
+	head := make([]byte, 12)
+	if _, err := io.ReadFull(r, head); err != nil || string(head[0:4]) != "RIFF" || string(head[8:12]) != "WAVE" {
 		return nil, 0, fmt.Errorf("%s is not a WAV file", path)
 	}
 	var rate, channels, bits int
-	var body []byte
-	for off := 12; off+8 <= len(data); {
-		id, size := string(data[off:off+4]), int(binary.LittleEndian.Uint32(data[off+4:]))
-		start := off + 8
-		end := min(start+size, len(data))
+	var dataLen int64 = -1
+	header := make([]byte, 8)
+	for {
+		if _, err := io.ReadFull(r, header); err != nil {
+			break // no data chunk: the file holds no sound
+		}
+		id := string(header[0:4])
+		size := int64(binary.LittleEndian.Uint32(header[4:]))
 		switch id {
 		case "fmt ":
-			if end-start < 16 {
+			format := make([]byte, min(size, 40))
+			if _, err := io.ReadFull(r, format); err != nil {
 				return nil, 0, fmt.Errorf("%s has a truncated header", path)
 			}
-			channels = int(binary.LittleEndian.Uint16(data[start+2:]))
-			rate = int(binary.LittleEndian.Uint32(data[start+4:]))
-			bits = int(binary.LittleEndian.Uint16(data[start+14:]))
+			if len(format) < 16 {
+				return nil, 0, fmt.Errorf("%s has a truncated header", path)
+			}
+			channels = int(binary.LittleEndian.Uint16(format[2:]))
+			rate = int(binary.LittleEndian.Uint32(format[4:]))
+			bits = int(binary.LittleEndian.Uint16(format[14:]))
+			if skip := size - int64(len(format)); skip > 0 {
+				if _, err := io.CopyN(io.Discard, r, skip); err != nil {
+					return nil, 0, err
+				}
+			}
 		case "data":
-			body = data[start:end]
+			dataLen = size
+			goto decode
+		default:
+			if _, err := io.CopyN(io.Discard, r, size); err != nil {
+				return nil, 0, err
+			}
 		}
-		off = start + size + size&1 // chunks are word aligned
+		if size%2 == 1 { // chunks are word aligned
+			if _, err := io.CopyN(io.Discard, r, 1); err != nil {
+				return nil, 0, err
+			}
+		}
 	}
+	return nil, 0, fmt.Errorf("%s has no sound", path)
+
+decode:
 	if rate == 0 || channels == 0 {
 		return nil, 0, fmt.Errorf("%s has no audio format chunk", path)
 	}
 	if bits != 16 {
 		return nil, 0, fmt.Errorf("%s is %d-bit; only 16-bit PCM is read", path, bits)
 	}
-	frames := len(body) / 2 / channels
+	if dataLen < 0 {
+		return nil, 0, fmt.Errorf("%s has no data chunk", path)
+	}
+	frames := int(dataLen) / 2 / channels
 	out := make([]float32, frames)
-	for i := 0; i < frames; i++ {
-		var sum int32
-		for ch := 0; ch < channels; ch++ {
-			at := (i*channels + ch) * 2
-			sum += int32(int16(binary.LittleEndian.Uint16(body[at:])))
+	block := make([]byte, 64<<10)
+	blockFrames := len(block) / 2 / channels
+	for i := 0; i < frames; {
+		count := min(blockFrames, frames-i)
+		need := count * channels * 2
+		if _, err := io.ReadFull(r, block[:need]); err != nil {
+			if err == io.ErrUnexpectedEOF || err == io.EOF {
+				break // a file cut short yields the sound it has
+			}
+			return nil, 0, err
 		}
-		out[i] = float32(sum) / float32(channels) / 32768
+		for f := 0; f < count; f++ {
+			var sum int32
+			for ch := 0; ch < channels; ch++ {
+				at := (f*channels + ch) * 2
+				sum += int32(int16(binary.LittleEndian.Uint16(block[at:])))
+			}
+			out[i+f] = float32(sum) / float32(channels) / 32768
+		}
+		i += count
 	}
 	return out, rate, nil
 }
