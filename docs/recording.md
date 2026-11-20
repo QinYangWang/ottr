@@ -4,9 +4,10 @@ Windows-only in the current implementation. Other platforms report
 `capture.ErrUnsupported` from the backend.
 
 Capture is native now — Windows Graphics Capture through cgo, no `gdigrab`, no
-`ddagrab`, no MJPEG preview socket. Encoding and muxing are still FFmpeg until
-`internal/media` lands; see [Native capture and media redesign](native-capture.md)
-for the target and its status.
+`ddagrab`, no MJPEG preview socket. Encoding and muxing are native too:
+`internal/media` encodes with Media Foundation's encoders and writes the MP4
+itself, so a recording spawns no program at all. See
+[Native capture and media redesign](native-capture.md) for the remaining phases.
 
 ## Why this design
 
@@ -15,11 +16,12 @@ for the target and its status.
   packed BGRA rows; no C++ or WinRT type crosses the boundary, and no helper
   program runs.
 - **Audio** is captured in-process with WASAPI through pure-Go COM bindings
-  (`moutend/go-wca`), then written as raw `f32le` PCM into a Windows named pipe
-  that the encoder reads as an input.
-- **Encoding, resampling, mixing, and muxing** are still done by FFmpeg, as
-  phase 2 of [Native capture and media redesign](native-capture.md) replaces it
-  with native encoders and a shared MP4 writer.
+  (`moutend/go-wca`), mixed to 48 kHz stereo by `capture.mix.go`, and encoded to
+  AAC in the same process. A device keeps its own rate and channel count; the
+  mixer converts, so neither the writer nor the transcriber sees a surprise.
+- **Encoding and muxing** are `internal/media`: Media Foundation's software
+  H.264 and AAC encoders behind a small C ABI, and this repository's fragmented
+  MP4 writer, which patches the real duration into the header at `Close`.
 
 Windows loopback capture through FFmpeg's `dshow` would require a separate
 virtual-audio device driver, which is not acceptable as a product dependency;
@@ -30,13 +32,23 @@ and then `ddagrab` through FFmpeg, and no longer is.
 
 ```
 Windows.Graphics.Capture ──BGRA──┬─► preview (Go JPEG, 5 fps) ─► window bitmap
-  (display or window)            └─► newest frame repeated at 30 fps
-                                          │ named pipe (raw BGRA)
+  (display or window)            └─► newest frame repeated at 30 fps (framePump)
+                                          │ BGRA, one frame in flight
                                           ▼
-WASAPI loopback ──pipe──► ffmpeg ─► .mp4 (h264_nvenc/qsv/amf, else libx264, + aac)
-WASAPI microphone ─pipe──┘
+                              internal/media.Writer
+                    BGRA → NV12 (in place) → H.264 MFT ─┐
+WASAPI loopback ─┐                                     ├─► fragmented .mp4
+WASAPI microphone┴─► pcmMixer (48 kHz stereo) ─► AAC MFT ┘
 WASAPI (any) ───────────► liveFeed ─► asr live sink ─► live subtitles
 ```
+
+What a recording holds in memory: one captured BGRA picture in flight (8 MB at
+1080p, 33 MB at 4K), a ring of three NV12 pictures the encoder reuses (5 MB and
+18 MB), and the pictures of the fragment being written (about two seconds of the
+bitrate). The BGRA picture is the one that is allocated per frame: Windows
+Graphics Capture's readback copies through `C.GoBytes`. Converting straight from
+that readback into the encoder's NV12 ring is the next memory win, worth a third
+of the traffic at 1080p and two thirds at 4K.
 
 ## Sources
 
@@ -116,17 +128,20 @@ skipped rather than hiding the working devices.
    `GetDefaultAudioEndpoint(ERender|ECapture, EConsole)` when no ID is given.
 3. `IAudioClient.Initialize` in `AUDCLNT_SHAREMODE_SHARED`, with
    `AUDCLNT_STREAMFLAGS_LOOPBACK` for system audio.
-4. `GetMixFormat` determines the exact sample rate and channel count that FFmpeg
-   is told about, so no conversion happens in Go.
-5. Packets are read with `GetBuffer`/`ReleaseBuffer` and written to the pipe.
-   Silent buffers are written as zeros; error flags do not stop the stream.
+4. `GetMixFormat` gives the endpoint's own sample rate and channel count. Both
+   are handed to the mixer with each packet; the live sink opens with the first
+   packet's format, so it hears what the recording does.
+5. Packets are read with `GetBuffer`/`ReleaseBuffer` and converted to float
+   samples: 32-bit float as it comes, 16-bit integer converted rather than
+   assumed away. Silent buffers are passed on as zeros; error flags do not stop
+   the stream.
 6. If the loopback endpoint produces no packets (Windows suspends the audio
-   engine when nothing is playing), 20 ms of silence is written per iteration to
-   keep FFmpeg's timestamps advancing. Without this, a silent desktop produces a
-   recording with a video stream but no audio stream.
+   engine when nothing is playing), 20 ms of silence is emitted per iteration to
+   keep the recording's clock and the mix in step. Without this, a silent
+   desktop produces a recording with a picture track but no sound.
 
-The stream ends when the session's `done` channel closes (on `Stop`) or when a
-WASAPI call fails, which covers device unplug.
+The stream ends when `stop` is called (on `Stop`) or when a WASAPI call fails,
+which covers device unplug.
 
 ## Session lifecycle
 
@@ -135,19 +150,18 @@ WASAPI call fails, which covers device unplug.
 1. Reject if a session is active.
 2. Open the native capture stream and wait for its first frame; fail atomically
    on denial, cancellation or an empty initial frame. The first frame fixes the
-   recording canvas.
-3. Start the raw-frame pipe the encoder reads, and start audio streams (fail
-   the whole start if a requested device is unavailable, releasing anything
-   already started).
-4. Start the recording's own preview stream.
-5. Spawn FFmpeg with the pipe as its video input, capture stderr into a buffer.
-7. Publish `recording:state{recording:true, startedAt}`.
+   recording canvas and its poster, and its size picks the bitrate.
+3. Open `media.Writer`: it fails here, before anything is captured, when the
+   system has no encoder.
+4. Start audio streams into the mixer (fail the whole start if a requested
+   device is unavailable, releasing anything already started), and the
+   recording's own preview stream.
+5. Start `framePump`, which repeats the newest picture at 30 fps into the
+   writer and stops its clock while paused.
+6. Publish `recording:state{recording:true, startedAt}`.
 
-A watchdog goroutine waits on the FFmpeg process. If FFmpeg exits while
-`r.current` still points at this session (i.e. not via `Stop`), the session is
-treated as **failed**: audio and preview are closed, the partial file is
-deleted, and `recording:state{error:...}` is broadcast. A failed recording can
-never be reported as successful.
+A writer that fails stops the pump, which records the cause on the session. A
+failed recording can never be reported as successful.
 
 A source that goes away on its own — a recorded window that closes — is not a
 failure. The stream ends with `ErrSourceGone`, the session marks itself
@@ -157,14 +171,16 @@ opened with the live lines it already has.
 
 `Stop()`:
 
-1. Clear `r.current` so the watchdog treats the exit as expected.
-2. Write `q` to FFmpeg stdin and close it, so the MP4 container is finalized.
-3. Close the capture stream, stop audio and close the preview.
-4. Wait for exit with a 15 s deadline; on timeout, kill the process and delete
-   the file.
-5. Verify the file exists and is non-empty; otherwise delete and error.
-6. Probe and insert into the library with `source = "recording"`.
-7. The window opens the recording with the live lines it heard, if any; the
+1. Clear `r.current` so a failure arriving now is not taken as expected.
+2. Stop audio, cancel the capture stream, close the pump and flush the mixer's
+   tail, so the last second of sound is written too.
+3. `media.Writer.Close()` writes the last fragment, patches the duration into
+   the header and reports the file's size and length. A session that failed
+   aborts instead, which deletes the partial file.
+4. Verify the file exists and is non-empty; otherwise delete and error.
+5. Insert into the library with `AddNativeRecording`, which takes the writer's
+   metadata: nothing probes the file it just wrote.
+6. The window opens the recording with the live lines it heard, if any; the
    full pass runs when the user asks for it with `Transcribe again`.
 
 ## Live preview

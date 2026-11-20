@@ -1,21 +1,19 @@
 // Package capture records the screen and audio into media files.
 //
 // Video comes from the platform's native capture — Windows Graphics Capture on
-// Windows — as raw BGRA frames. The preview is encoded in-process; recordings
-// are still encoded and muxed by FFmpeg until internal/media replaces it, and
-// audio is captured in-process from WASAPI (system loopback and microphone).
-// That same PCM goes to a Live sink, which recognizes speech while the
-// recording runs.
+// Windows — as raw BGRA frames, encoded by internal/media's H.264 encoder and
+// muxed by its MP4 writer: no media program runs. Audio comes in-process from
+// WASAPI (system loopback and microphone), is mixed to 48 kHz stereo and
+// encoded by the same writer. The live sink hears the same PCM, so speech is
+// recognized while the recording runs.
 package capture
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -24,7 +22,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"ottr/internal/library"
-	"ottr/internal/tools"
+	"ottr/internal/media"
 )
 
 // AudioDevice is an active speaker or microphone endpoint.
@@ -79,7 +77,12 @@ type LiveLine struct {
 // frame only when the screen changes, so the sink repeats the newest frame to
 // keep the encoder's input fixed-rate: a still screen still records, and audio
 // stays on the same clock.
-const recordFPS = 30
+const (
+	recordFPS = 30
+	// recordAudioBitrate is what the AAC track is asked to hold, in bits a
+	// second; 160k is transparent enough for speech and light music.
+	recordAudioBitrate = 160000
+)
 
 // StateChanged is broadcast when recording starts, stops or fails.
 var StateChanged = mygo.NewEvent[State]("recording:state")
@@ -108,22 +111,20 @@ type Recorder struct {
 }
 
 type session struct {
-	file     string
-	started  time.Time
-	poster   []byte
-	cmd      *exec.Cmd
-	stdin    io.WriteCloser
-	stderr   *bytes.Buffer
-	audio    []*audioStream
-	preview  *preview
-	video    *videoInput
-	cancel   context.CancelFunc
-	gone     atomic.Bool
-	errMu    sync.Mutex
+	file    string
+	started time.Time
+	poster  []byte
+	writer  *media.Writer
+	pump    *framePump
+	mix     *pcmMixer
+	audio   []*audioStream
+	preview *preview
+	cancel  context.CancelFunc
+	gone    atomic.Bool
+	errMu   sync.Mutex
 	errCause error
-	done     chan error
-	sink     *liveFeed
-	live     *LiveLine
+	sink    *liveFeed
+	live    *LiveLine
 }
 
 // SetLiveText records the current live subtitle for State, called by the live
@@ -209,89 +210,88 @@ func (r *Recorder) Start(cfg Config) error {
 		return fmt.Errorf("capture: %w", err)
 	}
 	width, height := evenSize(frame.Width, frame.Height)
-	video, err := newVideoInput(width, height)
-	if err != nil {
-		cancel()
-		stream.Close()
-		return err
-	}
 	stopCapture := func() {
 		cancel()
 		stream.Close()
-		video.close()
 	}
-	video.offer(fitFrame(frame, width, height))
 	// The Library's card shows this frame: encoded now, written with the file.
 	poster, _ := encodePoster(frame)
 
 	sink := newLiveFeed(r.Live)
-	var audio []*audioStream
-	if cfg.SystemAudio {
-		as, err := startAudioStream(true, cfg.SpeakerID, sink)
-		if err != nil {
-			stopAudio(audio)
-			stopCapture()
-			return fmt.Errorf("system audio: %w", err)
-		}
-		audio = append(audio, as)
-	}
-	if cfg.Mic {
-		as, err := startAudioStream(false, cfg.MicrophoneID, sink)
-		if err != nil {
-			stopAudio(audio)
-			stopCapture()
-			return fmt.Errorf("microphone: %w", err)
-		}
-		audio = append(audio, as)
-	}
-	preview := r.startPreview(cfg.SourceID)
 	if err := os.MkdirAll(r.Dir, 0o755); err != nil {
-		preview.close()
-		stopAudio(audio)
 		stopCapture()
 		return err
 	}
 	name := "Recording " + time.Now().Format("2006-01-02 15.04.05") + ".mp4"
 	file := filepath.Join(r.Dir, name)
-
-	specs := make([]audioSpec, len(audio))
-	for i, a := range audio {
-		specs[i] = audioSpec{rate: a.rate, channels: a.channels, pipe: a.pipe}
-	}
-	ffmpeg, err := tools.FFmpeg()
+	writer, err := media.NewWriter(file, media.WriterConfig{
+		Width: width, Height: height, FPS: recordFPS,
+		Bitrate:      recordBitrate(width, height),
+		Audio:        cfg.SystemAudio || cfg.Mic,
+		AudioBitrate: recordAudioBitrate,
+	})
 	if err != nil {
-		preview.close()
-		stopAudio(audio)
 		stopCapture()
 		return err
 	}
-	cmd := exec.Command(ffmpeg, buildArgs(video.args(width, height), specs, file)...)
-	hideWindow(cmd)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		preview.close()
-		stopAudio(audio)
+	// The sound of every device is mixed to 48 kHz stereo and handed to the
+	// writer; the same chunks go to the live sink for subtitles.
+	sources := 0
+	if cfg.SystemAudio {
+		sources++
+	}
+	if cfg.Mic {
+		sources++
+	}
+	mix := newMixer(sources, func(pcm []float32, pts time.Duration) error {
+		if sink.paused.Load() {
+			return nil
+		}
+		return writer.WritePCM(pcm, pts)
+	})
+	stopAll := func() {
 		stopCapture()
+		_ = writer.Abort()
+	}
+	var audio []*audioStream
+	if cfg.SystemAudio {
+		as, err := startAudioStream(true, cfg.SpeakerID, sink, mix.write)
+		if err != nil {
+			stopAudio(audio)
+			stopAll()
+			return fmt.Errorf("system audio: %w", err)
+		}
+		audio = append(audio, as)
+	}
+	if cfg.Mic {
+		as, err := startAudioStream(false, cfg.MicrophoneID, sink, mix.write)
+		if err != nil {
+			stopAudio(audio)
+			stopAll()
+			return fmt.Errorf("microphone: %w", err)
+		}
+		audio = append(audio, as)
+	}
+	preview := r.startPreview(cfg.SourceID)
+	// A source that dies ends the recording the same way a failing writer does
+	// — one owner, one outcome, never a partial file reported as a success.
+	var fail func(error)
+	pump := newFramePump(func(bgra []byte, pts time.Duration) error {
+		err := writer.WriteVideo(bgra, pts)
+		if err != nil && fail != nil {
+			fail(err)
+		}
 		return err
-	}
-	stderr := &bytes.Buffer{}
-	cmd.Stderr = stderr
-	if err := cmd.Start(); err != nil {
-		preview.close()
-		stopAudio(audio)
-		stopCapture()
-		return fmt.Errorf("start ffmpeg: %w", err)
-	}
+	}, &sink.paused)
+	pump.offer(fitFrame(frame, width, height))
 	sess := &session{
-		file: file, started: time.Now(), poster: poster, cmd: cmd, stdin: stdin, stderr: stderr,
-		audio: audio, preview: preview, cancel: cancel, video: video,
-		done: make(chan error, 1), sink: sink,
+		file: file, started: time.Now(), poster: poster, writer: writer, pump: pump,
+		mix: mix, audio: audio, preview: preview, cancel: cancel, sink: sink,
 	}
+	fail = sess.fail
 	r.current = sess
-	// The stream feeds the encoder from a goroutine of its own: a frame the
-	// encoder has no room for is dropped, not waited on. A source that dies
-	// ends the session the same way a dying encoder does — one owner, one
-	// outcome, never a partial file reported as a success.
+	// The stream feeds the pump from a goroutine of its own: a picture the
+	// writer has no room for is dropped, not waited on.
 	go func() {
 		defer stream.Close()
 		for {
@@ -310,30 +310,9 @@ func (r *Recorder) Start(cfg Config) error {
 				return
 			}
 			if !sess.sink.paused.Load() {
-				video.offer(fitFrame(f, width, height))
+				pump.offer(fitFrame(f, width, height))
 			}
 		}
-	}()
-	go func() {
-		err := cmd.Wait()
-		r.mu.Lock()
-		orphaned := r.current == sess
-		if orphaned {
-			r.current = nil
-		}
-		r.mu.Unlock()
-		if orphaned {
-			// The encoder or the source died on its own: discard the
-			// partial file.
-			sess.cleanup()
-			os.Remove(sess.file)
-			cause := waitError(err, stderr)
-			if cause == "" || err == nil {
-				cause = sess.errText()
-			}
-			StateChanged.Broadcast(State{Error: "recording stopped unexpectedly: " + cause})
-		}
-		sess.done <- err
 	}()
 	StateChanged.Broadcast(State{Recording: true, StartedAt: sess.started})
 	return nil
@@ -379,30 +358,33 @@ func (r *Recorder) Stop() (library.Media, error) {
 	}
 	defer sess.cleanup()
 
-	fmt.Fprintln(sess.stdin, "q") // ask ffmpeg to finalize the file
-	sess.stdin.Close()
 	stopAudio(sess.audio)
 	sess.cancel()
-	sess.video.close()
-
-	select {
-	case err := <-sess.done:
-		if err != nil {
-			os.Remove(sess.file)
-			return library.Media{}, errors.New(waitError(err, sess.stderr))
-		}
-	case <-time.After(15 * time.Second):
-		sess.cmd.Process.Kill()
-		<-sess.done
-		os.Remove(sess.file)
-		return library.Media{}, errors.New("ffmpeg did not stop in time; recording discarded")
+	sess.pump.close()
+	sess.mix.flush()
+	if cause := sess.cause(); cause != nil {
+		_ = sess.writer.Abort()
+		return library.Media{}, cause
 	}
-	st, err := os.Stat(sess.file)
-	if err != nil || st.Size() == 0 {
+	info, err := sess.writer.Close()
+	if err != nil {
+		os.Remove(sess.file)
+		return library.Media{}, err
+	}
+	if st, err := os.Stat(sess.file); err != nil || st.Size() == 0 {
 		os.Remove(sess.file)
 		return library.Media{}, errors.New("recording produced no playable file")
 	}
-	m, err := r.Lib.AddRecording(sess.file)
+	// The writer knows the file's length and size: nothing has to probe it.
+	m, err := r.Lib.AddNativeRecording(library.Record{
+		Path:       sess.file,
+		DurationMs: info.DurationMs,
+		Width:      info.Width,
+		Height:     info.Height,
+		Size:       info.Size,
+		HasVideo:   info.HasVideo,
+		HasAudio:   info.HasAudio,
+	})
 	if err != nil {
 		os.Remove(sess.file)
 		return library.Media{}, err
@@ -446,27 +428,23 @@ func (s *session) fail(cause error) {
 		s.errCause = cause
 	}
 	s.errMu.Unlock()
-	if s.cmd.Process != nil {
-		s.cmd.Process.Kill()
-	}
 }
 
-// errText is the cause recorded by fail, if there is one.
-func (s *session) errText() string {
+// cause is why the session broke by itself, if it did: a source that
+// disappeared is not a failure, it is the end of the recording.
+func (s *session) cause() error {
 	s.errMu.Lock()
 	defer s.errMu.Unlock()
-	if s.errCause == nil {
-		return "the encoder exited"
+	if s.errCause != nil {
+		return fmt.Errorf("recording stopped: %w", s.errCause)
 	}
-	return s.errCause.Error()
+	return nil
 }
 
 func (s *session) cleanup() {
 	stopAudio(s.audio)
 	s.cancel()
-	s.video.close()
 	s.preview.close()
-	s.stdin.Close()
 	s.sink.close()
 }
 
@@ -476,18 +454,18 @@ func stopAudio(streams []*audioStream) {
 	}
 }
 
-func waitError(err error, stderr *bytes.Buffer) string {
-	if err == nil {
-		return ""
+// recordBitrate picks the picture bitrate for a canvas: about a tenth of a bit
+// per pixel a second, floored at 2 Mbit/s so a small window still looks clean.
+//
+// shortcut: one number for every kind of content; a slides-only recording could
+// use a third of it and a game twice as much.
+
+func recordBitrate(width, height int) int {
+	bits := int(float64(width*height*recordFPS) / 10.0)
+	if bits < 2_000_000 {
+		return 2_000_000
 	}
-	msg := err.Error()
-	if stderr.Len() > 0 {
-		msg += ": " + stderr.String()
-	}
-	if len(msg) > 400 {
-		msg = msg[:400]
-	}
-	return msg
+	return bits
 }
 
 // Preview returns the latest JPEG frame of the active recording's preview, nil
