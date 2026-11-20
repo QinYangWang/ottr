@@ -9,6 +9,7 @@ import (
 	"image/jpeg"
 	"io"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -16,11 +17,13 @@ import (
 // fakeBackend hands out synthetic frames, so these tests need no desktop and
 // no media program.
 type fakeBackend struct {
-	sources []Source
-	frames  int   // frames a stream delivers before io.EOF, -1 for open-ended
-	err     error // Open fails with this
-	opened  int
-	closed  int
+	sources       []Source
+	frames        int   // frames a stream delivers before io.EOF, -1 for open-ended
+	err           error // Open fails with this
+	opened        int
+	closed        int
+	width, height int // frame size; 64x48 when zero
+	delivered     atomic.Int64
 }
 
 func (f *fakeBackend) Sources(context.Context) ([]Source, error) { return f.sources, f.err }
@@ -38,7 +41,12 @@ func (f *fakeBackend) Open(ctx context.Context, cfg StreamConfig) (Stream, error
 				return
 			default:
 			}
-			q.push(syntheticFrame(64, 48, byte(i*17)))
+			w, h := f.width, f.height
+			if w == 0 {
+				w, h = 64, 48
+			}
+			q.push(syntheticFrame(w, h, byte(i*17)))
+			f.delivered.Add(1)
 			time.Sleep(2 * time.Millisecond)
 		}
 		q.close(nil)
@@ -142,7 +150,7 @@ func TestFitFrameLetterboxes(t *testing.T) {
 		t.Errorf("evenSize gave %dx%d", w, h)
 	}
 	f := syntheticFrame(100, 50, 0)
-	out := fitFrame(f, 100, 100)
+	out := newCanvas(100, 100).fit(f)
 	if len(out) != 100*100*4 {
 		t.Fatalf("canvas is %d bytes", len(out))
 	}
