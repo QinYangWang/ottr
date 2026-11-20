@@ -13,6 +13,7 @@ extern int goEncodeSample(uintptr_t ctx, void *data, int len, long long pts, int
 import "C"
 
 import (
+	"errors"
 	"fmt"
 	"runtime/cgo"
 	"time"
@@ -59,10 +60,18 @@ func (e *h264) parameterSets() ([]byte, []byte, bool) {
 	return C.GoBytes(unsafe.Pointer(&sps[0]), spsLen), C.GoBytes(unsafe.Pointer(&pps[0]), ppsLen), true
 }
 
-func (e *h264) encode(nv12 []byte, pts time.Duration, sink sampleSink) error {
+// frame locks the encoder's input picture, which it reuses frame to frame.
+func (e *h264) frame() ([]byte, error) {
+	var out *C.uint8_t
+	if C.ottr_h264_frame_buffer_locked(e.ptr, &out) != 0 || out == nil {
+		return nil, errors.New("media: the encoder has no input picture free")
+	}
+	return unsafe.Slice((*byte)(unsafe.Pointer(out)), e.width*e.height*3/2), nil
+}
+
+func (e *h264) submit(pts time.Duration, sink sampleSink) error {
 	return e.call(func(cb C.ot_sample_cb, ctx C.uintptr_t, err *C.char, n C.int) C.int {
-		return C.ottr_h264_frame(e.ptr, (*C.uint8_t)(unsafe.Pointer(&nv12[0])),
-			C.int64_t(pts/100), cb, ctx, err, n)
+		return C.ottr_h264_submit_frame(e.ptr, C.int64_t(pts/100), cb, ctx, err, n)
 	}, sink)
 }
 
