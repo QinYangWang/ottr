@@ -42,13 +42,18 @@ WASAPI microphone┴─► pcmMixer (48 kHz stereo) ─► AAC MFT ┘
 WASAPI (any) ───────────► liveFeed ─► asr live sink ─► live subtitles
 ```
 
-What a recording holds in memory: one captured BGRA picture in flight (8 MB at
-1080p, 33 MB at 4K), a ring of three NV12 pictures the encoder reuses (5 MB and
-18 MB), and the pictures of the fragment being written (about two seconds of the
-bitrate). The BGRA picture is the one that is allocated per frame: Windows
-Graphics Capture's readback copies through `C.GoBytes`. Converting straight from
-that readback into the encoder's NV12 ring is the next memory win, worth a third
-of the traffic at 1080p and two thirds at 4K.
+What a recording holds in memory, measured rather than guessed: a ring of four
+BGRA readback buffers (8 MB each at 1080p, 33 MB at 4K), a ring of three NV12
+pictures the encoder reuses (5 MB and 18 MB), and the pictures of the fragment
+being written (about two seconds of the bitrate). Nothing in the picture path is
+allocated per frame: Windows Graphics Capture's readback copies into the next
+ring slot, and the conversion writes into the encoder's own buffer.
+
+The cost of that is resident memory: 4K pays 133 MB to keep the frame path
+allocation-free, against 33 MB of churn thirty times a second. That trade was
+taken because the churn is what the collector and the allocator see; a longer
+recording does not grow either number, and the fragment being written is the
+only part that scales with the bitrate.
 
 ## Sources
 
