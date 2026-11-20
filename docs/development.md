@@ -5,23 +5,19 @@
 | Tool | Version | Why |
 |---|---|---|
 | Go | 1.27+ | MyGo requires 1.27 |
-| FFmpeg + ffprobe | any recent build | imports only: a poster frame, MKV/WebM metadata, and their sound |
-| Microsoft Visual C++ runtime | — | none: the encoding bridge is built by the same mingw cgo toolchain as capture |
 | sherpa-onnx | v2.0.1 C API library | offline ASR (optional; transcription tests skip without it) |
-| C toolchain | gcc/clang | cgo: the ASR wrapper is C |
+| C toolchain | gcc/clang (mingw on Windows) | cgo: the ASR wrapper, WGC capture and the encoder bridge are C |
 | Windows 10/11 | — | recording is Windows-only today |
 
-No Node, no Bun. The window is native UI written in Go, so there is no frontend
-to build. cgo is used only by `internal/asr/native`; `CGO_ENABLED=0` still
-builds the whole app, with ASR unavailable and saying so.
+No Node, no Bun, no FFmpeg: the window is native UI written in Go, and every
+media operation — capture, encoding, muxing, probing, decoding, playback — is
+in process. cgo is used by `internal/asr/native`, `internal/capture` and
+`internal/media`; `CGO_ENABLED=0` still builds the whole app, with ASR and
+recording unavailable and saying so.
 
-FFmpeg and ffprobe are only needed for imports; a recording runs nothing. They
-are searched for in `<userData>/bin`, `%APPDATA%\Ottr\bin`,
-the folders `winget` installs into (`%LOCALAPPDATA%\Microsoft\WinGet`), next to
-the executable, and the `PATH` (`internal/tools`). Dropping the two binaries in
-`<userData>/bin` is enough — no system `PATH` change — and so is
-`winget install Gyan.FFmpeg`; the folders are read each time the program is
-looked for, including while Ottr is running.
+Nothing external is spawned or searched for media: FFmpeg, ffprobe,
+`internal/tools` and the named pipes they fed are gone, and MKV/WebM imports are
+the only formats a build refuses (metadata is read, their sound is not decoded).
 
 The sherpa-onnx library is looked for in the app's merged `resources/bin`,
 the platform directory used directly by `go run` (for example

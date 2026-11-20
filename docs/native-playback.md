@@ -4,10 +4,10 @@ Status: **basic playback implemented**. MyGo v0.9.0 displays video and plays
 audio inside the Library item page, with play, pause, replay, slider/subtitle
 seeking and cleanup on media switch/delete. Video and its sound play through
 MyGo's `ui/video`, which decodes and syncs them with the system's own media
-framework (Media Foundation, AVFoundation, GStreamer): no FFmpeg pipe, no
-process. An import's sound decodes in Go (`mygo/audio`, AAC through go-aac,
-LGPL), and FFmpeg is left with one job in playback: the poster of an imported
-file. The volume and A/V-clock work below remains a phase of its own.
+framework (Media Foundation on Windows): no pipe, no process. An import's sound
+decodes in Go (`mygo/audio`, AAC through go-aac, LGPL), and its poster comes from
+Media Foundation's source reader. The volume and A/V-clock work below remains a
+phase of its own.
 
 The interaction target is the
 [UI design reference](design/README.md): compact recorder, a card-grid Library
@@ -22,8 +22,8 @@ Ottr's own H.264/AAC fragmented MP4 recordings are the required format. PNG
 screenshots use a static image viewer, not a fake one-frame video player.
 
 Imports work only when their container/codec is in the published native decoder
-matrix. Unsupported media retains an explicit error and “Show file”; it must not
-fall back to FFmpeg. MKV/WebM and arbitrary codec compatibility are separate
+matrix. Unsupported media retains an explicit error and “Show file”; nothing is
+spawned as a fallback. MKV/WebM and arbitrary codec compatibility are separate
 demux/decoder work, not a promise of the player UI.
 
 No playlists, playback-speed control, editing timeline, filters, subtitles burn-
@@ -38,8 +38,9 @@ in, casting, streaming, DRM or fullscreen mode in the first implementation.
   `grabPreview`, so a custom MyGo video element is not a prerequisite.
 - The Library card grid needs one frame per card as a thumbnail. A recording
   writes its first frame beside the file as `<name>.jpg` when it stops
-  (`library.PosterPath`), so its card needs no decoder at all; an import still
-  has its poster taken by FFmpeg, and a card with neither draws a source glyph.
+  (`library.PosterPath`), so its card needs no decoder at all; an import's poster
+  comes from Media Foundation's source reader (`media.Poster`), and a card with
+  neither draws a source glyph.
 - `App.update` marshals state changes to the UI thread. Decoder/audio threads
   must never touch `ui.Bitmap` or view state directly.
 - Selecting, closing or deleting media currently changes only Library state;

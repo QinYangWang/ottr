@@ -231,8 +231,9 @@ in. `ddagrab` and `gdigrab` are gone from the Windows backend.
 
 What is still missing are the rest of that document's phases: hardware encoders (the
 software H.264 MFT records 1080p today, 4K does not keep up), macOS and Linux backends,
-and the imports FFmpeg is still used for — a poster frame, MKV/WebM metadata, their
-sound. A recording itself runs no external program.
+and the imports that used to need FFmpeg — a poster frame, MKV/WebM metadata — now
+come from Media Foundation and a Go reader. MKV/WebM sound is the one format a build
+refuses, with a sentence saying to convert it.
 
 Related smaller gaps:
 - No 5-minute end-to-end recording has been manually verified (automated tests record

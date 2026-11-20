@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo/audio"
@@ -19,27 +19,27 @@ import (
 	_ "github.com/egoist/mygo/audio/mp3"
 	_ "github.com/egoist/mygo/audio/mp4"
 	_ "github.com/egoist/mygo/audio/vorbis"
-
-	"ottr/internal/tools"
 )
 
 // ExtractWav converts a media file's audio stream to 16 kHz mono 16-bit WAV PCM
 // at wavPath, which is what the recognizer takes.
 //
-// It decodes in Go: an mp4/m4a/mp3/wav/flac/ogg file needs no program at all.
-// The formats Go cannot open — mkv and webm imports — still fall back to
-// FFmpeg, and to a clear error when it is not installed.
+// It decodes in Go and runs nothing: mp4, m4a, mp3, wav, flac and ogg.
+//
+// shortcut: MKV and WebM keep their sound in containers this build has no
+// demuxer for, and are refused with what to do about it rather than decoded by
+// another program. Write the demuxer when an import like that turns up.
 func ExtractWav(ctx context.Context, mediaPath, wavPath string) error {
-	if err := decodeWav(ctx, mediaPath, wavPath); err == nil {
-		return nil
-	} else if !errors.Is(err, errUnsupportedFormat) {
-		return err
+	err := decodeWav(ctx, mediaPath, wavPath)
+	if errors.Is(err, errUnsupportedFormat) {
+		ext := strings.ToLower(filepath.Ext(mediaPath))
+		return fmt.Errorf("asr: %s needs converting to MP4 or M4A before it can be transcribed", ext)
 	}
-	return extractWithFFmpeg(ctx, mediaPath, wavPath)
+	return err
 }
 
 // errUnsupportedFormat says the containers Go decodes do not include this one.
-var errUnsupportedFormat = errors.New("asr: this container needs another decoder")
+var errUnsupportedFormat = errors.New("asr: this container has no decoder here")
 
 // decodeWav streams the file's sound through the Go decoders and the 16 kHz
 // mono converter, writing the WAV as it goes.
@@ -133,23 +133,4 @@ func finishWavHeader(w io.WriteSeeker, dataLen int64) error {
 	}
 	_, err := w.Write(size)
 	return err
-}
-
-// extractWithFFmpeg is the fallback for a container Go does not decode.
-//
-// shortcut: FFmpeg never reports its position, so the job's progress stays
-// coarse; the system decoder replaces this when it lands.
-func extractWithFFmpeg(ctx context.Context, mediaPath, wavPath string) error {
-	ffmpeg, err := tools.FFmpeg()
-	if err != nil {
-		return fmt.Errorf("asr: %w", err)
-	}
-	cmd := exec.CommandContext(ctx, ffmpeg, "-y", "-i", mediaPath,
-		"-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1", wavPath)
-	hideWindowProc(cmd)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("audio extraction failed: %w (%s)", err, strings.TrimSpace(string(out)))
-	}
-	return nil
 }

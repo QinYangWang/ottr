@@ -1,7 +1,6 @@
 package native
 
 import (
-	"context"
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
@@ -11,7 +10,7 @@ import (
 	"golang.org/x/image/draw"
 
 	"ottr/internal/library"
-	player "ottr/internal/player"
+	"ottr/internal/media"
 )
 
 const thumbnailWidth = 320
@@ -70,17 +69,10 @@ func decodeStill(path string) image.Image {
 	return img
 }
 
+// decodeVideoPoster takes an import's first picture with the system's decoder:
+// a card runs no program.
 func decodeVideoPoster(m library.Media) (image.Image, error) {
-	decoder, err := player.OpenVideo(context.Background(), m.Path, m.Width, m.Height)
-	if err != nil {
-		return nil, err
-	}
-	defer decoder.Close()
-	frame, err := decoder.Next()
-	if err != nil {
-		return nil, err
-	}
-	return frame.Image, nil
+	return media.Poster(m.Path)
 }
 
 func scaleThumbnail(src image.Image) image.Image {

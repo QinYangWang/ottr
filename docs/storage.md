@@ -50,8 +50,8 @@ One row per file in the knowledge base.
 | `name` | display name, filename without extension |
 | `source` | `import` or `recording` |
 | `path` | absolute path to the media file |
-| `duration_ms`, `width`, `height`, `size` | from ffprobe |
-| `has_audio`, `has_video` | from ffprobe stream types |
+| `duration_ms`, `width`, `height`, `size` | from the writer for a recording, from `media.Probe` for an import |
+| `has_audio`, `has_video` | the same |
 | `created_at` | RFC 3339 UTC |
 | `transcript_status` | `none`, `pending`, `done`, `error` |
 | `summary_status` | same vocabulary |

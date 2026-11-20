@@ -56,8 +56,8 @@ saving ends the job. `RecognizedShare(p)` turns a job's progress back into the
 share of the audio read, which is how the window says "1:55 of 3:00 processed",
 estimates the time left, and says where a failed transcription stopped.
 Extraction itself is still one step: it decodes in Go with MyGo's decoders for
-mp4, m4a, mp3, wav, flac and ogg, and only falls back to FFmpeg — with no
-position either — for mkv and webm.
+mp4, m4a, mp3, wav, flac and ogg, and refuses mkv and webm with what to do about
+their sound: nothing is spawned either way.
 
 Stopping a recording starts this job for the new file. The transcript tab shows
 the progress and the phases while it runs and the transcript when it ends; a
@@ -134,7 +134,7 @@ An import runs the same work through `TranscribeNow`, inside its own
 chain. See [UI](design/README.md).
 
 Errors mark the row `error` and surface the real reason (missing native runtime,
-missing model, FFmpeg failure, sherpa-onnx refusing the model) in the tab that
+missing model, a decode failure, sherpa-onnx refusing the model) in the tab that
 offered the button. Cancelling marks it back to `none`: nothing was produced, so
 nothing failed. Nothing is fabricated.
 
@@ -209,8 +209,8 @@ mistakes fixed) runs when the user asks for it.
 
 ## Not implemented
 
-- Native decoding for mkv and webm (they still need FFmpeg for their sound;
-  every other format decodes in Go), which is
+- Decoding the sound of MKV and WebM imports (metadata is read; their audio
+  needs a Matroska demuxer), which is
   [Native capture and media redesign](native-capture.md).
 - Real language identification (sherpa-onnx LID): the language is guessed from
   the script the transcript is written in, and the user can overrule it.

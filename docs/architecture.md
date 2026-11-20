@@ -21,9 +21,10 @@ cmd/studio/main.go         composition root: opens the database, builds the view
 Capture is native: [Native capture and media redesign](native-capture.md)
 describes it. Phases 1 and 2 are implemented for Windows: the frame pipeline,
 the in-process preview, Media Foundation's encoders and this repository's MP4
-writer. FFmpeg is left with imports — the poster frame of an imported video,
-MKV and WebM metadata, and their sound — and nothing else. The sections below
-describe the code as it exists today.
+writer. Nothing external is spawned or searched for any more: an import's poster
+comes from Media Foundation's source reader, MKV/WebM metadata from an EBML
+reader, and the only format a build refuses is the sound of an MKV or WebM. The
+sections below describe the code as it exists today.
 
 Rules the code follows:
 
@@ -123,11 +124,12 @@ recognized broadcasts its subtitle, and the recorder keeps the newest one in
 
 ## Process model
 
-A recording runs no external program: pictures and sound are encoded with Media
-Foundation and muxed by `internal/media`. FFmpeg and ffprobe are spawned only
-for imports — a poster frame, MKV/WebM metadata, and their sound for
-transcription — each with `CREATE_NO_WINDOW` on Windows (`proc_windows.go`), and
-never as a daemon.
+A recording, an import, a transcription and a playback each run in this process:
+pictures and sound are encoded with Media Foundation, muxed by `internal/media`,
+probed by `internal/media` and played by MyGo's `ui/video`. No external program is
+spawned, so there is no daemon and no lifetime to manage. The one place a C
+boundary crosses is cgo: WGC capture, the encoders, the poster reader and
+sherpa-onnx.
 
 sherpa-onnx is **not** a process: its library is loaded once per process and
 stays loaded, while a recognizer is created and destroyed per job — one
