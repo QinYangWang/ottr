@@ -1,7 +1,9 @@
 package capture
 
 import (
+	"encoding/binary"
 	"io"
+	"math"
 	"sync"
 	"sync/atomic"
 )
@@ -89,4 +91,17 @@ func (f *liveFeed) close() {
 	if w != nil {
 		f.once.Do(func() { w.Close() })
 	}
+}
+
+// writeFloat is write for the float samples the capture hands the mixer, so
+// that the live sink hears exactly what the recording does.
+func (f *liveFeed) writeFloat(pcm []float32, rate, channels int) {
+	if f == nil || len(pcm) == 0 {
+		return
+	}
+	raw := make([]byte, len(pcm)*4)
+	for i, v := range pcm {
+		binary.LittleEndian.PutUint32(raw[i*4:], math.Float32bits(v))
+	}
+	f.write(raw, rate, channels)
 }

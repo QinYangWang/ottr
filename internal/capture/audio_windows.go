@@ -3,50 +3,50 @@
 package capture
 
 import (
+	"encoding/binary"
 	"fmt"
-	"os"
+	"math"
 	"runtime"
 	"sync/atomic"
 	"time"
 	"unsafe"
 
-	"github.com/Microsoft/go-winio"
 	"github.com/go-ole/go-ole"
 	"github.com/moutend/go-wca/pkg/wca"
 )
 
-// audioStream is one WASAPI capture (system loopback or microphone)
-// writing f32le PCM to a named pipe that ffmpeg reads.
+// audioStream is one WASAPI capture (system loopback or microphone) handing
+// PCM to the recording, in process.
 type audioStream struct {
 	loopback bool
 	rate     int
 	channels int
-	pipe     string
+	name     string
 	stop     func()
 }
-
-var pipeSeq atomic.Int64
 
 const audclntBufferflagsSilent = 0x2
 
 // startAudioStream opens the selected render (loopback) or capture endpoint,
 // or the default when deviceID is empty, and starts streaming its mix format
-// PCM. The stream is live once nil is returned; ffmpeg connects next.
-func startAudioStream(loopback bool, deviceID string, sink *liveFeed) (*audioStream, error) {
-	name := fmt.Sprintf(`\\.\pipe\ottr-audio-%d-%d`, os.Getpid(), pipeSeq.Add(1))
-	ln, err := winio.ListenPipe(name, nil)
-	if err != nil {
-		return nil, err
+// PCM to emit. The stream is live once nil is returned.
+func startAudioStream(loopback bool, deviceID string, sink *liveFeed,
+	emit func(name string, pcm []float32, rate, channels int)) (*audioStream, error) {
+	name := "system"
+	if !loopback {
+		name = "mic"
 	}
-	as := &audioStream{pipe: name, loopback: loopback}
+	as := &audioStream{loopback: loopback, name: name}
 	ready := make(chan error, 1)
 	done := make(chan struct{})
 	var once atomic.Bool
 	as.stop = func() {
-		if once.CompareAndSwap(false, true) {
+		once.CompareAndSwap(false, true)
+		select {
+		case <-done:
+		default:
 			close(done)
 		}
-		ln.Close()
 	}
 
 	go func() {
@@ -103,15 +103,11 @@ func startAudioStream(loopback bool, deviceID string, sink *liveFeed) (*audioStr
 		defer ac.Stop()
 		as.rate = int(wfx.NSamplesPerSec)
 		as.channels = int(wfx.NChannels)
+		bits := int(wfx.WBitsPerSample)
 		block := int(wfx.NBlockAlign)
 		ready <- nil
 
-		// Wait for ffmpeg to connect, then pump packets to the pipe.
-		conn, err := ln.Accept()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
+		samples := make([]float32, 0, 8192)
 		for {
 			select {
 			case <-done:
@@ -128,14 +124,11 @@ func startAudioStream(loopback bool, deviceID string, sink *liveFeed) (*audioStr
 			}
 			if packet == 0 {
 				if as.loopback {
-					// Windows WASAPI loopback produces no packets when the audio engine is idle;
-					// write silence to keep the pipe fed and synchronized.
-					silenceFrames := as.rate / 50 // 20ms
-					silenceBytes := make([]byte, silenceFrames*block)
-					if _, err := conn.Write(silenceBytes); err != nil {
-						return
-					}
-					sink.write(silenceBytes, as.rate, as.channels)
+					// WASAPI loopback produces no packets while the audio engine
+					// is idle; silence keeps the recording's clock and the mix in
+					// step with the sound being recorded.
+					silence := make([]float32, as.rate/50*as.channels) // 20 ms
+					emit(as.name, silence, as.rate, as.channels)
 					time.Sleep(20 * time.Millisecond)
 					continue
 				}
@@ -149,19 +142,15 @@ func startAudioStream(loopback bool, deviceID string, sink *liveFeed) (*audioStr
 				return
 			}
 			if frames > 0 {
-				n := int(frames) * block
-				var b []byte
+				samples = samples[:0]
 				if bflags&audclntBufferflagsSilent != 0 {
-					b = make([]byte, n)
+					samples = append(samples, make([]float32, int(frames)*as.channels)...)
 				} else {
-					b = unsafe.Slice(data, n)
+					samples = float32PCM(samples, data, int(frames)*block, bits)
 				}
-				if _, err := conn.Write(b); err != nil {
-					acc.ReleaseBuffer(frames)
-					return
-				}
-				if bflags&audclntBufferflagsSilent == 0 {
-					sink.write(b, as.rate, as.channels)
+				if len(samples) > 0 {
+					emit(as.name, samples, as.rate, as.channels)
+					sink.writeFloat(samples, as.rate, as.channels)
 				}
 			}
 			if err := acc.ReleaseBuffer(frames); err != nil {
@@ -175,4 +164,23 @@ func startAudioStream(loopback bool, deviceID string, sink *liveFeed) (*audioStr
 		return nil, err
 	}
 	return as, nil
+}
+
+// float32PCM reads a WASAPI packet into interleaved float samples in [-1, 1]:
+// the shared mode mix format is 32-bit float, and 16-bit integer is converted
+// rather than assumed away.
+func float32PCM(dst []float32, data *byte, bytes, bits int) []float32 {
+	switch {
+	case bits == 32 && bytes%4 == 0:
+		raw := unsafe.Slice((*byte)(unsafe.Pointer(data)), bytes)
+		for i := 0; i+4 <= len(raw); i += 4 {
+			dst = append(dst, math.Float32frombits(binary.LittleEndian.Uint32(raw[i:])))
+		}
+	case bits == 16 && bytes%2 == 0:
+		raw := unsafe.Slice((*byte)(unsafe.Pointer(data)), bytes)
+		for i := 0; i+2 <= len(raw); i += 2 {
+			dst = append(dst, float32(int16(binary.LittleEndian.Uint16(raw[i:])))/32768)
+		}
+	}
+	return dst
 }
