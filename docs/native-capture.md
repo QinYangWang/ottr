@@ -194,6 +194,20 @@ device manager, GPU textures and the async event loop; the software MFT takes
   1080p, 35 ms at 4K, so 1080p records and 4K waits for the GPU path), and the
   hardware MFTs come later behind the same `videoEncoder` interface.
 
+Tried and refused, so that nobody tries again:
+
+- Quality-driven rate control (`ICodecAPI::SetValue` with
+  `CODECAPI_AVEncCommonRateControlMode` = quality, then `AVEncCommonQuality`)
+  is not accepted by Microsoft's software H.264 MFT: the call fails, and the
+  file sizes at quality 0, 50, 70 and 90 are identical to the byte. Asking for
+  it without `MF_MT_AVG_BITRATE` on the output type is worse: the MFT refuses
+  the whole type (`0x80004005`). A recording therefore has a bitrate, not a
+  quality.
+- That bitrate is a ceiling the encoder undershoots by a lot on screen content:
+  6.2 Mbit/s asked gave 2.43 Mbit/s on a 1080p frame of flat areas and hard
+  edges, and 2.0 Mbit/s asked gave 1.55. So a 1080p recording lands near
+  1 GB an hour, not near the 2.8 GB the bitrate arithmetic suggests.
+
 C++/WinRT should be built with MSVC as a small C-ABI DLL, with Go's cgo toolchain
 linking only that ABI. This avoids assuming MinGW can compile Microsoft's C++
 WinRT projections. The DLL and import library are build/package artifacts, not
