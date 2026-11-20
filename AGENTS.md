@@ -4,7 +4,8 @@
 Ottr is a local-first screen recorder with live and offline transcription, translation and
 AI summaries, plus a searchable media library. The window is native [MyGo]
 (https://github.com/egoist/mygo) UI written in Go — no webview, no HTML, no IPC. SQLite
-stores everything; FFmpeg decodes and probes media; sherpa-onnx (cgo) does ASR.
+stores everything; Media Foundation encodes recordings and this repository muxes
+them, while FFmpeg is left with imports; sherpa-onnx (cgo) does ASR.
 
 Agents write and review changes here; the owner merges and settles what "Human gates"
 lists. Read this file once, start to end: the route table names at most one more document

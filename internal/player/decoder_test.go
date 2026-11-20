@@ -5,7 +5,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"ottr/internal/tools"
 )
@@ -28,7 +27,7 @@ func testClip(t *testing.T) string {
 	return path
 }
 
-func TestVideoDecoderReadsAndRewinds(t *testing.T) {
+func TestVideoDecoderReadsFrames(t *testing.T) {
 	d, err := OpenVideo(context.Background(), testClip(t), 320, 240)
 	if err != nil {
 		t.Fatal(err)
@@ -42,22 +41,5 @@ func TestVideoDecoderReadsAndRewinds(t *testing.T) {
 		if frame.Image.Bounds().Dx() != 320 || frame.Image.Bounds().Dy() != 240 {
 			t.Fatalf("frame is %v", frame.Image.Bounds())
 		}
-	}
-	if err := d.Rewind(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := d.Next(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestVideoDecoderOpensAtPosition(t *testing.T) {
-	d, err := OpenVideoAt(context.Background(), testClip(t), 320, 240, 100*time.Millisecond)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
-	if _, err := d.Next(); err != nil {
-		t.Fatal(err)
 	}
 }

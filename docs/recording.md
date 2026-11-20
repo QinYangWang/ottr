@@ -102,10 +102,10 @@ uses the real desktop.
 
 ## Where FFmpeg and ffprobe come from
 
-`internal/tools` finds both, in this order:
+A recording needs neither. They are still found for imports — a poster frame,
+MKV/WebM metadata and their sound — and `internal/tools` searches in this order:
 
-1. the folder or program chosen in Settings ▸ Transcription (`settings.ffmpeg_path`),
-   which is how a user fixes an install Ottr cannot find;
+1. a folder or program given to `tools.SetChosen`, which no screen sets today;
 2. the folder the app keeps its binaries in (`<userData>/bin`, the one
    sherpa-onnx lives in), then `%APPDATA%\Ottr\bin`;
 3. the folders `winget` installs into — `%LOCALAPPDATA%\Microsoft\WinGet\Links`

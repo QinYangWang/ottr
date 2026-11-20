@@ -21,9 +21,6 @@ const (
 	TranscriptionLanguage = "transcription_language"
 	// SubtitleFontSize is the subtitle text size in DIPs.
 	SubtitleFontSize = "subtitle_font_size"
-	// FFmpegPath is a folder, or the ffmpeg program itself, chosen in the
-	// settings when Ottr could not find FFmpeg on its own.
-	FFmpegPath = "ffmpeg_path"
 )
 
 // Service reads and writes settings.

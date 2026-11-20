@@ -13,8 +13,9 @@ record of what the migration set out to do. The differences worth knowing:
 - Batch and live audio share **one** path: both drive a streaming recognizer
   (the model is a streaming zipformer) instead of using the offline API for
   files, so one configuration and one set of results.
-- `ExtractWav` (FFmpeg) is still how audio is obtained; only the recognizer
-  moved in process.
+- `ExtractWav` now decodes in Go (mp4/m4a/mp3/wav/flac/ogg through MyGo's
+decoders) and only falls back to FFmpeg for MKV/WebM; the recognizer moved in
+  process.
 
 ## Goals
 

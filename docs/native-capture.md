@@ -430,7 +430,9 @@ supported media and transcribe.
 |---|---|
 | 0. Lock behavior, prove the native ABI | **done on Windows.** WGC + D3D11 staging readback delivers BGRA physical pixels with monotonic PTS; built by mingw cgo, no MSVC DLL needed. |
 | 1. Common frame pipeline and preview | **done on Windows.** `capture.Backend`/`Stream`/`Frame`, typed errors, bounded queue and the native JPEG preview (no TCP, no subprocess). |
-| 2. Encoders, PCM, fragmented MP4 | **muxer and encoders done.** `internal/media`: a Go fragmented-MP4 writer over `mp4ff` (MIT), Media Foundation's software H.264 and AAC encoders through a mingw C bridge, BGRA→NV12 in Go, and `Writer` (WriteVideo/WritePCM/Close/Abort) tying them together. A clip it writes plays in the system engine. Still missing: the 48 kHz PCM queue in place of WASAPI's named pipes, and `Recorder` feeding this writer instead of FFmpeg |
+| 2. Encoders, PCM, fragmented MP4 | **done on Windows.** `internal/media`: a Go fragmented-MP4 writer over `mp4ff` (MIT), Media Foundation's software H.264 and AAC encoders through a mingw C bridge, BGRA→NV12 in Go, and `Writer` (WriteVideo/WritePCM/Close/Abort). The PCM queue replaced WASAPI's named pipes (`capture/mix.go`), and `Recorder` feeds this writer: a recording runs no program. |
+| 3. Windows recording vertical slice | **in progress.** WGC, WASAPI, the software encoders and the muxer are wired through `Recorder`, and a finished recording is added from the writer's metadata without probing it. Missing: hardware encoders (4K does not keep up with the software one), and a five-minute 1080p30 take with system audio and microphone, which no test has run yet. |
+| 6. Remove the remaining ffprobe/FFmpeg users | **mostly done.** Recordings are not probed, MP4/MOV/WAV/MP3 metadata is read in Go (`internal/media/probe.go`), and ASR decodes its sound in Go. Left: an import's poster frame, MKV/WebM metadata and their sound for transcription. |
 
 ### What phase 1 changed
 

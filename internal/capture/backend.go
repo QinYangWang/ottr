@@ -153,22 +153,6 @@ func rgbaOf(f Frame) *image.RGBA {
 	return img
 }
 
-// tightCopy removes the row padding a platform's stride may add, so that every
-// Frame is tightly packed whatever the source delivered.
-func tightCopy(bgra []byte, width, height, stride int) []byte {
-	row := width * 4
-	if stride == row {
-		out := make([]byte, row*height)
-		copy(out, bgra[:row*height])
-		return out
-	}
-	out := make([]byte, row*height)
-	for y := 0; y < height; y++ {
-		copy(out[y*row:(y+1)*row], bgra[y*stride:y*stride+row])
-	}
-	return out
-}
-
 // evenSize is width and height as H.264 accepts them: the canvas the encoder
 // gets never has an odd side, and a resized source is fitted into it rather
 // than changing the codec's configuration mid-file.
