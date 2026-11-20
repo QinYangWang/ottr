@@ -111,6 +111,34 @@ go test ./internal/capture -run TestRecordScreenWithSystemAudio -v
 The capture suite records real screen content for several seconds per test, so
 the full run takes ~25 s.
 
+## Measuring memory
+
+A task manager shows one number and that number has several sources: the Go
+heap, onnxruntime's arenas, Media Foundation's encoder and the live recognizer's
+model. `cmd/perfprobe` separates them, phase by phase, with no screen capture and
+no device:
+
+```
+CGO_ENABLED=1 go run ./cmd/perfprobe -seconds 30 -w 1920 -h 1080
+CGO_ENABLED=1 go run ./cmd/perfprobe -seconds 30 -w 3840 -h 2160 -live -heap heap.pprof
+```
+
+It prints the resident set, the private bytes and the Go heap after each phase,
+then names how much of what is left over the Go runtime can explain. Measured on
+the development machine (i5-12500, software H.264):
+
+| Canvas | Peak RSS recording | Peak private | Go heap |
+|---|---|---|---|
+| 1280×720 | ~210 MB | ~680 MB | 8.5 MB |
+| 1920×1080 | ~450 MB | ~690 MB | 8.6 MB |
+| 3840×2160 | ~600 MB | **1.9 GB** | 32 MB |
+
+Read it as: the encoder owns a few hundred megabytes of native memory at 1080p
+and a couple of gigabytes of commitment at 4K, while the Go side of a recording
+is tens of megabytes. `-live` adds the ASR model and its recognizer, which is
+where a `SenseVoice`-sized model's 250 MB and a `FunASR Nano`'s gigabyte go. A
+`-heap` profile answers the Go half with `go tool pprof -top heap.pprof`.
+
 ## Adding a migration
 
 1. Create `migrations/000N_name.sql`.
