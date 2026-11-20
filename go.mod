@@ -4,7 +4,6 @@ go 1.27.3
 
 require (
 	github.com/Eyevinn/mp4ff v0.63.0
-	github.com/Microsoft/go-winio v0.6.4
 	github.com/egoist/mygo v0.9.0
 	github.com/go-ole/go-ole v1.2.6
 	github.com/moutend/go-wca v0.3.0
