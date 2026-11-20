@@ -1,0 +1,170 @@
+package media
+
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// fillBGRA paints simple colour bars that move with the frame number, so the
+// encoder has something to work on and each picture differs.
+func fillBGRA(dst []byte, width, height, frame int) {
+	for y := 0; y < height; y++ {
+		row := dst[y*width*4:]
+		for x := 0; x < width; x++ {
+			bar := (x*8/width + frame) % 8
+			row[x*4+0] = byte(32 * bar)
+			row[x*4+1] = byte(32 * (7 - bar))
+			row[x*4+2] = byte(16 * ((y * 8 / height) + bar%3))
+			row[x*4+3] = 255
+		}
+	}
+}
+
+// record writes a short clip through the system's encoder and this package's
+// muxer, and returns the file it made.
+func record(t *testing.T, cfg WriterConfig, frames int) (string, Info) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "clip.mp4")
+	w, err := NewWriter(path, cfg)
+	if err != nil {
+		t.Skip("no encoder on this system:", err)
+	}
+	bgra := make([]byte, cfg.Width*cfg.Height*4)
+	for i := 0; i < frames; i++ {
+		fillBGRA(bgra, cfg.Width, cfg.Height, i)
+		if err := w.WriteVideo(bgra, time.Duration(i)*time.Second/time.Duration(cfg.FPS)); err != nil {
+			t.Fatalf("frame %d: %v", i, err)
+		}
+	}
+	info, err := w.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path, info
+}
+
+// One second of pictures goes in without FFmpeg and comes out as a fragmented
+// file that a parser can read back: one fragment, pictures in order, a length.
+func TestWriterEncodesAndMuxes(t *testing.T) {
+	path, info := record(t, WriterConfig{Width: 320, Height: 240, FPS: 30, Bitrate: 1000000}, 30)
+	if info.Width != 320 || info.Height != 240 {
+		t.Fatalf("info size = %dx%d", info.Width, info.Height)
+	}
+	if !info.HasVideo || info.HasAudio {
+		t.Fatalf("tracks = video %v audio %v", info.HasVideo, info.HasAudio)
+	}
+	if info.DurationMs < 900 || info.DurationMs > 1100 {
+		t.Fatalf("duration = %dms, want about 1000", info.DurationMs)
+	}
+	if st, err := os.Stat(path); err != nil || st.Size() < 4096 {
+		t.Fatalf("the file is %v bytes (%v)", st, err)
+	}
+
+	f := decode(t, path)
+	var pictures int
+	var keyframes int
+	for _, segment := range fragmentsOf(f) {
+		trun := segment.Moof.Trafs[0].Trun
+		pictures += int(trun.SampleCount())
+		for _, sample := range trun.GetSamples() {
+			if sample.IsSync() {
+				keyframes++
+			}
+		}
+	}
+	if pictures < 30 {
+		t.Fatalf("the file holds %d pictures, want at least 30", pictures)
+	}
+	if keyframes == 0 {
+		t.Fatal("no picture in the file can start playback")
+	}
+	if f.Init.Moov.Traks[0].Mdia.Minf.Stbl.Stsd.AvcX == nil {
+		t.Fatal("the picture track has no avcC: nothing can decode it")
+	}
+}
+
+// Sound encoded from real PCM lands in the same file, as its own track.
+func TestWriterEncodesSound(t *testing.T) {
+	cfg := WriterConfig{Width: 320, Height: 240, FPS: 30, Bitrate: 1000000, Audio: true, AudioBitrate: 128000}
+	path := filepath.Join(t.TempDir(), "clip.mp4")
+	w, err := NewWriter(path, cfg)
+	if err != nil {
+		t.Skip("no encoder on this system:", err)
+	}
+	bgra := make([]byte, cfg.Width*cfg.Height*4)
+	pcm := make([]float32, 960*2) // 20 ms of 48 kHz stereo
+	for i := 0; i < 50; i++ {     // one second of sound and pictures
+		fillBGRA(bgra, cfg.Width, cfg.Height, i)
+		if err := w.WriteVideo(bgra, time.Duration(i)*time.Second/30); err != nil {
+			t.Fatal(err)
+		}
+		for j := 0; j < len(pcm)/2; j++ {
+			pcm[2*j] = float32(0.2 * math.Sin(2*math.Pi*440*float64(i*len(pcm)/2+j)/48000))
+			pcm[2*j+1] = pcm[2*j]
+		}
+		if err := w.WritePCM(pcm, time.Duration(i)*20*time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+	}
+	info, err := w.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.HasAudio || !info.HasVideo {
+		t.Fatalf("tracks = video %v audio %v", info.HasVideo, info.HasAudio)
+	}
+	f := decode(t, path)
+	if len(f.Init.Moov.Traks) != 2 {
+		t.Fatalf("the file has %d tracks, want 2", len(f.Init.Moov.Traks))
+	}
+	if f.Init.Moov.Traks[1].Mdia.Minf.Stbl.Stsd.Mp4a == nil {
+		t.Fatal("the sound track has no AAC sample entry")
+	}
+	var aacFrames int
+	for _, segment := range fragmentsOf(f) {
+		if len(segment.Moof.Trafs) < 2 {
+			t.Fatal("a fragment holds only one track")
+		}
+		aacFrames += int(segment.Moof.Trafs[1].Trun.SampleCount())
+	}
+	if aacFrames < 40 {
+		t.Fatalf("the file holds %d AAC frames for a second, want about 47", aacFrames)
+	}
+}
+
+// BenchmarkWriter1080p measures what a recording costs: conversion and the
+// system's software H.264 encoder, on frames that barely change. Measured on an
+// i5-12500: about 10 ms a frame at 1080p and 35 ms at 4K, which is why 4K wants
+// the GPU encoder path and 1080p does not.
+func BenchmarkWriter1080p(b *testing.B) {
+	benchmarkWriter(b, 1920, 1080)
+}
+
+func BenchmarkWriter4K(b *testing.B) {
+	benchmarkWriter(b, 3840, 2160)
+}
+
+func benchmarkWriter(b *testing.B, width, height int) {
+	path := filepath.Join(b.TempDir(), "bench.mp4")
+	w, err := NewWriter(path, WriterConfig{Width: width, Height: height, FPS: 30, Bitrate: 8000000})
+	if err != nil {
+		b.Skip("no encoder on this system:", err)
+	}
+	bgra := make([]byte, width*height*4)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		for p := 0; p < len(bgra); p += 4 * 4096 {
+			bgra[p] = byte(i * 4)
+		}
+		if err := w.WriteVideo(bgra, time.Duration(i)*time.Second/30); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.StopTimer()
+	if _, err := w.Close(); err != nil {
+		b.Fatal(err)
+	}
+}

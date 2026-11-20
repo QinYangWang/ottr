@@ -175,6 +175,25 @@ to the common PCM queue. Media Foundation encoder MFTs replace FFmpeg encoder
 probing; startup selects an encoder that actually accepts a test frame and
 falls back to the software MFT.
 
+Measured on Windows 11 (i5-12500, Intel UHD 770), which is what the bridge is
+built on:
+
+- Four H.264 encoders register: Intel's Quick Sync MFT, Microsoft's software
+  `H264 Encoder MFT`, and `Microsoft AVC DX12 Encoder` (the vendor-neutral
+  D3D12 one). There is no NVENC MFT — NVIDIA's encoder is reached through D3D12
+  video encode, which is what the DX12 MFT wraps.
+- Every hardware one is `MF_SA_D3D11_AWARE` and `MF_TRANSFORM_ASYNC`, and
+  refuses system-memory NV12 input. Hardware encoding therefore needs a D3D11
+device manager, GPU textures and the async event loop; the software MFT takes
+  memory synchronously, and no encoder MFT accepts BGRA, so a BGRA→NV12
+  conversion is ours to own: 5.4 ms a frame at 1080p, 24 ms at 4K in Go.
+- The MFTs are plain COM, not C++/WinRT: `internal/media/encode_windows.c` is
+  compiled by the same mingw cgo toolchain the capture bridge uses, with no
+  MSVC build step and no extra DLL to package.
+- `internal/media` therefore ships the software path first (10 ms a frame at
+  1080p, 35 ms at 4K, so 1080p records and 4K waits for the GPU path), and the
+  hardware MFTs come later behind the same `videoEncoder` interface.
+
 C++/WinRT should be built with MSVC as a small C-ABI DLL, with Go's cgo toolchain
 linking only that ABI. This avoids assuming MinGW can compile Microsoft's C++
 WinRT projections. The DLL and import library are build/package artifacts, not
@@ -397,7 +416,7 @@ supported media and transcribe.
 |---|---|
 | 0. Lock behavior, prove the native ABI | **done on Windows.** WGC + D3D11 staging readback delivers BGRA physical pixels with monotonic PTS; built by mingw cgo, no MSVC DLL needed. |
 | 1. Common frame pipeline and preview | **done on Windows.** `capture.Backend`/`Stream`/`Frame`, typed errors, bounded queue and the native JPEG preview (no TCP, no subprocess). |
-| 2. Encoders, PCM, fragmented MP4 | **muxer done.** `internal/media/mp4.go` writes a fragmented MP4 in Go over `mp4ff` (MIT), one fragment per keyframe group, real durations patched at `Close`, and its output plays in the system engine. Still missing: the MF/AAC encoder adapters, the PCM queue in place of WASAPI's named pipes, and `Recorder` feeding this writer |
+| 2. Encoders, PCM, fragmented MP4 | **muxer and encoders done.** `internal/media`: a Go fragmented-MP4 writer over `mp4ff` (MIT), Media Foundation's software H.264 and AAC encoders through a mingw C bridge, BGRA→NV12 in Go, and `Writer` (WriteVideo/WritePCM/Close/Abort) tying them together. A clip it writes plays in the system engine. Still missing: the 48 kHz PCM queue in place of WASAPI's named pipes, and `Recorder` feeding this writer instead of FFmpeg |
 
 ### What phase 1 changed
 
