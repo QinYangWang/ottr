@@ -55,7 +55,9 @@ and reports after every 30 s chunk, speaker matching runs to `PhaseSaving`, and
 saving ends the job. `RecognizedShare(p)` turns a job's progress back into the
 share of the audio read, which is how the window says "1:55 of 3:00 processed",
 estimates the time left, and says where a failed transcription stopped.
-Extraction itself is still one step, because FFmpeg reports no position.
+Extraction itself is still one step: it decodes in Go with MyGo's decoders for
+mp4, m4a, mp3, wav, flac and ogg, and only falls back to FFmpeg — with no
+position either — for mkv and webm.
 
 Stopping a recording starts this job for the new file. The transcript tab shows
 the progress and the phases while it runs and the transcript when it ends; a
@@ -207,7 +209,8 @@ mistakes fixed) runs when the user asks for it.
 
 ## Not implemented
 
-- Native audio decoding (FFmpeg extracts the WAV for now), which is
+- Native decoding for mkv and webm (they still need FFmpeg for their sound;
+  every other format decodes in Go), which is
   [Native capture and media redesign](native-capture.md).
 - Real language identification (sherpa-onnx LID): the language is guessed from
   the script the transcript is written in, and the user can overrule it.
