@@ -1,0 +1,247 @@
+package media
+
+import (
+	"errors"
+	"fmt"
+	"time"
+)
+
+// WriterConfig fixes one recording's shape. Its canvas never changes while it
+// is written: a source that resizes is letterboxed into it by the caller.
+type WriterConfig struct {
+	Width, Height int
+	FPS           int  // pictures a second, also the interval timestamps take
+	Bitrate       int  // bits a second for the picture
+	Audio         bool // a 48 kHz stereo AAC track
+	AudioBitrate  int  // bits a second for the sound
+}
+
+// Writer records one file without FFmpeg: it encodes pictures and sound with
+// the system's encoders and muxes them with this package's MP4 writer. It is
+// not safe for concurrent use; the recorder drives it from one goroutine.
+type Writer struct {
+	path string
+	cfg  WriterConfig
+
+	video videoEncoder
+	audio audioEncoder
+	mp4   *MP4
+
+	nv12    []byte  // reused between pictures
+	pcm     []int16 // sound not yet sent to the encoder, a block at most
+	pcmPts  time.Duration
+	pending []encodedSample // AAC frames that arrived before the file could open
+	failed  error
+	keySeen bool
+}
+
+// encodedSample is one encoded sample waiting for the muxer to exist.
+type encodedSample struct {
+	data []byte
+	pts  time.Duration
+}
+
+// NewWriter starts a recording at path. It fails when the system has no
+// encoder, before anything is captured.
+func NewWriter(path string, cfg WriterConfig) (*Writer, error) {
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.FPS <= 0 || cfg.Bitrate <= 0 {
+		return nil, errors.New("media: bad width, height, rate or bitrate")
+	}
+	video, err := newVideoEncoder(cfg)
+	if err != nil {
+		return nil, err
+	}
+	w := &Writer{path: path, cfg: cfg, video: video, nv12: make([]byte, cfg.Width*cfg.Height*3/2)}
+	if cfg.Audio {
+		if cfg.AudioBitrate <= 0 {
+			cfg.AudioBitrate = 160000
+			w.cfg.AudioBitrate = cfg.AudioBitrate
+		}
+		audio, err := newAudioEncoder(cfg.AudioBitrate)
+		if err != nil {
+			video.close()
+			return nil, err
+		}
+		w.audio = audio
+		w.pcm = make([]int16, 0, audio.blockSize()*2)
+	}
+	return w, nil
+}
+
+// WriteVideo encodes one BGRA picture shown at pts, counting from the start of
+// the recording.
+func (w *Writer) WriteVideo(bgra []byte, pts time.Duration) error {
+	if w.failed != nil {
+		return w.failed
+	}
+	need := w.cfg.Width * w.cfg.Height * 4
+	if len(bgra) < need {
+		return fmt.Errorf("media: a picture needs %d bytes, got %d", need, len(bgra))
+	}
+	bgraToNV12(w.nv12, bgra, w.cfg.Width, w.cfg.Height)
+	if err := w.video.encode(w.nv12, pts, w.videoSample); err != nil {
+		w.failed = err
+	}
+	return w.failed
+}
+
+// WritePCM takes 48 kHz stereo float samples in [-1, 1], interleaved, as WASAPI
+// hands them over, and keeps them until a whole AAC block is ready.
+func (w *Writer) WritePCM(pcm []float32, pts time.Duration) error {
+	if w.failed != nil {
+		return w.failed
+	}
+	if w.audio == nil {
+		return errors.New("media: this file has no audio track")
+	}
+	block := w.audio.blockSize() * 2 // interleaved
+	for i := 0; i < len(pcm); i++ {
+		if len(w.pcm) == 0 {
+			w.pcmPts = pts + time.Duration(int64(i)/2*int64(time.Second)/48000)
+		}
+		w.pcm = append(w.pcm, int16(clamp(pcm[i])*32767))
+		if len(w.pcm) == block {
+			if err := w.audio.encode(w.pcm, w.pcmPts, w.audioSample); err != nil {
+				w.failed = err
+				return err
+			}
+			w.pcm = w.pcm[:0]
+		}
+	}
+	return w.failed
+}
+
+func clamp(v float32) float32 {
+	if v > 1 {
+		return 1
+	}
+	if v < -1 {
+		return -1
+	}
+	return v
+}
+
+func (w *Writer) videoSample(data []byte, pts time.Duration, key bool) {
+	if w.failed != nil {
+		return
+	}
+	if key {
+		w.keySeen = true
+	}
+	w.failed = w.ensureMP4()
+	if w.failed != nil {
+		return
+	}
+	// An encoder that starts on a non-key picture would write a file nothing can
+	// open, so the first samples wait for the first keyframe.
+	if !w.keySeen {
+		return
+	}
+	w.failed = w.mp4.Video(data, time.Second/time.Duration(w.cfg.FPS), key)
+	if w.failed != nil {
+		return
+	}
+	// Sound can reach the encoder before the first picture does; it belongs to
+	// this fragment all the same.
+	for _, pending := range w.pending {
+		if w.failed = w.mp4.Audio(pending.data, time.Duration(int64(time.Second)*1024/48000)); w.failed != nil {
+			return
+		}
+	}
+	w.pending = nil
+}
+
+func (w *Writer) audioSample(data []byte, pts time.Duration, key bool) {
+	if w.failed != nil {
+		return
+	}
+	if w.mp4 == nil {
+		// shortcut: held until the picture track opens, and dropped past two
+		// seconds. A recording always has pictures, so this is a start-up case.
+		if len(w.pending) < 100 {
+			w.pending = append(w.pending, encodedSample{data: data, pts: pts})
+		}
+		return
+	}
+	w.failed = w.mp4.Audio(data, time.Duration(int64(time.Second)*1024/48000))
+}
+
+// ensureMP4 creates the file once the encoder has settled on parameter sets,
+// which it only does after the first picture.
+func (w *Writer) ensureMP4() error {
+	if w.mp4 != nil {
+		return nil
+	}
+	sps, pps, ok := w.video.parameterSets()
+	if !ok {
+		return errors.New("media: the encoder has no parameter sets yet")
+	}
+	m, err := NewMP4(w.path, Config{SPS: [][]byte{sps}, PPS: [][]byte{pps}, Audio: w.audio != nil})
+	if err != nil {
+		return err
+	}
+	w.mp4 = m
+	return nil
+}
+
+// Close finishes the file and reports what it holds, without probing it.
+func (w *Writer) Close() (Info, error) {
+	if w.failed != nil {
+		w.abortFiles()
+		return Info{}, w.failed
+	}
+	if err := w.video.drain(w.videoSample); err != nil {
+		w.abortFiles()
+		return Info{}, err
+	}
+	// shortcut: a last partial AAC block (under 21 ms) is dropped rather than
+	// padded; pad it when a transcript needs the very last millisecond.
+	if w.audio != nil {
+		if err := w.audio.drain(w.audioSample); err != nil {
+			w.abortFiles()
+			return Info{}, err
+		}
+	}
+	return w.finish()
+}
+
+func (w *Writer) finish() (Info, error) {
+	if w.mp4 == nil {
+		w.abortFiles()
+		return Info{}, errors.New("media: nothing was encoded")
+	}
+	info, err := w.mp4.Close()
+	w.closeEncoders()
+	if err != nil {
+		return Info{}, err
+	}
+	return info, nil
+}
+
+// Abort stops the recording and removes what was written: nothing happened.
+func (w *Writer) Abort() error {
+	w.closeEncoders()
+	if w.mp4 != nil {
+		return w.mp4.Abort()
+	}
+	return nil
+}
+
+func (w *Writer) abortFiles() {
+	w.closeEncoders()
+	if w.mp4 != nil {
+		_ = w.mp4.Abort()
+		w.mp4 = nil
+	}
+}
+
+func (w *Writer) closeEncoders() {
+	if w.video != nil {
+		w.video.close()
+		w.video = nil
+	}
+	if w.audio != nil {
+		w.audio.close()
+		w.audio = nil
+	}
+}

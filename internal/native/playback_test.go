@@ -11,6 +11,8 @@ import (
 
 	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/ui"
+
+	"ottr/internal/media"
 )
 
 // drawUntil draws frames until cond holds, or fails the test.
@@ -26,14 +28,53 @@ func drawUntil(t *testing.T, tt *ui.Tester, what string, cond func() bool) {
 	}
 }
 
+// recordClip writes a short H.264/AAC clip with Ottr's own encoder and muxer,
+// so that a test needs neither FFmpeg nor a repository fixture.
+func recordClip(t *testing.T, width, height, fps, frames int) (string, media.Info) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "clip.mp4")
+	w, err := media.NewWriter(path, media.WriterConfig{
+		Width: width, Height: height, FPS: fps, Bitrate: 1000000,
+		Audio: true, AudioBitrate: 128000,
+	})
+	if err != nil {
+		t.Skip("no encoder on this system:", err)
+	}
+	bgra := make([]byte, width*height*4)
+	pcm := make([]float32, 960*2)
+	for i := 0; i < frames; i++ {
+		for p := 0; p < len(bgra); p += 4 {
+			bgra[p+0] = byte((p / 4 % width) * 255 / width)
+			bgra[p+1] = byte((p / 4 / width) * 255 / height)
+			bgra[p+2] = byte(i * 8)
+			bgra[p+3] = 255
+		}
+		if err := w.WriteVideo(bgra, time.Duration(i)*time.Second/time.Duration(fps)); err != nil {
+			t.Fatal(err)
+		}
+		for j := range pcm {
+			pcm[j] = 0
+		}
+		if err := w.WritePCM(pcm, time.Duration(i)*20*time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+	}
+	info, err := w.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path, info
+}
+
 // A picture plays through the system's media framework: opening the media
 // hands back a ready player with the sound inside it, and playing moves the
-// position on. No FFmpeg runs for it.
+// position on. Neither FFmpeg nor any other program runs for it: the file was
+// written by this build's encoder and muxer.
 func TestPlaybackOpensInTheSystemEngine(t *testing.T) {
-	path := testVideo(t)
+	path, clip := recordClip(t, 320, 240, 30, 30)
 	a, id, db := newTestAppDB(t)
-	if _, err := db.Exec(`UPDATE media SET path = ?, duration_ms = 500, width = 640, height = 360 WHERE id = ?`,
-		path, id); err != nil {
+	if _, err := db.Exec(`UPDATE media SET path = ?, duration_ms = ?, width = ?, height = ? WHERE id = ?`,
+		path, clip.DurationMs, clip.Width, clip.Height, id); err != nil {
 		t.Fatal(err)
 	}
 	a.reload()
