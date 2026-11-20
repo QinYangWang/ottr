@@ -2,6 +2,7 @@ package library
 
 import (
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -151,5 +152,34 @@ func TestRemoveDeletesThePoster(t *testing.T) {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Errorf("%s survived the removal: %v", filepath.Base(p), err)
 		}
+	}
+}
+
+// An MKV or WebM is refused with what to do about it, and the picker's list no
+// longer claims to take them.
+func TestImportRefusesMKVAndWebM(t *testing.T) {
+	s, _ := openTest(t)
+	dir := t.TempDir()
+	for _, name := range []string{"talk.mkv", "clip.webm"} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("not really matroska"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.AddFiles([]string{path}); !errors.Is(err, ErrNeedsConvert) {
+			t.Fatalf("%s: got %v, want ErrNeedsConvert", name, err)
+		}
+	}
+	for _, ext := range Extensions {
+		if ext == "mkv" || ext == "webm" {
+			t.Fatalf("Extensions still offers %s", ext)
+		}
+	}
+	// A container Ottr never claimed to read still says so plainly.
+	zip := filepath.Join(dir, "archive.zip")
+	if err := os.WriteFile(zip, []byte("PK"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddFiles([]string{zip}); err == nil || errors.Is(err, ErrNeedsConvert) {
+		t.Fatalf("a zip: got %v", err)
 	}
 }

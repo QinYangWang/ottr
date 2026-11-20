@@ -22,9 +22,9 @@ Capture is native: [Native capture and media redesign](native-capture.md)
 describes it. Phases 1 and 2 are implemented for Windows: the frame pipeline,
 the in-process preview, Media Foundation's encoders and this repository's MP4
 writer. Nothing external is spawned or searched for any more: an import's poster
-comes from Media Foundation's source reader, MKV/WebM metadata from an EBML
-reader, and the only format a build refuses is the sound of an MKV or WebM. The
-sections below describe the code as it exists today.
+comes from Media Foundation's source reader. Imports take MP4, MOV, M4A, MP3 and
+WAV; an MKV or WebM is refused when it is picked, with one sentence saying to
+convert it first. The sections below describe the code as it exists today.
 
 Rules the code follows:
 

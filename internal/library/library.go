@@ -40,9 +40,14 @@ type Media struct {
 	SummaryStatus    string    `json:"summaryStatus"`
 }
 
-// Extensions accepted by Import. Screenshots are written as PNG but are not
-// imported: they have no media streams to transcribe.
-var Extensions = []string{"mp4", "mov", "mkv", "webm", "mp3", "wav", "m4a"}
+// Extensions accepted by Import: the containers this build reads, plays and
+// transcribes. Screenshots are written as PNG but are not imported; MKV and WebM
+// are refused with ErrNeedsConvert.
+var Extensions = []string{"mp4", "mov", "mp3", "wav", "m4a"}
+
+// ErrNeedsConvert is what importing an MKV or WebM returns: this build has no
+// demuxer for their sound, so the file is converted to MP4 first.
+var ErrNeedsConvert = errors.New("convert this file to MP4 before importing it")
 
 // PosterPath is the card's still image beside a media file: the recording's
 // first frame, written when it stops. Imports have none until a decoder hands
@@ -129,6 +134,9 @@ func (s *Service) Import(ctx context.Context) ([]Media, error) {
 		Multiple: true,
 		Filters: []mygo.FileFilter{
 			{Name: "Media", Extensions: Extensions},
+			// Every file, so that an MKV can be picked and answered with what to
+			// do about it instead of being silently unselectable.
+			{Name: "All files", Extensions: []string{"*"}},
 		},
 	})
 	if err != nil || len(paths) == 0 {
@@ -145,11 +153,13 @@ func (s *Service) AddFiles(paths []string) ([]Media, error) {
 		return nil, err
 	}
 	added := []Media{}
-	var errs []string
+	var errs []error
 	for _, path := range paths {
 		m, err := s.add(context.Background(), db, path, "recording")
 		if err != nil {
-			errs = append(errs, fmt.Sprintf("%s: %v", filepath.Base(path), err))
+			// Wrapped, so that a caller can still tell why: ErrNeedsConvert for a
+			// container that has to be converted first.
+			errs = append(errs, fmt.Errorf("%s: %w", filepath.Base(path), err))
 			continue
 		}
 		added = append(added, m)
@@ -158,7 +168,7 @@ func (s *Service) AddFiles(paths []string) ([]Media, error) {
 		Changed.Broadcast(struct{}{})
 	}
 	if len(errs) > 0 {
-		return added, errors.New(strings.Join(errs, "\n"))
+		return added, errors.Join(errs...)
 	}
 	return added, nil
 }
@@ -256,6 +266,9 @@ func (s *Service) add(ctx context.Context, db *sql.DB, path, source string) (Med
 		}
 	}
 	if !ok {
+		if ext == "mkv" || ext == "webm" {
+			return Media{}, ErrNeedsConvert
+		}
 		return Media{}, fmt.Errorf("unsupported type .%s", ext)
 	}
 	info, err := media.Probe(ctx, path)

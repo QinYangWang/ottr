@@ -16,8 +16,8 @@ in process. cgo is used by `internal/asr/native`, `internal/capture` and
 recording unavailable and saying so.
 
 Nothing external is spawned or searched for media: FFmpeg, ffprobe,
-`internal/tools` and the named pipes they fed are gone, and MKV/WebM imports are
-the only formats a build refuses (metadata is read, their sound is not decoded).
+`internal/tools` and the named pipes they fed are gone. Imports take MP4, MOV,
+M4A, MP3 and WAV; anything else is refused with what to do about it.
 
 The sherpa-onnx library is looked for in the app's merged `resources/bin`,
 the platform directory used directly by `go run` (for example
@@ -91,7 +91,7 @@ Test suites and what they touch:
 |---|---|
 | `internal/storage` | real SQLite temp DB |
 | `internal/library` | real SQLite, real SQL |
-| `internal/media` | real encoders write a real clip; real ffprobe only for MKV/WebM |
+| `internal/media` | real encoders write a real clip, and the prober reads it back |
 | `internal/capture` | real screen/audio recording (Windows) |
 | `internal/asr` | real sherpa-onnx library run on a real WAV (skips without it) |
 | `internal/translate` | real HTTP call to MyMemory |

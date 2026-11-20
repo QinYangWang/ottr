@@ -209,8 +209,8 @@ mistakes fixed) runs when the user asks for it.
 
 ## Not implemented
 
-- Decoding the sound of MKV and WebM imports (metadata is read; their audio
-  needs a Matroska demuxer), which is
-  [Native capture and media redesign](native-capture.md).
+Imports take MP4, MOV, M4A, MP3 and WAV. MKV and WebM are refused with one
+sentence: convert the file to MP4 first. Their metadata reader went with them —
+`git log` has it if an import like that is ever wanted.
 - Real language identification (sherpa-onnx LID): the language is guessed from
   the script the transcript is written in, and the user can overrule it.
