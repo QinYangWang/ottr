@@ -1,13 +1,13 @@
 package media
 
-// bgraToNV12 converts one BGRA picture to the NV12 the encoders take: height
+// bgraToNV12Go converts one BGRA picture to the NV12 the encoders take: height
 // rows of luma, then half as many rows of interleaved chroma, BT.601 limited
 // range.
 //
 // Measure before making this cleverer: at 1080p it costs about 5 ms a frame
 // and at 4K about 24 ms, which is the reason a 4K recording wants the GPU path
 // rather than this one.
-func bgraToNV12(dst, src []byte, width, height int) {
+func bgraToNV12Go(dst, src []byte, width, height int) {
 	for y := 0; y < height; y++ {
 		row := src[y*width*4:]
 		out := dst[y*width:]

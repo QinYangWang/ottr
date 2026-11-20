@@ -10,7 +10,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"ottr/internal/asr/native"
 	"ottr/internal/models"
 )
 
@@ -26,21 +25,24 @@ func recognizeWav(ctx context.Context, mdl models.ASRModel, wavPath string) ([]S
 	if rate <= 0 {
 		return nil, fmt.Errorf("read %s: no sample rate", wavPath)
 	}
-	return recognizeOffline(ctx, mdl, samples, rate, nil)
+	pool := &recognizers{}
+	defer pool.release()
+	return recognizeOffline(ctx, pool, mdl, samples, rate, nil)
 }
 
-// recognizeOffline uses the selected model family's offline recognizer.
-// done, when set, hears the share of the audio read after each chunk, so a
-// window can say how far into the recording recognition has come.
-func recognizeOffline(ctx context.Context, mdl models.ASRModel, samples []float32, rate int, done func(float64)) ([]Segment, error) {
+// recognizeOffline uses the selected model family's offline recognizer, borrowed
+// from the service's pool so that a live transcript and the full pass over the
+// same recording share one load. done, when set, hears the share of the audio
+// read after each chunk, so a window can say how far recognition has come.
+func recognizeOffline(ctx context.Context, pool *recognizers, mdl models.ASRModel, samples []float32, rate int, done func(float64)) ([]Segment, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	rec, err := native.NewOfflineRecognizer(mdl, 2)
+	rec, give, err := pool.borrow(mdl)
 	if err != nil {
 		return nil, fmt.Errorf("sherpa-onnx could not load the offline model in %s: %w", mdl.Dir, err)
 	}
-	defer rec.Destroy()
+	defer give()
 	// 30 s keeps the recognizer inside its window while costing a third of the
 	// stream setups a 10 s chunk did; fewer boundaries also means fewer words
 	// cut in half.

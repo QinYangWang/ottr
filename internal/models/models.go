@@ -349,3 +349,54 @@ func (m *Manager) ListModels() ([]Info, error) {
 	}
 	return list, nil
 }
+
+// SmallestASRModel returns the smallest installed model this build can run.
+// A live transcript is a provisional line read while recording, not the
+// transcript itself: running it on the largest installed model costs most of a
+// gigabyte of memory for a line that the full pass will replace. The full pass
+// still uses the chosen model (FindASRModel).
+func (m *Manager) SmallestASRModel() (*ASRModel, error) {
+	m.mu.Lock()
+	dir := m.modelsDir
+	m.mu.Unlock()
+
+	var best *ASRModel
+	for _, base := range m.searchDirs(dir) {
+		entries, err := os.ReadDir(base)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			mdl, err := inspectASRDir(filepath.Join(base, e.Name()))
+			if err != nil || mdl.Size <= 0 {
+				continue
+			}
+			if best == nil || mdl.Size < best.Size {
+				best = mdl
+			}
+		}
+	}
+	if best != nil {
+		return best, nil
+	}
+	// Nothing to choose between: whatever the user chose is all there is.
+	return m.FindASRModel()
+}
+
+// searchDirs lists the folders a model may live in, the configured one first.
+func (m *Manager) searchDirs(dir string) []string {
+	if dir != "" {
+		return []string{dir}
+	}
+	var dirs []string
+	if appData := os.Getenv("APPDATA"); appData != "" {
+		dirs = append(dirs, filepath.Join(appData, "Ottr", "models"))
+	}
+	if exe, err := os.Executable(); err == nil {
+		dirs = append(dirs, filepath.Join(filepath.Dir(exe), "models"))
+	}
+	return append(dirs, "models")
+}

@@ -29,6 +29,8 @@ const (
 // state runs the whole recording, so words are not cut at chunk boundaries.
 type livestream struct {
 	emit func(LiveSubtitle)
+	// open borrows the recognizer the stream decodes with.
+	open func(models.ASRModel) (*streamer, error)
 
 	// queue holds converted 16 kHz mono audio for the owner goroutine.
 	queue chan []float32
@@ -52,11 +54,14 @@ func (s *Service) StartLive(rate, channels int, emit func(LiveSubtitle)) (io.Wri
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
-	mdl, err := s.models.FindASRModel()
+	// A live transcript is provisional, so it runs on the smallest installed
+	// model: the difference against the chosen one is most of a gigabyte, and
+	// the full pass afterwards still uses the chosen model.
+	mdl, err := s.models.SmallestASRModel()
 	if err != nil {
 		return nil, err
 	}
-	l := &livestream{emit: emit, queue: make(chan []float32, 64), done: make(chan struct{})}
+	l := &livestream{emit: emit, open: s.newStreamer, queue: make(chan []float32, 64), done: make(chan struct{})}
 	// Conversion happens on the capture thread, so the owner only ever sees
 	// 16 kHz mono samples, and its Flush in Close flushes the last of them.
 	sink := &liveSink{l: l, conv: NewConverter(rate, channels)}
@@ -148,7 +153,7 @@ func (l *livestream) work(mdl *models.ASRModel) {
 }
 
 func (l *livestream) run(mdl *models.ASRModel) error {
-	st, err := newStreamer(*mdl)
+	st, err := l.open(*mdl)
 	if err != nil {
 		return err
 	}
@@ -216,6 +221,7 @@ type streamer struct {
 	rec     *native.Recognizer
 	stream  *native.Stream
 	offline *native.OfflineRecognizer
+	give    func() // returns the pooled recognizer
 	pending []float32
 	current utterance
 	done    bool
@@ -226,15 +232,16 @@ type streamer struct {
 	published LiveSubtitle
 }
 
-func newStreamer(mdl models.ASRModel) (*streamer, error) {
-	s := &streamer{}
-	rec, err := native.NewOfflineRecognizer(mdl, 2)
+// newStreamer borrows a recognizer from the service pool: the full pass over the
+// same recording borrows the same one instead of loading the model again.
+func (s *Service) newStreamer(mdl models.ASRModel) (*streamer, error) {
+	rec, give, err := s.pool.borrow(mdl)
 	if err != nil {
 		return nil, fmt.Errorf("sherpa-onnx could not load the model in %s: %w", mdl.Dir, err)
 	}
-	s.offline = rec
-	s.startUtterance()
-	return s, nil
+	st := &streamer{offline: rec, give: give}
+	st.startUtterance()
+	return st, nil
 }
 
 // feed takes mono 16 kHz samples and decodes everything they make ready.
@@ -323,7 +330,11 @@ func (s *streamer) finish() {
 // destroy frees the stream, then the recognizer it belongs to.
 func (s *streamer) destroy() {
 	if s.offline != nil {
-		s.offline.Destroy()
+		// Borrowed from the pool, which decides when the model is freed.
+		if s.give != nil {
+			s.give()
+			s.give = nil
+		}
 		return
 	}
 	s.stream.Destroy()

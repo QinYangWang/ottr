@@ -40,7 +40,8 @@ func TestGroupTokens(t *testing.T) {
 }
 
 func TestOfflineModelCanBeUsedForLiveRecognition(t *testing.T) {
-	st, err := newStreamer(models.ASRModel{Dir: "offline-model"})
+	svc := NewService(nil, nil, nil)
+	st, err := svc.newStreamer(models.ASRModel{Dir: "offline-model"})
 	if st != nil {
 		st.destroy()
 	}
