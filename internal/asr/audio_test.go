@@ -1,0 +1,90 @@
+package asr
+
+import (
+	"context"
+	"encoding/binary"
+	"math"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"ottr/internal/media"
+)
+
+// recordM4A writes one second of an H.264/AAC recording with Ottr's own encoder
+// and muxer: a sound track to extract, with no FFmpeg anywhere in the test.
+func recordM4A(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "speech.mp4")
+	w, err := media.NewWriter(path, media.WriterConfig{
+		Width: 320, Height: 240, FPS: 30, Bitrate: 800000,
+		Audio: true, AudioBitrate: 128000,
+	})
+	if err != nil {
+		t.Skip("no encoder on this system:", err)
+	}
+	bgra := make([]byte, 320*240*4)
+	for i := range bgra {
+		bgra[i] = 128
+	}
+	pcm := make([]float32, 960*2) // 20 ms of 48 kHz stereo
+	for i := 0; i < 50; i++ {
+		if err := w.WriteVideo(bgra, time.Duration(i)*time.Second/30); err != nil {
+			t.Fatal(err)
+		}
+		for j := 0; j < len(pcm)/2; j++ {
+			v := float32(0.3 * math.Sin(2*math.Pi*440*float64(i*len(pcm)/2+j)/48000))
+			pcm[2*j], pcm[2*j+1] = v, v
+		}
+		if err := w.WritePCM(pcm, time.Duration(i)*20*time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// A recording's sound is extracted in Go: 16 kHz mono 16-bit WAV of the length
+// the recording has, with no FFmpeg installed at all.
+func TestExtractWavDecodesInGo(t *testing.T) {
+	mediaPath := recordM4A(t)
+	wavPath := filepath.Join(t.TempDir(), "sound.wav")
+	if err := ExtractWav(context.Background(), mediaPath, wavPath); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(wavPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) < 44 || string(raw[0:4]) != "RIFF" || string(raw[8:12]) != "WAVE" {
+		t.Fatalf("not a WAV: % x", raw[:min(len(raw), 16)])
+	}
+	rate := binary.LittleEndian.Uint32(raw[24:])
+	channels := binary.LittleEndian.Uint16(raw[22:])
+	bits := binary.LittleEndian.Uint16(raw[34:])
+	if rate != 16000 || channels != 1 || bits != 16 {
+		t.Fatalf("WAV is %d Hz, %d channels, %d bits", rate, channels, bits)
+	}
+	dataLen := int64(binary.LittleEndian.Uint32(raw[40:]))
+	if dataLen != int64(len(raw))-44 {
+		t.Fatalf("data chunk says %d bytes, file holds %d", dataLen, len(raw)-44)
+	}
+	seconds := float64(dataLen/2) / 16000
+	if seconds < 0.7 || seconds > 1.3 {
+		t.Fatalf("extracted %.2f s of a 1 s recording", seconds)
+	}
+	// It is the sine, not silence: some sample has to be well away from zero.
+	loud := false
+	for i := int64(0); i+2 <= dataLen; i += 2 {
+		if v := int16(binary.LittleEndian.Uint16(raw[44+i:])); v > 2000 || v < -2000 {
+			loud = true
+			break
+		}
+	}
+	if !loud {
+		t.Fatal("the extracted sound is silent")
+	}
+}
