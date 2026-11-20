@@ -163,32 +163,55 @@ func evenSize(width, height int) (int, int) {
 	return width &^ 1, height &^ 1
 }
 
-// fitFrame is the frame in a canvas of width×height: copied when it already
-// matches, else scaled to fit and letterboxed, so that its aspect never
-// changes.
-func fitFrame(f Frame, width, height int) []byte {
-	if f.Width == width && f.Height == height {
+// canvas fits captured frames into the size a recording was started at, reusing
+// two buffers: one may still be in the pump while the next frame is written, and
+// a 4K frame copied twice per frame is what made a recording's memory look like
+// a leak. src, when set, is where the letterboxed image is drawn.
+type canvas struct {
+	width, height int
+	ring          [2][]byte
+	at            int
+	src           *image.RGBA
+}
+
+func newCanvas(width, height int) *canvas {
+	return &canvas{width: width, height: height}
+}
+
+// fit is the frame in the canvas: copied when it already matches, else scaled to
+// fit and letterboxed, so that its aspect never changes.
+func (c *canvas) fit(f Frame) []byte {
+	if f.Width == c.width && f.Height == c.height {
 		return f.Data
 	}
-	canvas := image.NewRGBA(image.Rect(0, 0, width, height))
-	src := rgbaOf(f)
-	w, h := width, height
-	if f.Width*height > width*f.Height {
-		h = f.Height * width / f.Width
-	} else {
-		w = f.Width * height / f.Height
+	out := c.ring[c.at]
+	size := c.width * c.height * 4
+	if cap(out) < size {
+		out = make([]byte, size)
+		c.ring[c.at] = out
 	}
-	dst := image.Rect((width-w)/2, (height-h)/2, (width+w)/2, (height+h)/2)
-	draw.ApproxBiLinear.Scale(canvas, dst, src, src.Bounds(), draw.Src, nil)
+	out = out[:size]
+	c.at = (c.at + 1) % len(c.ring)
 
-	out := make([]byte, width*height*4)
-	for y := 0; y < height; y++ {
-		row := canvas.Pix[y*canvas.Stride:]
-		for x := 0; x < width; x++ {
-			out[4*(y*width+x)+0] = row[4*x+2]
-			out[4*(y*width+x)+1] = row[4*x+1]
-			out[4*(y*width+x)+2] = row[4*x+0]
-			out[4*(y*width+x)+3] = 0xff
+	if c.src == nil {
+		c.src = image.NewRGBA(image.Rect(0, 0, c.width, c.height))
+	}
+	src := rgbaOf(f)
+	w, h := c.width, c.height
+	if f.Width*c.height > c.width*f.Height {
+		h = f.Height * c.width / f.Width
+	} else {
+		w = f.Width * c.height / f.Height
+	}
+	dst := image.Rect((c.width-w)/2, (c.height-h)/2, (c.width+w)/2, (c.height+h)/2)
+	draw.ApproxBiLinear.Scale(c.src, dst, src, src.Bounds(), draw.Src, nil)
+	for y := 0; y < c.height; y++ {
+		row := c.src.Pix[y*c.src.Stride:]
+		for x := 0; x < c.width; x++ {
+			out[4*(y*c.width+x)+0] = row[4*x+2]
+			out[4*(y*c.width+x)+1] = row[4*x+1]
+			out[4*(y*c.width+x)+2] = row[4*x+0]
+			out[4*(y*c.width+x)+3] = 0xff
 		}
 	}
 	return out

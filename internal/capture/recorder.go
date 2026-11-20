@@ -283,7 +283,8 @@ func (r *Recorder) Start(cfg Config) error {
 		}
 		return err
 	}, &sink.paused)
-	pump.offer(fitFrame(frame, width, height))
+	canvas := newCanvas(width, height)
+	pump.offer(canvas.fit(frame))
 	sess := &session{
 		file: file, started: time.Now(), poster: poster, writer: writer, pump: pump,
 		mix: mix, audio: audio, preview: preview, cancel: cancel, sink: sink,
@@ -310,7 +311,7 @@ func (r *Recorder) Start(cfg Config) error {
 				return
 			}
 			if !sess.sink.paused.Load() {
-				pump.offer(fitFrame(f, width, height))
+				pump.offer(canvas.fit(f))
 			}
 		}
 	}()
