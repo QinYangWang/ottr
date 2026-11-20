@@ -14,8 +14,8 @@ import (
 
 // startLive opens what a recording with live subtitles opens: the ASR model
 // loaded and a recognizer streaming. It returns a feeder and a closer.
-func startLive(modelDir string) (func(frames []float32), func()) {
-	svc := asr.NewService(nil, models.NewManager(modelDir, ""), nil)
+func startLive(modelDir, binDir string) (func(frames []float32), func()) {
+	svc := asr.NewService(nil, models.NewManager(modelDir, binDir), nil)
 	sink, err := svc.StartLive(48000, 2, func(asr.LiveSubtitle) {})
 	if err != nil {
 		log.Fatalf("perfprobe: the live recognizer could not start: %v", err)

@@ -40,6 +40,7 @@ func main() {
 	audio := flag.Bool("audio", true, "encode a 48 kHz stereo track too")
 	live := flag.Bool("live", false, "load the ASR model and run live recognition, as recording with live subtitles does")
 	modelDir := flag.String("model", "", "the ASR model directory for -live (default: the app's models folder)")
+	binDir := flag.String("bin", "", "the sherpa-onnx library directory for -live (default: resources/<os>-<arch>/bin)")
 	heapFile := flag.String("heap", "", "write a Go heap profile here at the end")
 	out := flag.String("out", "", "write the recording here and keep it (default: a temporary file, removed)")
 	pace := flag.Bool("pace", true, "write in real time, as a recording does")
@@ -48,6 +49,13 @@ func main() {
 	if *modelDir == "" {
 		if appData := os.Getenv("APPDATA"); appData != "" {
 			*modelDir = filepath.Join(appData, "Ottr", "models")
+		}
+	}
+	if *binDir == "" {
+		// What `go run` and a packaged build both put the library in.
+		candidate := filepath.Join("resources", runtime.GOOS+"-"+runtime.GOARCH, "bin")
+		if _, err := os.Stat(candidate); err == nil {
+			*binDir = candidate
 		}
 	}
 	path := *out
@@ -59,6 +67,9 @@ func main() {
 		*bitrate = max(2_000_000, *width**height**fps/10)
 	}
 
+	if width, height := desktop(); width > 0 {
+		fmt.Printf("desktop: %dx%d as one canvas — a full-screen recording uses that, so pass it with -w/-h\n", width, height)
+	}
 	probe := newProbe()
 	probe.print("idle")
 
@@ -67,7 +78,7 @@ func main() {
 	var feedLive func([]float32)
 	var closeLive func()
 	if *live {
-		feedLive, closeLive = startLive(*modelDir)
+		feedLive, closeLive = startLive(*modelDir, *binDir)
 		probe.print("live recognizer open")
 	}
 
