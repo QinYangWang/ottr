@@ -34,6 +34,7 @@ type Service struct {
 	models    *models.Manager
 	jobs      *jobs.Service
 	speakerMu sync.Mutex
+	pool      recognizers
 }
 
 // NewService creates a transcription service.
@@ -238,7 +239,7 @@ func (s *Service) recognize(ctx context.Context, r recognition, progress func(fl
 		found, _ := s.diarizeFor(samples)
 		diar <- found
 	}()
-	segments, err := recognizeOffline(ctx, r.model, samples, rate, func(share float64) {
+	segments, err := recognizeOffline(ctx, &s.pool, r.model, samples, rate, func(share float64) {
 		progress(PhaseRecognizing + share*(PhaseSpeakers-PhaseRecognizing))
 	})
 	if err != nil {

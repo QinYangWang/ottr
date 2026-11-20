@@ -79,7 +79,9 @@ func TestRealModelHandlesShortAudio(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := newStreamer(mdl)
+	svc := NewService(nil, nil, nil)
+	defer svc.pool.release()
+	st, err := svc.newStreamer(mdl)
 	if err != nil {
 		t.Fatal(err)
 	}
