@@ -141,7 +141,7 @@ func TestWindowShowsTranscript(t *testing.T) {
 }
 
 func TestPlaybackSliderSeeksOnRelease(t *testing.T) {
-	video := testVideo(t)
+	video, _ := recordClip(t, 320, 240, 30, 5)
 	a, id := newTestApp(t)
 	m, _ := a.byID(id)
 	m.Path, m.Width, m.Height, m.DurationMs = video, 640, 360, 10000

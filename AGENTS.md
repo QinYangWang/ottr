@@ -5,7 +5,7 @@ Ottr is a local-first screen recorder with live and offline transcription, trans
 AI summaries, plus a searchable media library. The window is native [MyGo]
 (https://github.com/egoist/mygo) UI written in Go — no webview, no HTML, no IPC. SQLite
 stores everything; Media Foundation encodes recordings and this repository muxes
-them, while FFmpeg is left with imports; sherpa-onnx (cgo) does ASR.
+them, with no external program involved; sherpa-onnx (cgo) does ASR.
 
 Agents write and review changes here; the owner merges and settles what "Human gates"
 lists. Read this file once, start to end: the route table names at most one more document
@@ -15,19 +15,19 @@ per task, so do not read the docs tree before your first edit.
 
 | Fact | Value |
 |---|---|
-| Stack | Go 1.27; MyGo native UI; SQLite (`modernc.org/sqlite`, pure Go); FFmpeg/ffprobe; sherpa-onnx C API via cgo |
+| Stack | Go 1.27; MyGo native UI; SQLite (`modernc.org/sqlite`, pure Go); Media Foundation and `internal/media` for all media; sherpa-onnx C API via cgo |
 | Module / entry | `ottr` / `cmd/studio` |
 | Fast check | `go vet ./...` |
 | Full suite | `CGO_ENABLED=1 go test ./...`, local, ~50 s. CI runs `go test ./...` on `windows-latest` only (`.github/workflows/build.yml`) |
 | Commit-header lint | `bash scripts/verify.sh`, section `commit convention` |
 | Real use | `CGO_ENABLED=1 go run ./cmd/studio`; layout: `OTTR_PREVIEW=<dir> OTTR_PREVIEW_CJK=<cjk font> go test ./internal/native -run TestPreview` |
 | Branches | `main` only. Every change is a short-lived branch off it; the owner merges |
-| Release | `CGO_ENABLED=1 go tool mygo build -platform windows/amd64` (macOS: `darwin/arm64`); CI uploads `dist/<platform>/`. FFmpeg and the sherpa-onnx library are found at runtime, never committed |
+| Release | `CGO_ENABLED=1 go tool mygo build -platform windows/amd64` (macOS: `darwin/arm64`); CI uploads `dist/<platform>/`. The sherpa-onnx library is found at runtime, never committed; nothing else is external |
 | Platforms | Windows 10/11 is the supported capture platform; the app still builds without cgo, and then says native ASR is unavailable |
 | Never touch without the owner | applied files in `migrations/`, `resources/<plat>/`, `.github/workflows/`, the model pins in `docs/models.md` |
 
-FFmpeg/ffprobe come from `PATH` or `%APPDATA%\Ottr\bin`; the ASR library from
-`resources/<platform>/bin` or `%APPDATA%\Ottr\bin`. Data lives in `%APPDATA%\Ottr`; the
+The ASR library comes from `resources/<platform>/bin` or `%APPDATA%\Ottr\bin`;
+nothing else is looked for. Data lives in `%APPDATA%\Ottr`; the
 download-and-verify path is in [docs/development.md](docs/development.md).
 
 ## The loop

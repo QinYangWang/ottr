@@ -5,7 +5,6 @@ package media
 import (
 	"context"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -25,29 +24,21 @@ type Info struct {
 	HasVideo   bool
 }
 
-// Probe reports what a file holds. MP4, MOV and M4A are read as boxes, WAV and
-// MP3 as headers, in Go; the containers this package cannot read — MKV and
-// WebM — still ask ffprobe, and fail with a clear error when it is missing.
+// Probe reports what a file holds, in Go: MP4, MOV and M4A as boxes, WAV and
+// MP3 as headers, MKV and WebM as EBML. Nothing is run to find out.
 func Probe(ctx context.Context, path string) (Info, error) {
 	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))
 	switch ext {
 	case "mp4", "mov", "m4a", "m4v":
-		info, err := probeMP4(path)
-		if err == nil {
-			return info, nil
-		}
-		// A fragmented or damaged box layout is still worth asking ffprobe
-		// about, when it is installed.
-		if info2, ferr := probeFFprobe(ctx, path); ferr == nil {
-			return info2, nil
-		}
-		return Info{}, err
+		return probeMP4(path)
 	case "wav":
 		return probeWAV(path)
 	case "mp3":
 		return probeMP3(path)
+	case "mkv", "webm":
+		return probeMatroska(path)
 	default:
-		return probeFFprobe(ctx, path)
+		return Info{}, fmt.Errorf("media: %s is not a container this build reads", strings.ToLower(ext))
 	}
 }
 
@@ -234,6 +225,3 @@ func mp3Frame(b []byte) (bitrate, rate, length int, ok bool) {
 	}
 	return bitrate, rate, length, length > 4
 }
-
-// errNoProbe says a container needs a prober this build does not carry.
-var errNoProbe = errors.New("media: this container needs ffprobe")

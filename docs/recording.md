@@ -100,24 +100,16 @@ A source that cannot be opened reports the backend's error in the panel, with
 `Try again` to retry. `OTTR_LIVE=1 go test ./internal/capture -run 'TestPreviewerDrawsTheSource'`
 uses the real desktop.
 
-## Where FFmpeg and ffprobe come from
+## No external program
 
-A recording needs neither. They are still found for imports — a poster frame,
-MKV/WebM metadata and their sound — and `internal/tools` searches in this order:
+A recording runs nothing, and nothing external is looked for: capture,
+encoding, muxing and probing are all in process. `internal/tools` and the
+program finder it held are deleted with their last caller, and so are the named
+pipes that fed FFmpeg.
 
-1. a folder or program given to `tools.SetChosen`, which no screen sets today;
-2. the folder the app keeps its binaries in (`<userData>/bin`, the one
-   sherpa-onnx lives in), then `%APPDATA%\Ottr\bin`;
-3. the folders `winget` installs into — `%LOCALAPPDATA%\Microsoft\WinGet\Links`
-   and `Packages\*\*\bin`, where a portable FFmpeg lands;
-4. next to the executable: its `bin` folder, then its own;
-5. the `PATH`.
-
-Looking in the folders before the `PATH` matters: a program installed while Ottr
-runs cannot appear in the `PATH` of a process already started, so `winget
-install Gyan.FFmpeg` followed by `Re-check` works without a restart. A missing
-program names all of this in its error, which the preview panel, the error
-banner and the settings row show whole.
+The one thing a build refuses is the sound of an MKV or WebM import, which has
+no demuxer in Go yet; its metadata is read (see `internal/media/ebml.go`) and
+transcription says to convert the file rather than decoding it with a program.
 
 ## Audio
 
@@ -236,8 +228,9 @@ playable up to its last keyframe. Measured on a killed 8-second recording: the
 fragmented file played 5.77 seconds, while the plain mp4 of the same recording
 was unreadable and remuxing recovered nothing.
 
-The fragmentation changes nothing for the rest of the pipeline: ffprobe reads
-the duration and streams, and `asr.ExtractWav` extracts the audio as before.
+The fragmentation changes nothing for the rest of the pipeline: `media.Probe`
+reads the duration back out of the header the writer patched, and
+`asr.ExtractWav` decodes the sound in Go.
 
 ## Testing
 

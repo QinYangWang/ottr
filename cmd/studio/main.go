@@ -16,7 +16,6 @@ import (
 	"ottr/internal/settings"
 	"ottr/internal/storage"
 	"ottr/internal/summary"
-	"ottr/internal/tools"
 	"ottr/internal/translate"
 )
 
@@ -62,7 +61,6 @@ func main() {
 			log.Fatalf("user data dir: %v", err)
 		}
 		mm.SetDirs(filepath.Join(dir, "models"), filepath.Join(dir, "bin"))
-		tools.SetBinDir(filepath.Join(dir, "bin"))
 		db, err := storage.Open(filepath.Join(dir, "ottr.db"))
 		if err != nil {
 			log.Fatalf("open database: %v", err)

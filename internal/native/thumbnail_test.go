@@ -14,9 +14,9 @@ import (
 )
 
 func TestVideoAndScreenshotThumbnails(t *testing.T) {
-	video := testVideo(t)
+	video, clip := recordClip(t, 640, 360, 30, 10)
 	a, _ := newTestApp(t)
-	m, err := a.Lib.AddNativeRecording(library.Record{Path: video, Width: 640, Height: 360, HasVideo: true})
+	m, err := a.Lib.AddNativeRecording(library.Record{Path: video, Width: clip.Width, Height: clip.Height, HasVideo: true})
 	if err != nil {
 		t.Fatal(err)
 	}
