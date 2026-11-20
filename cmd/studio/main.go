@@ -76,10 +76,6 @@ func main() {
 		prefs.Open(db)
 		rec.Dir = filepath.Join(dir, "recordings")
 
-		// The encoder is FFmpeg until internal/media replaces it; the path
-		// setting outlives the FFmpeg screens it came from.
-		tools.SetChosen(prefs.Get(settings.FFmpegPath))
-
 		// The look chosen last, before the window exists, so that it starts in
 		// it.
 		mygo.Theme.SetSource(mygo.ThemeSource(prefs.Get(settings.Theme)))

@@ -6,7 +6,8 @@ and a local video knowledge base.
 - **Language:** Go 1.27
 - **UI:** [MyGo](https://github.com/egoist/mygo) v0.9.0, native UI written in Go (no webview, no HTML)
 - **Database:** SQLite via `modernc.org/sqlite` (pure Go, no cgo)
-- **Media:** FFmpeg / ffprobe (system binaries)
+- **Media:** recordings are encoded and muxed in process (Media Foundation +
+  `internal/media`); FFmpeg / ffprobe are only needed for imports
 - **Audio:** MyGo's Go decoders — mp3, flac, ogg-vorbis, wav and ALAC in m4a; AAC in
   m4a and ADTS comes from `tphakala/go-aac`, which is **LGPL 2.1 or later** unlike
   the rest of MyGo (MIT). It is linked into the binary, not run as a program.
@@ -18,7 +19,7 @@ and a local video knowledge base.
 |---|---|
 | [architecture.md](architecture.md) | Module layout, boundaries, data flow, threading |
 | [recording.md](recording.md) | Current Windows capture pipeline, sources, lifecycle |
-| [native-capture.md](native-capture.md) | Native cgo capture (implemented on Windows), target encoding/muxing, screenshots, FFmpeg removal |
+| [native-capture.md](native-capture.md) | Native cgo capture and in-process encoding/muxing (implemented on Windows), screenshots, what FFmpeg is still for |
 | [asr-cgo.md](asr-cgo.md) | In-process sherpa-onnx batch and streaming recognition (implemented; see transcription.md) |
 | [native-playback.md](native-playback.md) | In-window video/audio playback |
 | [transcription.md](transcription.md) | sherpa-onnx integration, segmentation, subtitle handling |

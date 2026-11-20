@@ -111,20 +111,20 @@ type Recorder struct {
 }
 
 type session struct {
-	file    string
-	started time.Time
-	poster  []byte
-	writer  *media.Writer
-	pump    *framePump
-	mix     *pcmMixer
-	audio   []*audioStream
-	preview *preview
-	cancel  context.CancelFunc
-	gone    atomic.Bool
-	errMu   sync.Mutex
+	file     string
+	started  time.Time
+	poster   []byte
+	writer   *media.Writer
+	pump     *framePump
+	mix      *pcmMixer
+	audio    []*audioStream
+	preview  *preview
+	cancel   context.CancelFunc
+	gone     atomic.Bool
+	errMu    sync.Mutex
 	errCause error
-	sink    *liveFeed
-	live    *LiveLine
+	sink     *liveFeed
+	live     *LiveLine
 }
 
 // SetLiveText records the current live subtitle for State, called by the live

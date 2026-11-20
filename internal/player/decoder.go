@@ -28,34 +28,29 @@ type VideoDecoder struct {
 	stderr *bytes.Buffer
 }
 
+// OpenVideo starts decoding at the file's first picture: the Library's cards
+// need one, and nothing else takes this path.
 func OpenVideo(ctx context.Context, path string, width, height int) (*VideoDecoder, error) {
-	return OpenVideoAt(ctx, path, width, height, 0)
-}
-
-func OpenVideoAt(ctx context.Context, path string, width, height int, at time.Duration) (*VideoDecoder, error) {
 	if width <= 0 || height <= 0 {
 		return nil, fmt.Errorf("video dimensions are unknown")
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	d := &VideoDecoder{path: path, width: width, height: height, ctx: ctx, cancel: cancel}
-	if err := d.start(at); err != nil {
+	if err := d.start(); err != nil {
 		cancel()
 		return nil, err
 	}
 	return d, nil
 }
 
-func (d *VideoDecoder) start(at time.Duration) error {
+func (d *VideoDecoder) start() error {
 	ffmpeg, err := tools.FFmpeg()
 	if err != nil {
 		return err
 	}
-	args := []string{"-loglevel", "error"}
-	if at > 0 {
-		args = append(args, "-ss", fmt.Sprintf("%.3f", at.Seconds()))
-	}
-	args = append(args, "-i", d.path, "-map", "0:v:0", "-an", "-vf", "fps=30",
-		"-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1")
+	args := []string{"-loglevel", "error",
+		"-i", d.path, "-map", "0:v:0", "-an", "-vf", "fps=30",
+		"-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"}
 	d.cmd = exec.CommandContext(d.ctx, ffmpeg, args...)
 	hideWindow(d.cmd)
 	d.stderr = &bytes.Buffer{}
@@ -80,11 +75,6 @@ func (d *VideoDecoder) Next() (ui.VideoFrame, error) {
 	}
 	img := &image.RGBA{Pix: pix, Stride: d.width * 4, Rect: image.Rect(0, 0, d.width, d.height)}
 	return ui.VideoFrame{Image: img, Duration: time.Second / 30}, nil
-}
-
-func (d *VideoDecoder) Rewind() error {
-	d.closeProcess()
-	return d.start(0)
 }
 
 func (d *VideoDecoder) Close() error {

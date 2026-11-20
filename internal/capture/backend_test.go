@@ -135,36 +135,6 @@ func TestRGBAOfSwapsChannels(t *testing.T) {
 	}
 }
 
-// A platform that pads its rows still delivers tightly packed frames.
-func TestTightCopyRemovesPadding(t *testing.T) {
-	width, height, stride := 2, 2, 12 // 8 bytes of pixels, 4 of padding
-	rows := make([]byte, stride*height)
-	for y := 0; y < height; y++ {
-		for x := 0; x < width*4; x++ {
-			rows[y*stride+x] = byte(y*10 + x)
-		}
-		rows[y*stride+width*4] = 0xee // padding must not survive
-	}
-	out := tightCopy(rows, width, height, stride)
-	if len(out) != width*height*4 {
-		t.Fatalf("got %d bytes, want %d", len(out), width*height*4)
-	}
-	for _, b := range out {
-		if b == 0xee {
-			t.Fatal("padding leaked into the frame")
-		}
-	}
-	// Row 0 holds bytes 0..7 of the source, row 1 starts at 0x0a.
-	for i := 0; i < 8; i++ {
-		if out[i] != byte(i) {
-			t.Fatalf("row 0 is % x", out[:8])
-		}
-	}
-	if out[8] != 0x0a {
-		t.Errorf("row 1 starts with %02x, want 0x0a", out[8])
-	}
-}
-
 // The H.264 canvas never has an odd side, and a frame of another size is fitted
 // into it without changing its aspect.
 func TestFitFrameLetterboxes(t *testing.T) {

@@ -106,13 +106,13 @@ func writeWavHeader(w io.WriteSeeker) error {
 	header := make([]byte, 44)
 	copy(header[0:], "RIFF")
 	copy(header[8:], "WAVEfmt ")
-	binary.LittleEndian.PutUint32(header[16:], 16)      // fmt chunk size
-	binary.LittleEndian.PutUint16(header[20:], 1)       // PCM
-	binary.LittleEndian.PutUint16(header[22:], 1)       // mono
-	binary.LittleEndian.PutUint32(header[24:], 16000)   // samples a second
-	binary.LittleEndian.PutUint32(header[28:], 32000)   // bytes a second
-	binary.LittleEndian.PutUint16(header[32:], 2)       // bytes a frame
-	binary.LittleEndian.PutUint16(header[34:], 16)      // bits a sample
+	binary.LittleEndian.PutUint32(header[16:], 16)    // fmt chunk size
+	binary.LittleEndian.PutUint16(header[20:], 1)     // PCM
+	binary.LittleEndian.PutUint16(header[22:], 1)     // mono
+	binary.LittleEndian.PutUint32(header[24:], 16000) // samples a second
+	binary.LittleEndian.PutUint32(header[28:], 32000) // bytes a second
+	binary.LittleEndian.PutUint16(header[32:], 2)     // bytes a frame
+	binary.LittleEndian.PutUint16(header[34:], 16)    // bits a sample
 	copy(header[36:], "data")
 	_, err := w.Write(header)
 	return err

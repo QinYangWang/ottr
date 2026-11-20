@@ -229,8 +229,10 @@ Windows.Graphics.Capture now feeds every capture path
 captured by Windows itself, covered windows included, with the pointer optionally drawn
 in. `ddagrab` and `gdigrab` are gone from the Windows backend.
 
-What is still missing is phase 2 of that document: Media Foundation encoding and the
-removal of FFmpeg, so capture still hands raw frames to FFmpeg for muxing.
+What is still missing are the rest of that document's phases: hardware encoders (the
+software H.264 MFT records 1080p today, 4K does not keep up), macOS and Linux backends,
+and the imports FFmpeg is still used for — a poster frame, MKV/WebM metadata, their
+sound. A recording itself runs no external program.
 
 Related smaller gaps:
 - No 5-minute end-to-end recording has been manually verified (automated tests record
@@ -242,16 +244,15 @@ Related smaller gaps:
 
 ## 13. In-window playback — `done`
 
-Playback happens inside the Library item page: `internal/player` decodes audio and video
-through FFmpeg pipes into a `ui.VideoPlayer` and `audio.Player` — never the system player
-— with play/pause, seeking from the transport bar, mute, fullscreen, and transcript rows
-that seek the media. See [In-window native playback](native-playback.md).
+Playback happens inside the Library item page: video and its sound play through MyGo's
+`ui/video`, which decodes with the system's own media framework (Media Foundation here),
+never a helper program and never the system player — with play/pause, seeking from the
+transport bar, mute, fullscreen, and transcript rows that seek the media. Audio-only
+imports decode in Go. See [In-window native playback](native-playback.md).
 
 What it still does not do:
-- Volume is mute-only (`SetVolume(0|1)`); there is no level control.
-- The decoder is FFmpeg in pipes, not native demux/decode; an A/V clock is FFmpeg's, not
-  Ottr's, so long-term drift is not controlled.
-- Only H.264/AAC MP4 from Ottr's own recorder is expected; other containers are untested.
+- Volume is mute-only (`SetMuted`); there is no level control.
+- Only H.264/AAC MP4 plays; other containers are untested.
 
 ---
 

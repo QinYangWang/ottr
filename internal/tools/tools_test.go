@@ -27,36 +27,6 @@ func TestFindsTheProgramInTheBinDir(t *testing.T) {
 	}
 }
 
-// What the user picked in the settings wins, whether they picked the program or
-// the folder holding it — which finds ffprobe too.
-func TestChosenPathComesFirst(t *testing.T) {
-	dir := t.TempDir()
-	exe := filepath.Join(dir, "ffmpeg.exe")
-	probe := filepath.Join(dir, "ffprobe.exe")
-	for _, p := range []string{exe, probe} {
-		if err := os.WriteFile(p, []byte("not really ffmpeg"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Cleanup(func() { SetChosen("") })
-
-	SetChosen(dir)
-	if got, err := FFmpeg(); err != nil || got != exe {
-		t.Errorf("folder chosen: %q, %v", got, err)
-	}
-	if got, err := FFprobe(); err != nil || got != probe {
-		t.Errorf("ffprobe beside it: %q, %v", got, err)
-	}
-
-	SetChosen(exe)
-	if got, err := FFmpeg(); err != nil || got != exe {
-		t.Errorf("program chosen: %q, %v", got, err)
-	}
-	if got, err := FFprobe(); err != nil || got != probe {
-		t.Errorf("ffprobe beside the chosen program: %q, %v", got, err)
-	}
-}
-
 // A program that is nowhere says where to put it, and that a PATH change needs
 // a restart.
 func TestMissingProgramSaysWhere(t *testing.T) {

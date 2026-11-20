@@ -16,7 +16,6 @@ import (
 var (
 	mu     sync.Mutex
 	binDir string
-	chosen string
 )
 
 // SetBinDir sets the folder searched first, the one sherpa-onnx lives in.
@@ -24,14 +23,6 @@ func SetBinDir(dir string) {
 	mu.Lock()
 	defer mu.Unlock()
 	binDir = dir
-}
-
-// SetChosen points the finder at a folder, or an executable inside one, that
-// the user picked in the settings. An empty path clears it.
-func SetChosen(path string) {
-	mu.Lock()
-	defer mu.Unlock()
-	chosen = strings.TrimSpace(path)
 }
 
 // FFmpeg returns the ffmpeg to run, or an error saying where to put it.
@@ -44,7 +35,7 @@ func FFprobe() (string, error) { return find("ffprobe") }
 // the PATH: an installed-but-not-yet-on-the-PATH install still works.
 func find(name string) (string, error) {
 	mu.Lock()
-	dir, picked := binDir, chosen
+	dir := binDir
 	mu.Unlock()
 
 	var folders []string
@@ -54,13 +45,6 @@ func find(name string) (string, error) {
 		}
 	}
 
-	if picked != "" {
-		if isProgram(picked, name) {
-			return picked, nil
-		}
-		add(picked)               // a folder
-		add(filepath.Dir(picked)) // or the file it holds, beside it
-	}
 	add(dir)
 	if appData := os.Getenv("APPDATA"); appData != "" {
 		add(filepath.Join(appData, "Ottr", "bin"))
@@ -92,7 +76,7 @@ func find(name string) (string, error) {
 	if path, err := exec.LookPath(name); err == nil {
 		return path, nil
 	}
-	return "", fmt.Errorf("%s not found: put %s beside sherpa-onnx in %s, choose it in Settings, or add it to the PATH and restart Ottr", name, name, dir)
+	return "", fmt.Errorf("%s not found: put %s beside sherpa-onnx in %s, or add it to the PATH and restart Ottr", name, name, dir)
 }
 
 // wingetPackages lists the bin folders of the packages winget installed, which

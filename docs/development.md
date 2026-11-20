@@ -5,7 +5,8 @@
 | Tool | Version | Why |
 |---|---|---|
 | Go | 1.27+ | MyGo requires 1.27 |
-| FFmpeg + ffprobe | any recent build | probing, recording, the live preview, audio extraction |
+| FFmpeg + ffprobe | any recent build | imports only: a poster frame, MKV/WebM metadata, and their sound |
+| Microsoft Visual C++ runtime | — | none: the encoding bridge is built by the same mingw cgo toolchain as capture |
 | sherpa-onnx | v2.0.1 C API library | offline ASR (optional; transcription tests skip without it) |
 | C toolchain | gcc/clang | cgo: the ASR wrapper is C |
 | Windows 10/11 | — | recording is Windows-only today |
@@ -14,14 +15,13 @@ No Node, no Bun. The window is native UI written in Go, so there is no frontend
 to build. cgo is used only by `internal/asr/native`; `CGO_ENABLED=0` still
 builds the whole app, with ASR unavailable and saying so.
 
-FFmpeg and ffprobe are searched for in `<userData>/bin`, `%APPDATA%\Ottr\bin`,
+FFmpeg and ffprobe are only needed for imports; a recording runs nothing. They
+are searched for in `<userData>/bin`, `%APPDATA%\Ottr\bin`,
 the folders `winget` installs into (`%LOCALAPPDATA%\Microsoft\WinGet`), next to
 the executable, and the `PATH` (`internal/tools`). Dropping the two binaries in
 `<userData>/bin` is enough — no system `PATH` change — and so is
 `winget install Gyan.FFmpeg`; the folders are read each time the program is
 looked for, including while Ottr is running.
-An existing `ffmpeg_path` preference is still honored; FFmpeg discovery needs
-no settings UI.
 
 The sherpa-onnx library is looked for in the app's merged `resources/bin`,
 the platform directory used directly by `go run` (for example
@@ -95,7 +95,7 @@ Test suites and what they touch:
 |---|---|
 | `internal/storage` | real SQLite temp DB |
 | `internal/library` | real SQLite, real SQL |
-| `internal/media` | real ffmpeg generates a clip, real ffprobe probes it |
+| `internal/media` | real encoders write a real clip; real ffprobe only for MKV/WebM |
 | `internal/capture` | real screen/audio recording (Windows) |
 | `internal/asr` | real sherpa-onnx library run on a real WAV (skips without it) |
 | `internal/translate` | real HTTP call to MyMemory |

@@ -19,10 +19,11 @@ cmd/studio/main.go         composition root: opens the database, builds the view
 ```
 
 Capture is native: [Native capture and media redesign](native-capture.md)
-describes it and what is still to come. Its phase 1 (common frame pipeline and
-in-process preview) is implemented for Windows; encoding and
-muxing are still FFmpeg until phase 2. The sections below describe the code as
-it exists today.
+describes it. Phases 1 and 2 are implemented for Windows: the frame pipeline,
+the in-process preview, Media Foundation's encoders and this repository's MP4
+writer. FFmpeg is left with imports — the poster frame of an imported video,
+MKV and WebM metadata, and their sound — and nothing else. The sections below
+describe the code as it exists today.
 
 Rules the code follows:
 
@@ -112,9 +113,9 @@ recognized broadcasts its subtitle, and the recorder keeps the newest one in
   30-minute context that `jobs.Cancel` can end. Cancelling leaves the record as
   it was instead of marking it failed.
 - WASAPI capture runs on a `LockOSThread` goroutine with COM initialized on
-  that thread, and streams PCM into a named pipe consumed by FFmpeg. The same
-  buffers are offered to the live sink, which drops them rather than ever
-  blocking the capture thread.
+  that thread, and the recording's mixer converts and mixes its PCM in process.
+  The same buffers are offered to the live sink, which drops them rather than
+  ever blocking the capture thread.
 - Live recognition runs on a goroutine of its own, owning one continuous
   streaming recognizer: capture only queues converted samples (a bounded queue,
   audio dropped rather than blocking), and revisions go back to the window as
@@ -122,9 +123,11 @@ recognized broadcasts its subtitle, and the recorder keeps the newest one in
 
 ## Process model
 
-FFmpeg and ffprobe are spawned per job with `CREATE_NO_WINDOW` on Windows
-(`proc_windows.go`). No long-running daemon: FFmpeg lives exactly as long as a
-recording.
+A recording runs no external program: pictures and sound are encoded with Media
+Foundation and muxed by `internal/media`. FFmpeg and ffprobe are spawned only
+for imports — a poster frame, MKV/WebM metadata, and their sound for
+transcription — each with `CREATE_NO_WINDOW` on Windows (`proc_windows.go`), and
+never as a daemon.
 
 sherpa-onnx is **not** a process: its library is loaded once per process and
 stays loaded, while a recognizer is created and destroyed per job — one
