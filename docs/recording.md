@@ -107,9 +107,8 @@ encoding, muxing and probing are all in process. `internal/tools` and the
 program finder it held are deleted with their last caller, and so are the named
 pipes that fed FFmpeg.
 
-The one thing a build refuses is the sound of an MKV or WebM import, which has
-no demuxer in Go yet; its metadata is read (see `internal/media/ebml.go`) and
-transcription says to convert the file rather than decoding it with a program.
+Imports take MP4, MOV, M4A, MP3 and WAV. An MKV or WebM is refused when it is
+picked, with one sentence: convert the file to MP4 first.
 
 ## Audio
 

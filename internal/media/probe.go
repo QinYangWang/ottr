@@ -25,7 +25,8 @@ type Info struct {
 }
 
 // Probe reports what a file holds, in Go: MP4, MOV and M4A as boxes, WAV and
-// MP3 as headers, MKV and WebM as EBML. Nothing is run to find out.
+// MP3 as headers. Nothing is run to find out, and a container it does not read
+// is named as such rather than guessed at.
 func Probe(ctx context.Context, path string) (Info, error) {
 	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))
 	switch ext {
@@ -35,8 +36,6 @@ func Probe(ctx context.Context, path string) (Info, error) {
 		return probeWAV(path)
 	case "mp3":
 		return probeMP3(path)
-	case "mkv", "webm":
-		return probeMatroska(path)
 	default:
 		return Info{}, fmt.Errorf("media: %s is not a container this build reads", strings.ToLower(ext))
 	}

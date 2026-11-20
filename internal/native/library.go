@@ -3,6 +3,7 @@ package native
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"strconv"
 	"strings"
@@ -821,7 +822,7 @@ func (a *App) importFiles() {
 		imported, err := a.Lib.Import(context.Background())
 		a.update(func() {
 			if err != nil {
-				a.setError(err)
+				a.setError(a.importError(err))
 			}
 			a.reload()
 			if len(imported) > 0 {
@@ -953,4 +954,13 @@ func (a *App) deleteOrphans() {
 			a.reload()
 		})
 	}()
+}
+
+// importError says what to do about a file Ottr cannot import, in the language
+// of the window: an MKV or WebM has to be converted first.
+func (a *App) importError(err error) error {
+	if errors.Is(err, library.ErrNeedsConvert) {
+		return errors.New(a.tr("Only MP4 can be imported. Convert the file to MP4 first."))
+	}
+	return err
 }
