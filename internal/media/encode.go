@@ -16,9 +16,13 @@ type sampleSink func(data []byte, pts time.Duration, key bool)
 // videoEncoder is the platform's H.264 encoder: Media Foundation on Windows,
 // the free encoder's fallbacks elsewhere once they exist.
 type videoEncoder interface {
-	// parameterSets returns the SPS and PPS once a frame has gone through.
+	// parameterSets returns the SPS and PPS once the encoder is configured.
 	parameterSets() (sps, pps []byte, ok bool)
-	encode(nv12 []byte, pts time.Duration, sink sampleSink) error
+	// frame returns the input picture to fill with NV12, so that a frame costs
+	// no allocation and no extra copy.
+	frame() ([]byte, error)
+	// submit encodes the picture frame returned.
+	submit(pts time.Duration, sink sampleSink) error
 	drain(sink sampleSink) error
 	close()
 }

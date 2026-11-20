@@ -23,6 +23,12 @@
 
 struct ottr_h264 {
 	IMFTransform *mft;
+	/* Input pictures come from a small ring: one an encoder still holds is
+	 * not overwritten, and a frame costs no allocation. */
+	IMFSample *ring[3];
+	IMFMediaBuffer *ring_buf[3];
+	uint8_t *ring_ptr[3];
+	int ring_at, ring_locked, ring_size;
 	int width, height, fps, bitrate;
 	int frame_dur; /* 100 ns */
 	int started;
@@ -396,6 +402,17 @@ void *ottr_h264_open(int width, int height, int fps, int bitrate, char *err, int
 		ottr_h264_close(e);
 		return NULL;
 	}
+	e->ring_size = width * height * 3 / 2;
+	for (int i = 0; i < 3; i++) {
+		if (failed(MFCreateSample(&e->ring[i])) ||
+			failed(MFCreateMemoryBuffer((DWORD)e->ring_size, &e->ring_buf[i]))) {
+			set_err(err, errlen, "h264: out of memory for an input picture");
+			ottr_h264_close(e);
+			return NULL;
+		}
+		IMFMediaBuffer_SetCurrentLength(e->ring_buf[i], (DWORD)e->ring_size);
+		IMFSample_AddBuffer(e->ring[i], e->ring_buf[i]);
+	}
 	/* The encoder reports its parameter sets on the output type once it is
 	 * configured; the first sample carries them in band when it does not. */
 	IMFMediaType *current = NULL;
@@ -426,26 +443,34 @@ int ottr_h264_parameter_sets(void *enc, uint8_t *sps, int *sps_len, uint8_t *pps
 	return 1;
 }
 
-int ottr_h264_frame(void *enc, const uint8_t *nv12, int64_t pts, ot_sample_cb cb,
+int ottr_h264_frame_buffer_locked(void *enc, uint8_t **out)
+{
+	struct ottr_h264 *e = enc;
+	if (!e || !e->ring[e->ring_at])
+		return -1;
+	if (failed(IMFMediaBuffer_Lock(e->ring_buf[e->ring_at], &e->ring_ptr[e->ring_at], NULL, NULL)))
+		return -1;
+	e->ring_locked = 1;
+	*out = e->ring_ptr[e->ring_at];
+	return 0;
+}
+
+int ottr_h264_submit_frame(void *enc, int64_t pts, ot_sample_cb cb,
 	uintptr_t ctx, char *err, int errlen)
 {
 	struct ottr_h264 *e = enc;
-	if (!e)
+	if (!e || !e->ring_locked)
 		return -1;
-	int size = e->width * e->height * 3 / 2;
-	IMFSample *sample = make_sample(nv12, (DWORD)size);
-	if (!sample) {
-		set_err(err, errlen, "h264: out of memory for a frame");
-		return -1;
-	}
-	IMFSample_SetSampleTime(sample, pts);
-	IMFSample_SetSampleDuration(sample, e->frame_dur);
-	HRESULT hr = IMFTransform_ProcessInput(e->mft, 0, sample, 0);
-	IMFSample_Release(sample);
+	IMFMediaBuffer_Unlock(e->ring_buf[e->ring_at]);
+	e->ring_locked = 0;
+	IMFSample_SetSampleTime(e->ring[e->ring_at], pts);
+	IMFSample_SetSampleDuration(e->ring[e->ring_at], e->frame_dur);
+	HRESULT hr = IMFTransform_ProcessInput(e->mft, 0, e->ring[e->ring_at], 0);
 	if (failed(hr)) {
 		set_err(err, errlen, "h264: ProcessInput %s", hr_text(hr));
 		return -1;
 	}
+	e->ring_at = (e->ring_at + 1) % 3;
 	if (failed(pull(e, cb, ctx, err, errlen)))
 		return -1;
 	return 0;
@@ -471,6 +496,12 @@ void ottr_h264_close(void *enc)
 		if (e->started)
 			IMFTransform_ProcessMessage(e->mft, MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
 		IMFTransform_Release(e->mft);
+	}
+	for (int i = 0; i < 3; i++) {
+		if (e->ring_buf[i])
+			IMFMediaBuffer_Release(e->ring_buf[i]);
+		if (e->ring[i])
+			IMFSample_Release(e->ring[i]);
 	}
 	free(e->scratch);
 	free(e);

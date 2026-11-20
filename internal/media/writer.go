@@ -27,7 +27,6 @@ type Writer struct {
 	audio audioEncoder
 	mp4   *MP4
 
-	nv12    []byte  // reused between pictures
 	pcm     []int16 // sound not yet sent to the encoder, a block at most
 	pcmPts  time.Duration
 	pending []encodedSample // AAC frames that arrived before the file could open
@@ -51,7 +50,7 @@ func NewWriter(path string, cfg WriterConfig) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
-	w := &Writer{path: path, cfg: cfg, video: video, nv12: make([]byte, cfg.Width*cfg.Height*3/2)}
+	w := &Writer{path: path, cfg: cfg, video: video}
 	if cfg.Audio {
 		if cfg.AudioBitrate <= 0 {
 			cfg.AudioBitrate = 160000
@@ -78,8 +77,15 @@ func (w *Writer) WriteVideo(bgra []byte, pts time.Duration) error {
 	if len(bgra) < need {
 		return fmt.Errorf("media: a picture needs %d bytes, got %d", need, len(bgra))
 	}
-	bgraToNV12(w.nv12, bgra, w.cfg.Width, w.cfg.Height)
-	if err := w.video.encode(w.nv12, pts, w.videoSample); err != nil {
+	// The encoder hands over its own input picture: converting straight into it
+	// keeps a frame at one copy instead of two, and allocates nothing.
+	nv12, err := w.video.frame()
+	if err != nil {
+		w.failed = err
+		return err
+	}
+	bgraToNV12(nv12, bgra, w.cfg.Width, w.cfg.Height)
+	if err := w.video.submit(pts, w.videoSample); err != nil {
 		w.failed = err
 	}
 	return w.failed

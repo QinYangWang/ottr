@@ -29,10 +29,14 @@ void *ottr_h264_open(int width, int height, int fps, int bitrate,
 int ottr_h264_parameter_sets(void *enc, uint8_t *sps, int *sps_len,
 	uint8_t *pps, int *pps_len);
 
-/* ottr_h264_frame encodes one NV12 picture: height rows of width luma, then
- * height/2 rows of interleaved chroma. */
-int ottr_h264_frame(void *enc, const uint8_t *nv12, int64_t pts,
-	ot_sample_cb cb, uintptr_t ctx, char *err, int errlen);
+/* ottr_h264_frame_buffer locks the input picture to fill: the encoder reuses
+ * a small ring, so a frame costs no allocation. Returns NULL on failure. */
+int ottr_h264_frame_buffer_locked(void *enc, uint8_t **out);
+
+/* ottr_h264_submit_frame encodes the picture filled through the buffer and
+ * releases it. */
+int ottr_h264_submit_frame(void *enc, int64_t pts, ot_sample_cb cb,
+	uintptr_t ctx, char *err, int errlen);
 
 /* ottr_h264_drain gives back what the encoder still holds. */
 int ottr_h264_drain(void *enc, ot_sample_cb cb, uintptr_t ctx, char *err, int errlen);
