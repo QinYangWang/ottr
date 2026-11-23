@@ -2,10 +2,13 @@ package capture
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/Eyevinn/mp4ff/mp4"
 
 	"ottr/internal/library"
 	"ottr/internal/storage"
@@ -79,4 +82,49 @@ func human(n uint64) string {
 		return fmt.Sprintf("%.0f kB", float64(n)/(1<<10))
 	}
 	return fmt.Sprintf("%d B", n)
+}
+
+// A still screen becomes a handful of samples, not one a frame: that is what
+// makes a screen recording of a document cheap in CPU and in bytes. The file
+// still says the length it was up.
+func TestStillScreenIsAFewLongSamples(t *testing.T) {
+	backend := &fakeBackend{
+		sources: []Source{{ID: "screen", Kind: "screen"}},
+		frames:  -1, width: 320, height: 240, still: true,
+	}
+	r := testRecorderDir(t, backend)
+	if err := r.Start(Config{SourceID: "screen"}); err != nil {
+		t.Skip("no encoder on this system:", err)
+	}
+	time.Sleep(2 * time.Second)
+	got, err := r.Stop()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Open(got.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	parsed, err := mp4.DecodeFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	samples := 0
+	for _, segment := range parsed.Segments {
+		for _, fragment := range segment.Fragments {
+			samples += int(fragment.Moof.Trafs[0].Trun.SampleCount())
+		}
+	}
+	if samples > 6 {
+		t.Fatalf("%d video samples for %d ms of a still screen", samples, got.DurationMs)
+	}
+	if got.DurationMs < 1500 {
+		t.Fatalf("the file says %d ms for two seconds of recording", got.DurationMs)
+	}
+	// A still screen sends one picture per stream — the recording and the
+	// preview — as the capture backend does.
+	if got := backend.delivered.Load(); got > 2 {
+		t.Fatalf("%d frames were delivered for a still screen", got)
+	}
 }

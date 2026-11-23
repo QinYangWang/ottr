@@ -30,7 +30,7 @@ func recordM4A(t *testing.T) string {
 	}
 	pcm := make([]float32, 960*2) // 20 ms of 48 kHz stereo
 	for i := 0; i < 50; i++ {
-		if err := w.WriteVideo(bgra, time.Duration(i)*time.Second/30); err != nil {
+		if err := w.WriteVideo(bgra, time.Duration(i)*time.Second/30, time.Second/30); err != nil {
 			t.Fatal(err)
 		}
 		for j := 0; j < len(pcm)/2; j++ {

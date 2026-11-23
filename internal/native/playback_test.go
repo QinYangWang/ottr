@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/video"
 
 	"ottr/internal/media"
 )
@@ -49,7 +50,7 @@ func recordClip(t *testing.T, width, height, fps, frames int) (string, media.Inf
 			bgra[p+2] = byte(i * 8)
 			bgra[p+3] = 255
 		}
-		if err := w.WriteVideo(bgra, time.Duration(i)*time.Second/time.Duration(fps)); err != nil {
+		if err := w.WriteVideo(bgra, time.Duration(i)*time.Second/time.Duration(fps), time.Second/time.Duration(fps)); err != nil {
 			t.Fatal(err)
 		}
 		for j := range pcm {
@@ -167,4 +168,43 @@ func TestAudioOnlyImportPlaysInGo(t *testing.T) {
 		t.Fatal("an audio file opened the video engine")
 	}
 	drawUntil(t, tt, "the position to move", func() bool { return a.playbackPosition(m) > 0 })
+}
+
+// A file whose picture is one long sample — what a still screen records — still
+// opens and reports its length: the player accepts durations that are not one
+// frame, which is what the frame pump now writes.
+func TestLongSingleSamplePlays(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "still.mp4")
+	w, err := media.NewWriter(path, media.WriterConfig{Width: 320, Height: 240, FPS: 30, Bitrate: 800000})
+	if err != nil {
+		t.Skip("no encoder on this system:", err)
+	}
+	bgra := make([]byte, 320*240*4)
+	for i := range bgra {
+		bgra[i] = 120
+	}
+	if err := w.WriteVideo(bgra, 0, 2*time.Second); err != nil { // one picture, two seconds
+		t.Fatal(err)
+	}
+	info, err := w.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.DurationMs < 1900 {
+		t.Fatalf("a two-second picture wrote %d ms", info.DurationMs)
+	}
+	p, err := video.Open(path)
+	if err != nil {
+		t.Fatalf("the player refused a long sample: %v", err)
+	}
+	t.Cleanup(p.Close)
+	p.SetMuted(true)
+	tt := ui.NewTester(func(c *ui.Context) { ui.Video(c, p).Size(320, 240) }, 320, 240)
+	drawUntil(t, tt, "the picture", func() bool { return p.Ready() || p.Err() != nil })
+	if err := p.Err(); err != nil {
+		t.Fatalf("the player failed on a long sample: %v", err)
+	}
+	if got := p.Duration(); got < 1900*time.Millisecond {
+		t.Fatalf("the player says the file is %v, the writer said %d ms", got, info.DurationMs)
+	}
 }

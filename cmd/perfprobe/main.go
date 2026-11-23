@@ -108,7 +108,7 @@ func main() {
 			tone(pcm, float64(i)/float64(*fps))
 		}
 		pts := time.Duration(i) * time.Second / time.Duration(*fps)
-		if err := writer.WriteVideo(bgra, pts); err != nil {
+		if err := writer.WriteVideo(bgra, pts, time.Second/time.Duration(*fps)); err != nil {
 			log.Fatalf("perfprobe: %v", err)
 		}
 		if *audio {

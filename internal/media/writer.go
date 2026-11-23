@@ -27,11 +27,12 @@ type Writer struct {
 	audio audioEncoder
 	mp4   *MP4
 
-	pcm     []int16 // sound not yet sent to the encoder, a block at most
-	pcmPts  time.Duration
-	pending []encodedSample // AAC frames that arrived before the file could open
-	failed  error
-	keySeen bool
+	pcm      []int16 // sound not yet sent to the encoder, a block at most
+	pcmPts   time.Duration
+	pending  []encodedSample // AAC frames that arrived before the file could open
+	videoDur time.Duration   // how long the picture being encoded stays up
+	failed   error
+	keySeen  bool
 }
 
 // encodedSample is one encoded sample waiting for the muxer to exist.
@@ -67,9 +68,11 @@ func NewWriter(path string, cfg WriterConfig) (*Writer, error) {
 	return w, nil
 }
 
-// WriteVideo encodes one BGRA picture shown at pts, counting from the start of
-// the recording.
-func (w *Writer) WriteVideo(bgra []byte, pts time.Duration) error {
+// WriteVideo encodes one BGRA picture shown at pts for dur, counting from the
+// start of the recording. A picture that stays on screen is not encoded again:
+// the caller passes how long it was shown instead, which is how a still desktop
+// costs almost nothing to record.
+func (w *Writer) WriteVideo(bgra []byte, pts, dur time.Duration) error {
 	if w.failed != nil {
 		return w.failed
 	}
@@ -85,6 +88,10 @@ func (w *Writer) WriteVideo(bgra []byte, pts time.Duration) error {
 		return err
 	}
 	bgraToNV12(nv12, bgra, w.cfg.Width, w.cfg.Height)
+	if dur <= 0 {
+		dur = time.Second / time.Duration(w.cfg.FPS)
+	}
+	w.videoDur = dur
 	if err := w.video.submit(pts, w.videoSample); err != nil {
 		w.failed = err
 	}
@@ -143,7 +150,7 @@ func (w *Writer) videoSample(data []byte, pts time.Duration, key bool) {
 	if !w.keySeen {
 		return
 	}
-	w.failed = w.mp4.Video(data, time.Second/time.Duration(w.cfg.FPS), key)
+	w.failed = w.mp4.Video(data, w.videoDur, key)
 	if w.failed != nil {
 		return
 	}
