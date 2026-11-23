@@ -32,7 +32,7 @@ and then `ddagrab` through FFmpeg, and no longer is.
 
 ```
 Windows.Graphics.Capture ──BGRA──┬─► preview (Go JPEG, 5 fps) ─► window bitmap
-  (display or window)            └─► newest frame repeated at 30 fps (framePump)
+  (display or window)            └─► each picture for as long as it is up (framePump)
                                           │ BGRA, one frame in flight
                                           ▼
                               internal/media.Writer
@@ -152,8 +152,9 @@ which covers device unplug.
 4. Start audio streams into the mixer (fail the whole start if a requested
    device is unavailable, releasing anything already started), and the
    recording's own preview stream.
-5. Start `framePump`, which repeats the newest picture at 30 fps into the
-   writer and stops its clock while paused.
+5. Start `framePump`, which writes a picture when the screen changes or after a
+   second of stillness, giving each picture the length it was up, and stops its
+   clock while paused.
 6. Publish `recording:state{recording:true, startedAt}`.
 
 A writer that fails stops the pump, which records the cause on the session. A
