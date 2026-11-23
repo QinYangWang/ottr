@@ -22,7 +22,8 @@ type fakeBackend struct {
 	err           error // Open fails with this
 	opened        int
 	closed        int
-	width, height int // frame size; 64x48 when zero
+	width, height int  // frame size; 64x48 when zero
+	still         bool // deliver the same picture every time
 	delivered     atomic.Int64
 }
 
@@ -45,8 +46,15 @@ func (f *fakeBackend) Open(ctx context.Context, cfg StreamConfig) (Stream, error
 			if w == 0 {
 				w, h = 64, 48
 			}
-			q.push(syntheticFrame(w, h, byte(i*17)))
+			q.push(syntheticFrame(w, h, 0))
 			f.delivered.Add(1)
+			if f.still {
+				// A still screen: Windows Graphics Capture raises no frame for it,
+				// so the stream goes quiet until the recording ends.
+				<-ctx.Done()
+				q.close(nil)
+				return
+			}
 			time.Sleep(2 * time.Millisecond)
 		}
 		q.close(nil)

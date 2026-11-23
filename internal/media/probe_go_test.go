@@ -23,7 +23,7 @@ func TestProbeReadsOurMP4(t *testing.T) {
 		bgra[i] = 90
 	}
 	for i := 0; i < 30; i++ {
-		if err := w.WriteVideo(bgra, time.Duration(i)*time.Second/30); err != nil {
+		if err := w.WriteVideo(bgra, time.Duration(i)*time.Second/30, time.Second/30); err != nil {
 			t.Fatal(err)
 		}
 		if err := w.WritePCM(make([]float32, 1920), time.Duration(i)*20*time.Millisecond); err != nil {

@@ -35,7 +35,7 @@ func record(t *testing.T, cfg WriterConfig, frames int) (string, Info) {
 	bgra := make([]byte, cfg.Width*cfg.Height*4)
 	for i := 0; i < frames; i++ {
 		fillBGRA(bgra, cfg.Width, cfg.Height, i)
-		if err := w.WriteVideo(bgra, time.Duration(i)*time.Second/time.Duration(cfg.FPS)); err != nil {
+		if err := w.WriteVideo(bgra, time.Duration(i)*time.Second/time.Duration(cfg.FPS), time.Second/time.Duration(cfg.FPS)); err != nil {
 			t.Fatalf("frame %d: %v", i, err)
 		}
 	}
@@ -98,7 +98,7 @@ func TestWriterEncodesSound(t *testing.T) {
 	pcm := make([]float32, 960*2) // 20 ms of 48 kHz stereo
 	for i := 0; i < 50; i++ {     // one second of sound and pictures
 		fillBGRA(bgra, cfg.Width, cfg.Height, i)
-		if err := w.WriteVideo(bgra, time.Duration(i)*time.Second/30); err != nil {
+		if err := w.WriteVideo(bgra, time.Duration(i)*time.Second/30, time.Second/30); err != nil {
 			t.Fatal(err)
 		}
 		for j := 0; j < len(pcm)/2; j++ {
@@ -159,7 +159,7 @@ func benchmarkWriter(b *testing.B, width, height int) {
 		for p := 0; p < len(bgra); p += 4 * 4096 {
 			bgra[p] = byte(i * 4)
 		}
-		if err := w.WriteVideo(bgra, time.Duration(i)*time.Second/30); err != nil {
+		if err := w.WriteVideo(bgra, time.Duration(i)*time.Second/30, time.Second/30); err != nil {
 			b.Fatal(err)
 		}
 	}

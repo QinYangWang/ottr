@@ -276,8 +276,8 @@ func (r *Recorder) Start(cfg Config) error {
 	// A source that dies ends the recording the same way a failing writer does
 	// — one owner, one outcome, never a partial file reported as a success.
 	var fail func(error)
-	pump := newFramePump(func(bgra []byte, pts time.Duration) error {
-		err := writer.WriteVideo(bgra, pts)
+	pump := newFramePump(func(bgra []byte, pts, dur time.Duration) error {
+		err := writer.WriteVideo(bgra, pts, dur)
 		if err != nil && fail != nil {
 			fail(err)
 		}
