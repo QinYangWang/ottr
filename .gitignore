@@ -9,4 +9,8 @@ examples/
 
 # Built setup binary
 /setup.exe
+
+# A measurement tool, built on demand
+/perfprobe.exe
+/*.pprof
 .doop/
