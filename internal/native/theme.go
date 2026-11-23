@@ -2,6 +2,7 @@ package native
 
 import (
 	"embed"
+	"strings"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
@@ -76,15 +77,41 @@ func themeFor(dark bool) *ui.Theme {
 	return t
 }
 
+// cjkFallbacks are the sans faces text falls back to for characters the chosen
+// family has none of, in order. A family list is what MyGo resolves a glyph
+// through, so the first installed one supplies Chinese, Japanese and Korean
+// while the chosen family still supplies Latin.
+//
+// They are sans on purpose: without them the system's own fallback is a Song
+// face, and Chinese beside Geist's geometric Latin reads as two documents. The
+// names that are not on this platform are skipped, which is why one list
+// serves every platform.
+var cjkFallbacks = []string{
+	"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB",
+	"Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "Microsoft JhengHei",
+}
+
+// fontFamily is the family list a chosen family is drawn with: the family
+// itself, then the sans CJK fallbacks. A family that already supplies CJK keeps
+// it, because the list is tried in order.
+func fontFamily(chosen string) string {
+	family := chosen
+	if family == "" {
+		family = kit.FontUI
+	}
+	parts := []string{family}
+	for _, fallback := range cjkFallbacks {
+		parts = append(parts, fallback)
+	}
+	return strings.Join(parts, ", ")
+}
+
 // applyTheme is the look of the frame, applied before anything is drawn so
 // that the window, its widgets and the elements built here all share it.
 func (a *App) applyTheme(c *ui.Context) *ui.Theme {
 	_ = registerFonts()
 	t := themeFor(c.Theme().Dark)
-	t.Font = a.font
-	if t.Font == "" {
-		t.Font = kit.FontUI
-	}
+	t.Font = fontFamily(a.font)
 	c.SetTheme(t)
 	return t
 }
