@@ -250,8 +250,14 @@ func (s *streamer) feed(samples []float32) {
 		s.fed += int64(len(samples))
 		s.pending = append(s.pending, samples...)
 		const chunk = 16000 * 4
-		if len(s.pending) >= chunk {
-			s.decodeOffline(s.pending[:chunk])
+		for len(s.pending) >= chunk {
+			block := s.pending[:chunk]
+			if !silent(block) {
+				s.decodeOffline(block)
+			}
+			// Silence is skipped rather than decoded: a recognizer run over it
+			// costs the same as one over speech and can only produce noise. The
+			// timeline still advances, so the next line keeps its real time.
 			s.pending = s.pending[chunk:]
 		}
 		return
@@ -379,4 +385,23 @@ func (s *streamer) result() utterance {
 		}
 	}
 	return u
+}
+
+// silenceRMS is where a block counts as silence: about -50 dBFS, which is below
+// any speech and above the dither of a quiet room. A recognizer runs over
+// silence at the same cost as over speech, so skipping it is the difference
+// between a live transcript that costs nothing while nobody talks and one that
+// burns a core through a silent meeting.
+const silenceRMS = 0.003
+
+// silent reports whether a block of mono samples is quiet enough to skip.
+func silent(samples []float32) bool {
+	if len(samples) == 0 {
+		return true
+	}
+	var sum float64
+	for _, v := range samples {
+		sum += float64(v) * float64(v)
+	}
+	return math.Sqrt(sum/float64(len(samples))) < silenceRMS
 }

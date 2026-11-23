@@ -19,3 +19,8 @@ type Usage struct {
 
 // Process reads this process's memory.
 func Process() Usage { return process() }
+
+// CPUTime is the processor time this process has used, user and system
+// together: the number a task manager column called "CPU time" shows, and the
+// one to compare before and after an optimisation.
+func CPUTime() uint64 { return cpu() }

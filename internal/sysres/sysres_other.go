@@ -34,3 +34,19 @@ func process() Usage {
 	}
 	return usage
 }
+
+// cpu returns the process's user and kernel time, in 100 ns units.
+func cpu() uint64 {
+	raw, err := os.ReadFile("/proc/self/stat")
+	if err != nil {
+		return 0
+	}
+	fields := strings.Fields(string(raw))
+	if len(fields) < 15 {
+		return 0
+	}
+	user, _ := strconv.ParseUint(fields[13], 10, 64) // clock ticks
+	system, _ := strconv.ParseUint(fields[14], 10, 64)
+	const ticksPerSecond = 100 // Linux USER_HZ
+	return (user + system) * (10_000_000 / ticksPerSecond)
+}

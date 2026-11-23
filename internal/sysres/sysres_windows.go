@@ -44,3 +44,28 @@ func process() Usage {
 		PeakRSS: uint64(counters.PeakWorkingSetSize),
 	}
 }
+
+// fileTime is a FILETIME, in 100 ns units.
+type fileTime struct {
+	LowDateTime  uint32
+	HighDateTime uint32
+}
+
+func (f fileTime) duration() uint64 {
+	return uint64(f.HighDateTime)<<32 | uint64(f.LowDateTime)
+}
+
+var getProcessTimes = kernel32.NewProc("GetProcessTimes")
+
+// cpu returns the process's user and kernel time, in 100 ns units.
+func cpu() uint64 {
+	var creation, exit, kernel, user fileTime
+	proc, _, _ := getCurrentProcess.Call()
+	ok, _, _ := getProcessTimes.Call(proc,
+		uintptr(unsafe.Pointer(&creation)), uintptr(unsafe.Pointer(&exit)),
+		uintptr(unsafe.Pointer(&kernel)), uintptr(unsafe.Pointer(&user)))
+	if ok == 0 {
+		return 0
+	}
+	return kernel.duration() + user.duration()
+}

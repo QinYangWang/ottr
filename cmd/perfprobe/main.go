@@ -44,6 +44,7 @@ func main() {
 	heapFile := flag.String("heap", "", "write a Go heap profile here at the end")
 	out := flag.String("out", "", "write the recording here and keep it (default: a temporary file, removed)")
 	pace := flag.Bool("pace", true, "write in real time, as a recording does")
+	silence := flag.Bool("silence", false, "feed silence instead of a tone, to see what a quiet recording costs")
 	flag.Parse()
 
 	if *modelDir == "" {
@@ -99,7 +100,13 @@ func main() {
 		for p := 0; p < len(bgra); p += 4 * 4093 {
 			bgra[p] = byte(i * 3)
 		}
-		tone(pcm, float64(i)/float64(*fps))
+		if *silence {
+			for j := range pcm {
+				pcm[j] = 0
+			}
+		} else {
+			tone(pcm, float64(i)/float64(*fps))
+		}
 		pts := time.Duration(i) * time.Second / time.Duration(*fps)
 		if err := writer.WriteVideo(bgra, pts); err != nil {
 			log.Fatalf("perfprobe: %v", err)
@@ -155,6 +162,7 @@ func main() {
 type probe struct {
 	lastRSS uint64
 	lastGo  uint64
+	lastCPU uint64
 	rows    []row
 }
 
@@ -164,6 +172,7 @@ type row struct {
 	priv  uint64
 	goMem uint64
 	peak  uint64
+	cpu   uint64
 }
 
 func newProbe() *probe { return &probe{} }
@@ -173,14 +182,16 @@ func (p *probe) print(phase string) {
 	var stats runtime.MemStats
 	runtime.GC() // what is still reachable, not what is waiting to be collected
 	runtime.ReadMemStats(&stats)
-	fmt.Printf("  %-26s rss %9s (+%8s)  private %9s  go heap %9s (+%8s)\n",
+	cpuNow := sysres.CPUTime()
+	fmt.Printf("  %-26s rss %9s (+%8s)  private %9s  go heap %9s  cpu %7s (+%7s)\n",
 		phase,
 		human(usage.RSS), delta(usage.RSS, p.lastRSS),
 		human(usage.Private),
-		human(stats.HeapAlloc), delta(stats.HeapAlloc, p.lastGo))
+		human(stats.HeapAlloc),
+		seconds(cpuNow), seconds(cpuNow-p.lastCPU))
 	p.rows = append(p.rows, row{phase: phase, rss: usage.RSS, priv: usage.Private,
-		goMem: stats.HeapAlloc, peak: usage.PeakRSS})
-	p.lastRSS, p.lastGo = usage.RSS, stats.HeapAlloc
+		goMem: stats.HeapAlloc, peak: usage.PeakRSS, cpu: cpuNow})
+	p.lastRSS, p.lastGo, p.lastCPU = usage.RSS, stats.HeapAlloc, cpuNow
 }
 
 func (p *probe) finish(phase string) {
@@ -227,4 +238,9 @@ func human(n uint64) string {
 		return fmt.Sprintf("%.0f kB", float64(n)/(1<<10))
 	}
 	return fmt.Sprintf("%d B", n)
+}
+
+// seconds renders process CPU time, which sysres reports in 100 ns units.
+func seconds(ticks uint64) string {
+	return fmt.Sprintf("%.2fs", float64(ticks)/1e7)
 }
