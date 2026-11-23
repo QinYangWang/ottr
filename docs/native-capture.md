@@ -194,6 +194,35 @@ device manager, GPU textures and the async event loop; the software MFT takes
   1080p, 35 ms at 4K, so 1080p records and 4K waits for the GPU path), and the
   hardware MFTs come later behind the same `videoEncoder` interface.
 
+Tried and it works, on Windows 11 with an Intel UHD 770 (this is the phase 2b
+proof for the hardware encoder path):
+
+- `MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE)` finds
+  `Intel Quick Sync Video H.264 Encoder MFT`, and the whole path is plain COM —
+  built and run by mingw, no MSVC and no C++/WinRT.
+- The sequence that works, in order: create the D3D11 device with
+  `D3D11_CREATE_DEVICE_VIDEO_SUPPORT`; `MF_TRANSFORM_ASYNC_UNLOCK` and
+  `MF_LOW_LATENCY` on the transform's attributes; `MFCreateDXGIDeviceManager`,
+  `ResetDevice`, then `MFT_MESSAGE_SET_D3D_MANAGER`; `SetOutputType` H.264;
+  `SetInputType` NV12 — which the MFT accepts, because the pictures arrive as
+  GPU textures rather than system memory.
+- Input is `MFCreateDXGISurfaceBuffer(IID_ID3D11Texture2D, texture, 0, FALSE)` on
+  an `DXGI_FORMAT_NV12` texture, one sample per frame with its own timestamp.
+- The encoder is asynchronous: `GetEvent` returns `METransformNeedInput` (601)
+  and `METransformHaveOutput` (602), one `MF_E_TRANSFORM_STREAM_CHANGE` arrives
+  after the first frame and needs the output type renegotiated from
+  `GetOutputAvailableType`, and the output is Annex B — the conversion to the
+  length-prefixed NAL units an `avc1` sample holds already exists in
+  `encode_windows.c`.
+- 30 of 30 frames encoded, first frame 515 bytes starting `00 00 00 01`.
+
+What the real implementation still needs: WGC's BGRA texture is not NV12, so
+something has to convert it — either a pixel shader drawing into the two NV12
+planes (no CPU pass, but D3D11 plane render targets are fiddly), or the C
+conversion that already exists followed by an upload to an NV12 texture (one
+CPU pass, still saves the encode). That choice decides how much of the 8 ms a
+frame at 1080p goes away, and it is the next thing to measure.
+
 Tried and refused, so that nobody tries again:
 
 - Quality-driven rate control (`ICodecAPI::SetValue` with
