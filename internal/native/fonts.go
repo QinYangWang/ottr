@@ -35,7 +35,7 @@ func (a *App) loadFontFamilies() {
 // spinner: a family that is not installed resolves to the system's own fallback,
 // so choosing one would change nothing and look broken.
 func (a *App) fontChoices() []string {
-	out := []string{a.tr("Geist (default)")}
+	out := []string{a.tr("System (default)")}
 	seen := map[string]bool{}
 	add := func(family string) {
 		key := strings.ToLower(family)

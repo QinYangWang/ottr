@@ -94,13 +94,24 @@ var cjkFallbacks = []string{
 // fontFamily is the family list a chosen family is drawn with: the family
 // itself, then the sans CJK fallbacks. A family that already supplies CJK keeps
 // it, because the list is tried in order.
+//
+// No choice means the system's own display font — Segoe UI on Windows, which is
+// what every other window on the desktop uses — followed by the same CJK
+// fallbacks. Geist stays offered as a choice, not as the default: it has no
+// Chinese, and a recorder's interface is mostly Chinese to a Chinese user.
 func fontFamily(chosen string) string {
 	family := chosen
 	if family == "" {
-		family = kit.FontUI
+		family = kit.SystemFont
 	}
 	parts := []string{family}
+	seen := map[string]bool{strings.ToLower(family): true}
 	for _, fallback := range cjkFallbacks {
+		key := strings.ToLower(fallback)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
 		parts = append(parts, fallback)
 	}
 	return strings.Join(parts, ", ")

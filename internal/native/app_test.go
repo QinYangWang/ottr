@@ -751,14 +751,26 @@ func TestRecordingSettingsTab(t *testing.T) {
 	}
 }
 
+// With no chosen family the window is set in the system's own display font,
+// with the sans CJK families after it for the characters it lacks.
 func TestDefaultFont(t *testing.T) {
 	a := &App{}
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Text(c, a.applyTheme(c).Font)
-	}, 200, 60)
+	}, 400, 60)
 	tt.Frame()
-	if !tt.HasText("Geist") {
-		t.Fatalf("default font = %q", tt.Texts())
+	texts := tt.Texts()
+	if len(texts) != 1 {
+		t.Fatalf("the theme drew %q", texts)
+	}
+	if !strings.HasPrefix(texts[0], "system-ui") {
+		t.Fatalf("default font = %q, want the system family first", texts[0])
+	}
+	if !strings.Contains(texts[0], "Microsoft YaHei UI") {
+		t.Fatalf("the default has no CJK fallback: %q", texts[0])
+	}
+	if strings.Contains(texts[0], "Geist") {
+		t.Fatalf("the default still names Geist: %q", texts[0])
 	}
 }
 
@@ -882,7 +894,7 @@ func TestFontChoicesComeFromTheSystem(t *testing.T) {
 	a := &App{font: "Georgia"}
 	a.fontFamilies = uiFamilies("Segoe UI", "@SimSun", "Noto Sans", "segoe ui", "")
 	got := a.fontChoices()
-	want := []string{"Geist (default)", "Segoe UI", "@SimSun", "Noto Sans", "Georgia"}
+	want := []string{"System (default)", "Segoe UI", "@SimSun", "Noto Sans", "Georgia"}
 	if len(got) != len(want) {
 		t.Fatalf("font choices are %q, want %q", got, want)
 	}
