@@ -566,7 +566,7 @@ func TestRecordingTakesTheWindow(t *testing.T) {
 	if tt.HasText("All media") {
 		t.Error("the library is still drawn beside the recording")
 	}
-	for _, want := range []string{a.recName, "Recording", "Pause", "Stop", "LIVE TRANSCRIPT", "System audio"} {
+	for _, want := range []string{a.recName, "Recording", "Pause", "Stop", "Live transcript", "System audio"} {
 		if !tt.HasText(want) {
 			t.Errorf("the recording page has no %q: %q", want, tt.Texts())
 		}

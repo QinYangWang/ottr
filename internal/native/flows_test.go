@@ -284,9 +284,9 @@ func TestSummaryTab(t *testing.T) {
 	}
 	tt := ui.NewTester(a.view, 1280, 800)
 	waitFor(t, tt, "The team planned the release.")
-	// Section labels are set in capitals (kit.Label).
-	for _, want := range []string{"deepseek-chat", "CHAPTERS", "0:08", "Export dialog blocker",
-		"ACTION ITEMS", "Fix the dialog", "The one thing blocking us."} {
+	// Section labels are written in the words they were given, not capitals.
+	for _, want := range []string{"deepseek-chat", "Chapters", "0:08", "Export dialog blocker",
+		"Action items", "Fix the dialog", "The one thing blocking us."} {
 		if !tt.HasText(want) {
 			t.Errorf("the summary lacks %q: %q", want, tt.Texts())
 		}

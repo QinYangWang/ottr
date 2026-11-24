@@ -296,11 +296,11 @@ func (a *App) playbackControls(c *ui.Context, t *ui.Theme, m library.Media) {
 				captions.Background(p.Hover).TextColor(p.Ink)
 			}
 		}
-		volumeIcon := iconSpeaker
+		volumeIcon, volumeLabel := iconSpeaker, a.tr("Mute")
 		if a.muted {
-			volumeIcon = iconVolumeX
+			volumeIcon, volumeLabel = iconVolumeX, a.tr("Unmute")
 		}
-		kit.IconButton(c, t, volumeIcon, a.tr("Mute"), a.toggleMute)
+		kit.IconButton(c, t, volumeIcon, volumeLabel, a.toggleMute)
 		kit.IconButton(c, t, iconFullscreen, a.tr("Enter full screen"), func() {
 			if a.win != nil {
 				a.win.ToggleFullScreen()
