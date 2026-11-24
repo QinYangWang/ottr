@@ -72,14 +72,6 @@ func (a *App) dayGroup(now, at time.Time) string {
 	return a.date(at)
 }
 
-// groupLabel is a list heading as it is shown: capitals in English.
-func (a *App) groupLabel(group string) string {
-	if a.language == "zh" {
-		return group
-	}
-	return strings.ToUpper(group)
-}
-
 // failedNote is the red part of a failed recording's line: where its
 // transcript stopped, when that is known.
 func (a *App) failedNote(m library.Media) string {
