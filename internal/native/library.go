@@ -40,45 +40,92 @@ func (a *App) libraryPage(c *ui.Context, t *ui.Theme) {
 			})
 			return
 		}
-		ui.Column(c).FillWidth().Shrink(0).Padding(16, 24, 12, 24).
+		ui.Column(c).FillWidth().Shrink(0).Padding(20, 24, 12, 24).Gap(12).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.Line).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
 				if narrow {
 					if a.backButton(c, t, "") {
 						a.libraryOpen = false
 					}
 				}
-				a.librarySearch(c, t)
-				a.viewSwitch(c, t)
-				if !narrow {
-					a.filterSelect(c, t)
-				}
+				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Text(c, a.tr(a.filterTitle())).FontSize(20).FontWeight(600).LetterSpacing(-0.3).
+						TextColor(p.Ink).SingleLine()
+					ui.Text(c, a.librarySummary()).FontSize(12).TextColor(p.Ink3).SingleLine()
+				})
 				imp := kit.Button(c, t, kit.Secondary, iconImport, a.tr("Import media"), false).
-					Tooltip(a.tr("Add a media file to the library")).Disabled(a.recording).Shrink(0)
+					Tooltip(a.tr("Add a media file to the library")).Disabled(a.recording)
 				if imp.Clicked() && !a.recording {
 					a.importFiles()
 				}
 			})
+			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				a.librarySearch(c, t)
+				a.viewSwitch(c, t)
+			})
+			if !narrow {
+				ui.Row(c).FillWidth().Gap(6).ClipX().Children(func() {
+					for _, f := range []struct{ label, filter string }{
+						{"All", filterAll}, {"Recordings", filterRecordings}, {"Imports", filterImports},
+						{"Has summary", filterSummary}, {"Failed", filterAttention},
+					} {
+						if kit.FilterChip(c.Key(f.filter), t, a.tr(f.label), a.filter == f.filter).Clicked() {
+							a.filter = f.filter
+						}
+					}
+				})
+			}
 		})
 		a.libraryList(c, t)
 	})
 }
 
-// filterSelect is which media the list shows, as one control rather than a row
-// of chips: the search row has the width for it beside the import button, and
-// the chips were the last thing pushing the list down.
-func (a *App) filterSelect(c *ui.Context, t *ui.Theme) {
-	options := []kit.SelectOption[string]{
-		{Value: filterAll, Label: a.tr("All")},
-		{Value: filterRecordings, Label: a.tr("Recordings")},
-		{Value: filterImports, Label: a.tr("Imports")},
-		{Value: filterSummary, Label: a.tr("Has summary")},
-		{Value: filterAttention, Label: a.tr("Failed")},
+// filterTitle is the page title of the view chosen.
+func (a *App) filterTitle() string {
+	switch a.filter {
+	case filterRecordings:
+		return "Recordings"
+	case filterImports:
+		return "Imports"
+	case filterSummary:
+		return "Has summary"
+	case filterAttention:
+		return "Failed"
 	}
-	current := a.filter
-	kit.SelectBox(c, t, &current, options, a.tr("Filter the library"), 140,
-		func(choice string) { a.filter = choice })
+	return "All media"
 }
+
+// librarySummary is the line under the title: how many items, how long they
+// run together, and whether a recording is under way.
+func (a *App) librarySummary() string {
+	items := a.visibleMedia()
+	var total int64
+	for _, m := range items {
+		total += m.DurationMs
+	}
+	line := a.trf("%d items", len(items))
+	if len(items) == 1 {
+		line = a.tr("1 item")
+	}
+	if total > 0 {
+		line += " · " + fmtHours(total)
+	}
+	if a.recording {
+		line += " · " + a.tr("recording in progress")
+	}
+	return line
+}
+
+// fmtHours is a total length: "21 h 14 m", or "42 m" under an hour.
+func fmtHours(ms int64) string {
+	m := ms / 60000
+	if m < 60 {
+		return fmtMinutesShort(m)
+	}
+	return itoa(m/60) + " h " + itoa(m%60) + " m"
+}
+
+func fmtMinutesShort(m int64) string { return itoa(m) + " m" }
 
 // librarySearch is the search field over titles and transcripts, with its
 // shortcut.
@@ -173,7 +220,7 @@ func (a *App) libraryList(c *ui.Context, t *ui.Theme) {
 }
 
 func (a *App) groupHead(c *ui.Context, t *ui.Theme, group string) {
-	ui.Row(c).Padding(14, 12, 6, 12).Children(func() { kit.Label(c, t, group) })
+	ui.Row(c).Padding(14, 12, 6, 12).Children(func() { kit.Label(c, t, a.groupLabel(group)) })
 }
 
 // recordingRow is the red-tinted row of the recording under way, on top of
