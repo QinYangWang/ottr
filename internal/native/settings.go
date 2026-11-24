@@ -149,7 +149,7 @@ func (a *App) appearanceSettings(c *ui.Context, t *ui.Theme) {
 	kit.Group(c, t, func() {
 		kit.GroupRow(c, t, true, a.tr("Display font"), a.tr("Use Geist, or pick an installed family."), func() {
 			a.loadFontFamilies()
-			defaultFont := a.tr("Geist (default)")
+			defaultFont := a.tr("System (default)")
 			font := a.font
 			if font == "" {
 				font = defaultFont

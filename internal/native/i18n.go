@@ -348,7 +348,7 @@ var zhCN = map[string]string{
 	"Export":                                             "导出",
 	"File":                                               "文件",
 	"Forward 10 seconds":                                 "前进 10 秒",
-	"Geist (default)":                                    "Geist（默认）",
+	"System (default)":                                   "系统（默认）",
 	"Generate the summary first":                         "请先生成摘要",
 	"Has summary":                                        "有摘要",
 	"Highlighter":                                        "荧光笔",

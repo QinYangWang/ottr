@@ -64,11 +64,13 @@ var SpeakerColors = []ui.Color{
 	ui.Hex("#8E4EC6"), ui.Hex("#E54666"), ui.Hex("#978365"),
 }
 
-// Font families. The app registers Geist and Geist Mono (OFL) at start; the
-// system supplies the CJK fallback (Microsoft YaHei UI, Noto Sans SC).
+// Font families. Text is set in the system's own display font unless the user
+// picks another; the app registers Geist and Geist Mono (OFL) so that both are
+// offered, and numbers and timecodes are always mono.
 const (
-	FontUI   = "Geist"
-	FontMono = "Geist Mono"
+	SystemFont = "system-ui"
+	FontUI     = "Geist"
+	FontMono   = "Geist Mono"
 )
 
 // Radii and heights of the system.
