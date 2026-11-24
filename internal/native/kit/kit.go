@@ -205,6 +205,23 @@ func Chip(c *ui.Context, t *ui.Theme, kind ChipKind, text string) ui.Element {
 	return chip
 }
 
+// FilterChip is one of the library's filters: a 28px pill, ink-filled when on.
+func FilterChip(c *ui.Context, t *ui.Theme, text string, on bool) ui.Element {
+	p := P(t)
+	btn := ui.ButtonBase(c).Label(text).Height(26).Padding(0, 10).Radius(9999).Shrink(0).
+		Center().Cursor(ui.CursorPointer)
+	switch {
+	case on:
+		btn.Background(p.Btn).Border(1, p.Btn).TextColor(p.BtnInk)
+	case btn.Hovered():
+		btn.Background(p.Hover).Border(1, p.Line2).TextColor(p.Ink)
+	default:
+		btn.Background(p.Sheet).Border(1, p.Line2).TextColor(p.Ink2)
+	}
+	btn.Children(func() { ui.Text(c, text).FontSize(12).FontWeight(500).SingleLine() })
+	return btn
+}
+
 // ----------------------------------------------------------------- switch
 
 // Switch is the 32×18 switch: line2 when off, ink (amber in the dark look)

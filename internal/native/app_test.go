@@ -563,7 +563,7 @@ func TestRecordingTakesTheWindow(t *testing.T) {
 	if _, ok := tt.Find("Recording preview"); !ok {
 		t.Fatalf("the recording page has no live picture: %q", tt.Texts())
 	}
-	if tt.HasText("Search the library") {
+	if tt.HasText("All media") {
 		t.Error("the library is still drawn beside the recording")
 	}
 	for _, want := range []string{a.recName, "Recording", "Pause", "Stop", "Live transcript", "System audio"} {
@@ -653,7 +653,7 @@ func TestMainWindowLayouts(t *testing.T) {
 
 	tt := ui.NewTester(a.view, WideWidth, WideHeight)
 	tt.Frame()
-	for _, want := range []string{"New capture", "standup", "Start recording", "Appearance"} {
+	for _, want := range []string{"All media", "New capture", "standup", "Start recording", "Appearance"} {
 		if !tt.HasText(want) {
 			t.Fatalf("the wide window lacks %q: %q", want, tt.Texts())
 		}
@@ -677,14 +677,14 @@ func TestMainWindowLayouts(t *testing.T) {
 	tt.Frame()
 	// The recorder at 900 lists the last recording under it, but not the
 	// library itself.
-	if !tt.HasText("New capture") || !tt.HasText("Last recording") || tt.HasText("Search the library") {
+	if !tt.HasText("New capture") || !tt.HasText("Last recording") && !tt.HasText("LAST RECORDING") || tt.HasText("All media") {
 		t.Fatalf("the 900px window should show the recorder: %q", tt.Texts())
 	}
 	if err := tt.Click("Library"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("standup") || !tt.HasText("Search the library") {
+	if !tt.HasText("standup") || !tt.HasText("All media") {
 		t.Fatalf("the rail's library button did not show the library: %q", tt.Texts())
 	}
 
@@ -707,7 +707,7 @@ func TestMainWindowLayouts(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if _, onPage := tt.Find("Back to library"); onPage || !tt.HasText("Search the library") || !tt.HasText("standup") {
+	if _, onPage := tt.Find("Back to library"); onPage || !tt.HasText("All media") || !tt.HasText("standup") {
 		t.Errorf("back did not return to the library: %q", tt.Texts())
 	}
 }
@@ -849,7 +849,7 @@ func TestOnboardingAsksForAModelOnce(t *testing.T) {
 			t.Fatalf("the first-run page has no %q: %q", want, tt.Texts())
 		}
 	}
-	if tt.HasText("Search the library") {
+	if tt.HasText("All media") {
 		t.Error("the library is drawn behind the first-run page")
 	}
 	if err := tt.Click("Later"); err != nil {
@@ -890,3 +890,4 @@ func TestTranscriptTabShowsTheLiveLines(t *testing.T) {
 		t.Errorf("the tab shows the empty state under the live lines: %q", tt.Texts())
 	}
 }
+
