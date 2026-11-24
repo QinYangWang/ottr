@@ -89,6 +89,9 @@ func TestRuntimeSaysWhereItLooked(t *testing.T) {
 	if rt.OK() {
 		t.Fatalf("a machine with no library reports one: %+v", rt)
 	}
+	if strings.Contains(rt.Err, "not available in this build") {
+		t.Skip("this build has no cgo, so no library to look for:", rt.Err)
+	}
 	if !strings.Contains(rt.Err, libraryNames[0]) {
 		t.Errorf("the error does not name the file: %q", rt.Err)
 	}

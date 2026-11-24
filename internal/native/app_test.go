@@ -324,8 +324,11 @@ func TestImportChainRecordsWhatItDid(t *testing.T) {
 				t.Errorf("the import job is of kind %q", job.Kind)
 			}
 			// The test app has no native ASR runtime, so this is the honest
-			// end of the chain rather than a fabricated one.
-			if job.State != jobs.StateFailed || !strings.Contains(job.Error, "sherpa-onnx") {
+			// end of the chain rather than a fabricated one. A build without cgo
+			// has no runtime to fail on; one with it names the library.
+			failed := strings.Contains(job.Error, "sherpa-onnx") ||
+				strings.Contains(job.Error, "not available in this build")
+			if job.State != jobs.StateFailed || !failed {
 				t.Errorf("the import job ended as %q: %+v", job.State, job)
 			}
 			break
