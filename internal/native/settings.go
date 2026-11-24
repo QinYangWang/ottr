@@ -147,31 +147,6 @@ func (a *App) appearanceSettings(c *ui.Context, t *ui.Theme) {
 		})
 	})
 	kit.Group(c, t, func() {
-		kit.GroupRow(c, t, true, a.tr("Display font"), a.tr("Use Geist, or pick an installed family."), func() {
-			a.loadFontFamilies()
-			defaultFont := a.tr("System (default)")
-			font := a.font
-			if font == "" {
-				font = defaultFont
-			}
-			if !a.fontsLoaded {
-				ui.Spinner(c).Label(a.tr("Looking for fonts")).Size(12, 12)
-			}
-			options := a.fontChoices()
-			choices := make([]kit.SelectOption[string], len(options))
-			for i, name := range options {
-				choices[i] = kit.SelectOption[string]{Value: name, Label: name}
-			}
-			kit.SelectBox(c, t, &font, choices, a.tr("Display font"), 220, func(choice string) {
-				if choice == defaultFont {
-					choice = ""
-				}
-				if choice != a.font {
-					a.font = choice
-					a.saveFont()
-				}
-			})
-		})
 		kit.GroupRow(c, t, false, a.tr("Accent"), a.tr("Highlights the line playing, search matches and selection."), func() {
 			ui.Row(c).Height(24).Padding(0, 8).Gap(6).Radius(9999).AlignItems(ui.Center).Background(p.AmberSoft).Children(func() {
 				ui.Box(c).Size(10, 10).Radius(3).Background(p.Amber)
@@ -259,13 +234,6 @@ func (a *App) setInterfaceLanguage(language string) {
 	if a.Prefs != nil {
 		prefs := a.Prefs
 		go prefs.Set(settings.Language, language)
-	}
-}
-
-func (a *App) saveFont() {
-	if a.Prefs != nil {
-		prefs, font := a.Prefs, a.font
-		go prefs.Set(settings.Font, font)
 	}
 }
 

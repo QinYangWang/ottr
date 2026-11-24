@@ -777,13 +777,17 @@ func TestDefaultFont(t *testing.T) {
 func TestInterfaceLanguageAndFont(t *testing.T) {
 	a, _ := newTestApp(t)
 	a.setInterfaceLanguage("zh")
-	a.font = "Microsoft YaHei"
 	tt := settingsTester(a, 0, WideWidth, WideHeight)
 	tt.Frame()
-	for _, text := range []string{"界面语言", "显示字体", "跟随系统", "浅色", "深色"} {
+	// The display font row is gone: the window is always set in the system's
+	// own font, so there is nothing to pick and nothing to mismatch.
+	for _, text := range []string{"界面语言", "跟随系统", "浅色", "深色"} {
 		if !tt.HasText(text) {
 			t.Fatalf("Chinese appearance settings do not show %q: %q", text, tt.Texts())
 		}
+	}
+	if tt.HasText("显示字体") {
+		t.Fatalf("the appearance settings still offer a font: %q", tt.Texts())
 	}
 	if got := a.tr("Library"); got != "媒体库" {
 		t.Fatalf("Library translation = %q", got)
@@ -887,23 +891,3 @@ func TestTranscriptTabShowsTheLiveLines(t *testing.T) {
 	}
 }
 
-// The display-font list is what the machine has: the default first, one entry
-// per family, sorted, without Windows' @-prefixed aliases, and with the font
-// in use kept even when it is no longer installed.
-func TestFontChoicesComeFromTheSystem(t *testing.T) {
-	a := &App{font: "Georgia"}
-	a.fontFamilies = uiFamilies("Segoe UI", "@SimSun", "Noto Sans", "segoe ui", "")
-	got := a.fontChoices()
-	want := []string{"System (default)", "Segoe UI", "@SimSun", "Noto Sans", "Georgia"}
-	if len(got) != len(want) {
-		t.Fatalf("font choices are %q, want %q", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("font choice %d is %q, want %q", i, got[i], want[i])
-		}
-	}
-}
-
-// uiFamilies is a family list as ui.FontFamilies hands it over.
-func uiFamilies(names ...string) []string { return names }

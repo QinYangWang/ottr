@@ -64,12 +64,10 @@ var SpeakerColors = []ui.Color{
 	ui.Hex("#8E4EC6"), ui.Hex("#E54666"), ui.Hex("#978365"),
 }
 
-// Font families. Text is set in the system's own display font unless the user
-// picks another; the app registers Geist and Geist Mono (OFL) so that both are
-// offered, and numbers and timecodes are always mono.
+// Fonts. Text is set in the system's own display font; numbers and timecodes are
+// set in Geist Mono (OFL), which the app registers at start.
 const (
 	SystemFont = "system-ui"
-	FontUI     = "Geist"
 	FontMono   = "Geist Mono"
 )
 

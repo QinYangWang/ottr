@@ -74,11 +74,14 @@ Radii: controls **6**, cards **10**, panels and groups **12**, pills full. Contr
 tall. One shadow (`--shadow`) for dialogs and popovers; cards use 1px borders, never shadows.
 A selected tile is a 2px ink stroke.
 
-Type: **Geist** 400/500/600 for the UI and **Geist Mono** (tabular figures) for every number,
-timecode, size, path and key, and for the 10.5px capital section labels. Both are embedded
-from `internal/native/fonts` (SIL OFL 1.1, `fonts/OFL.txt`); CJK falls back to the system
-(Microsoft YaHei UI, Noto Sans SC). Scale: 20 / 18 / 16 titles, 13 body, 12.5 中文 and
-secondary, 11.5–12 meta, 10.5 mono labels.
+Type: the **system's display font** (Segoe UI on Windows, PingFang on macOS) for the UI, so
+that the window reads like every other one on the desktop, and **Geist Mono** (tabular
+figures) for every number, timecode, size, path and key, and for the 10.5px capital section
+labels. Geist Mono is embedded from `internal/native/fonts` (SIL OFL 1.1, `fonts/OFL.txt`);
+CJK falls back down a sans list (Microsoft YaHei UI, PingFang SC, Noto Sans CJK SC…).
+There is no font setting — a list of installed families is an invitation to pick a display
+face with no bold and no Chinese, and the window then looks unchanged. Scale: 20 / 18 / 16
+titles, 13 body, 12.5 中文 and secondary, 11.5–12 meta, 10.5 mono labels.
 
 ## Native constraints
 

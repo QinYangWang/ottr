@@ -15,8 +15,6 @@ const (
 	Theme = "ui_theme"
 	// Language is the interface locale: "en" or "zh".
 	Language = "ui_language"
-	// Font is an installed font family, or "" for the system default.
-	Font = "ui_font"
 	// TranscriptionLanguage is the default spoken language, or "" for Auto.
 	TranscriptionLanguage = "transcription_language"
 	// SubtitleFontSize is the subtitle text size in DIPs.
