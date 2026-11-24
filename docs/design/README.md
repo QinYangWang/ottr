@@ -120,7 +120,7 @@ machines without a CJK font (Linux containers), where 中文 would otherwise dra
 | Sidebar: Library, Settings sections, disk card | [`shell.go`](../../internal/native/shell.go) |
 | New capture panel: source tiles, preview, audio rows, last recording, Ctrl+Shift+R | [`capture.go`](../../internal/native/capture.go) |
 | Recording page while it runs (stage with the live picture, clock, Pause/Stop, facts, live transcript) | [`recorder.go`](../../internal/native/recorder.go) |
-| Library page: title, search (Ctrl+K), filter chips, list/grid, day groups | [`library.go`](../../internal/native/library.go), [`details.go`](../../internal/native/details.go) |
+| Library page: search (Ctrl+K), filter select, Import media, list/grid, day groups | [`library.go`](../../internal/native/library.go), [`details.go`](../../internal/native/details.go) |
 | A library row's first line and speaker count | [`rowfacts.go`](../../internal/native/rowfacts.go) |
 | Thumbnails | [`thumbnail.go`](../../internal/native/thumbnail.go) |
 | Item page: stage, facts strip, document panel and its two tabs, summary | [`session.go`](../../internal/native/session.go) |

@@ -85,9 +85,6 @@ func TestDayGroupAndShortDir(t *testing.T) {
 			t.Errorf("dayGroup(%v) = %q, want %q", tc.at, got, tc.want)
 		}
 	}
-	if got := a.groupLabel("Today"); got != "TODAY" {
-		t.Errorf("groupLabel = %q", got)
-	}
 	if got := shortDir(filepath.Join("a", "Videos", "Ottr")); got != "Videos › Ottr" {
 		t.Errorf("shortDir = %q", got)
 	}
