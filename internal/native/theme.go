@@ -19,10 +19,6 @@ var fontFiles embed.FS
 
 var registerFonts = sync.OnceValue(func() error {
 	files := []struct{ name, family string }{
-		{"Geist-Regular.ttf", kit.FontUI},
-		{"Geist-Medium.ttf", kit.FontUI},
-		{"Geist-SemiBold.ttf", kit.FontUI},
-		{"Geist-Bold.ttf", kit.FontUI},
 		{"GeistMono-Regular.ttf", kit.FontMono},
 		{"GeistMono-Medium.ttf", kit.FontMono},
 		{"GeistMono-SemiBold.ttf", kit.FontMono},
@@ -91,21 +87,18 @@ var cjkFallbacks = []string{
 	"Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "Microsoft JhengHei",
 }
 
-// fontFamily is the family list a chosen family is drawn with: the family
-// itself, then the sans CJK fallbacks. A family that already supplies CJK keeps
-// it, because the list is tried in order.
+// uiFont is the family list the window is drawn in: the system's own display
+// font — Segoe UI on Windows, what every other window on the desktop uses —
+// then the sans CJK families for the characters it lacks. A family list is what
+// MyGo resolves a missing glyph through, so Chinese beside the Latin is the
+// same sans whatever the system picks on its own.
 //
-// No choice means the system's own display font — Segoe UI on Windows, which is
-// what every other window on the desktop uses — followed by the same CJK
-// fallbacks. Geist stays offered as a choice, not as the default: it has no
-// Chinese, and a recorder's interface is mostly Chinese to a Chinese user.
-func fontFamily(chosen string) string {
-	family := chosen
-	if family == "" {
-		family = kit.SystemFont
-	}
-	parts := []string{family}
-	seen := map[string]bool{strings.ToLower(family): true}
+// There is no font setting: a list of installed families to choose from invited
+// exactly the wrong choice (a display face with no bold and no Chinese), and the
+// window then reads as "the font did not change". The size is the user's to set.
+func uiFont() string {
+	parts := []string{kit.SystemFont}
+	seen := map[string]bool{strings.ToLower(kit.SystemFont): true}
 	for _, fallback := range cjkFallbacks {
 		key := strings.ToLower(fallback)
 		if seen[key] {
@@ -122,7 +115,7 @@ func fontFamily(chosen string) string {
 func (a *App) applyTheme(c *ui.Context) *ui.Theme {
 	_ = registerFonts()
 	t := themeFor(c.Theme().Dark)
-	t.Font = fontFamily(a.font)
+	t.Font = uiFont()
 	c.SetTheme(t)
 	return t
 }

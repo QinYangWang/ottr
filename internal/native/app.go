@@ -41,7 +41,6 @@ type App struct {
 
 	theme    string // system | light | dark
 	language string // en | zh
-	font     string // installed family, or the system default
 
 	// libraryOpen shows the library instead of the recorder where the window
 	// has room for one of them only (below wideMinWidth).
@@ -159,9 +158,6 @@ type App struct {
 	// The download under way, if any: the model, how much of it has arrived,
 	// and what the last attempt failed with.
 	// The display fonts installed on this machine, read once.
-	fontFamilies []string
-	fontsLoaded  bool
-	fontsLoading bool
 
 	modelDLID       string
 	modelDLProgress float64
@@ -257,7 +253,6 @@ func (a *App) Begin(win *mygo.Window) {
 			a.theme = source
 		}
 		a.language = a.Prefs.Get(settings.Language)
-		a.font = a.Prefs.Get(settings.Font)
 		a.defaultLanguage = a.Prefs.Get(settings.TranscriptionLanguage)
 		a.subtitleFontSize = 14
 		if size, err := strconv.ParseFloat(a.Prefs.Get(settings.SubtitleFontSize), 32); err == nil && size >= 10 && size <= 24 {
