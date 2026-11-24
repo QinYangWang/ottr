@@ -74,6 +74,7 @@ const (
 // Radii and heights of the system.
 const (
 	RadiusControl = 6
+	RadiusItem    = 8 // a sidebar or list row
 	RadiusCard    = 10
 	RadiusPanel   = 12
 	ControlHeight = 32

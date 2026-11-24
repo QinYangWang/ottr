@@ -21,21 +21,11 @@ func Mono(e ui.Element) ui.Element {
 	return e.Font(FontMono).FontFeatures("tnum")
 }
 
-// Label is a section label: 10.5px mono capitals, spaced, in the meta colour.
+// Label is a section label: the interface's own family one step down, in the
+// meta colour, in the words it was written in — no capitals, no tracking, no
+// mono, which read as a different voice from the rows under them.
 func Label(c *ui.Context, t *ui.Theme, text string) ui.Element {
-	return Mono(ui.Text(c, upper(text))).FontSize(10.5).FontWeight(500).LetterSpacing(0.6).
-		TextColor(P(t).Ink3).SingleLine()
-}
-
-// upper capitalises ASCII letters only, so that 中文 labels stay as written.
-func upper(s string) string {
-	b := []rune(s)
-	for i, r := range b {
-		if r >= 'a' && r <= 'z' {
-			b[i] = r - 32
-		}
-	}
-	return string(b)
+	return ui.Text(c, text).FontSize(12).TextColor(P(t).Ink3).SingleLine()
 }
 
 // Kbd is one key of a shortcut.

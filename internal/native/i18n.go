@@ -194,6 +194,7 @@ var zhCN = map[string]string{
 	"Pause":                              "暂停",
 	"Play in Ottr":                       "在 Ottr 中播放",
 	"Mute":                               "静音",
+	"Unmute":                             "取消静音",
 	"Enter full screen":                  "进入全屏",
 	"More actions":                       "更多操作",
 	"Playback position":                  "播放位置",

@@ -76,7 +76,12 @@ func (a *App) navSidebar(c *ui.Context, t *ui.Theme) {
 }
 
 func navLabel(c *ui.Context, t *ui.Theme, text string) {
-	ui.Row(c).Padding(14, 10, 6, 10).Children(func() { kit.Label(c, t, text) })
+	p := pal(t)
+	// A group's name is quieter than its rows and set like them: sentence case,
+	// the interface's own family, one step down.
+	ui.Row(c).Padding(12, 10, 4, 10).Children(func() {
+		ui.Text(c, text).FontSize(12).TextColor(p.Ink3).SingleLine()
+	})
 }
 
 // navLibrary is the one way into the library: the chips beside it choose the
@@ -107,28 +112,25 @@ func (a *App) navSettings(c *ui.Context, t *ui.Theme, tab int, label string, ico
 func (a *App) navRow(c *ui.Context, t *ui.Theme, icon *ui.SVG, label, count string, on bool) bool {
 	p := pal(t)
 	label = a.tr(label)
-	row := ui.ButtonBase(c.Key(label)).Label(label).FillWidth().Height(32).Padding(0, 10).Gap(10).
-		Radius(kit.RadiusControl).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+	row := ui.ButtonBase(c.Key(label)).Label(label).FillWidth().Height(32).Padding(0, 8).Gap(8).
+		Radius(kit.RadiusItem).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+	// One colour for the row's text either way, and the selection as a fill: a
+	// border made the current one look like a card rather than a place.
 	switch {
-	case on && t.Dark:
-		row.Background(p.Hover)
 	case on:
-		row.Background(p.Sheet).Border(1, p.Line)
+		row.Background(p.Line)
 	case row.Hovered():
 		row.Background(p.Hover)
 	}
 	row.Children(func() {
-		ink := p.Ink2
+		ink := p.Ink3
 		if on {
 			ink = p.Ink
 		}
 		ui.Icon(c, icon).FontSize(16).TextColor(ink).Shrink(0)
-		text := ui.Text(c, label).FontSize(13).TextColor(ink).SingleLine().Grow(1).MinWidth(0)
-		if on {
-			text.FontWeight(500)
-		}
+		ui.Text(c, label).FontSize(14).TextColor(p.Ink).SingleLine().Grow(1).MinWidth(0)
 		if count != "" {
-			mono(ui.Text(c, count)).FontSize(11).TextColor(p.Ink3)
+			ui.Text(c, count).FontSize(12).TextColor(p.Ink3)
 		}
 	})
 	return row.Clicked()
