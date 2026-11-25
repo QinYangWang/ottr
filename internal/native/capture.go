@@ -211,8 +211,17 @@ func (a *App) sourcePreview(c *ui.Context, t *ui.Theme) {
 				}
 			})
 		}
-		ui.Row(c).Attach(ui.AnchorTopLeft, ui.AnchorTopLeft).Top(8).Left(8).Height(20).Padding(0, 7).
-			Radius(9999).Background(ui.RGBA(255, 255, 255, 0.92)).AlignItems(ui.Center).Children(func() {
+		width, _ := c.Size()
+		tag := ui.Row(c).Height(20).Padding(0, 7).
+			Radius(9999).Background(ui.RGBA(255, 255, 255, 0.92)).AlignItems(ui.Center)
+		if layoutOf(width) == "narrow" {
+			tag.Attach(ui.AnchorTopLeft, ui.AnchorTopLeft).Top(8).Left(8)
+		} else {
+			tag.Attach(ui.AnchorBottomLeft, ui.AnchorBottomLeft).Bottom(8).Left(8)
+			ui.Row(c).Attach(ui.AnchorTopRight, ui.AnchorTopRight).Top(8).Right(8).
+				Children(func() { a.sourceCards(c, t) })
+		}
+		tag.Children(func() {
 			ui.Text(c, label).FontSize(11).FontWeight(500).TextColor(ui.Hex("#121417")).SingleLine()
 		})
 	})
@@ -261,7 +270,7 @@ func (a *App) recorderPage(c *ui.Context, t *ui.Theme) {
 		}
 		a.toolbar(c, t, func() {
 			if layout != "narrow" {
-				toolbarTitle(c, t, a.tr("New Recording"), a.tr("Choose what to record, then press Start"))
+				toolbarTitle(c, t, a.tr("New Recording"))
 			}
 		}, func() {
 			if layout == "wide" {
@@ -344,13 +353,16 @@ func (a *App) lastRecording(c *ui.Context, t *ui.Theme) {
 	})
 }
 
-// sourceStage is what will be recorded: the picture, the source bar floating
-// over its bottom edge, and the line under it.
+// sourceStage is what will be recorded. The source bar floats at the
+// preview's upper right, except in the narrow layout where it sits below.
 func (a *App) sourceStage(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
+	width, _ := c.Size()
 	ui.Column(c).FillWidth().AlignItems(ui.Center).Children(func() {
 		a.sourcePreview(c, t)
-		ui.Row(c).Margin(-26, 0, 0, 0).Children(func() { a.sourceCards(c, t) })
+		if layoutOf(width) == "narrow" {
+			ui.Row(c).Margin(-26, 0, 0, 0).Children(func() { a.sourceCards(c, t) })
+		}
 		ui.Text(c, a.tr("The picture above is what will be recorded.")).FontSize(12).TextColor(p.Label3).
 			Padding(12, 0, 0, 0).SingleLine()
 	})

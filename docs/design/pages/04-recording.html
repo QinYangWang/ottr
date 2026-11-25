@@ -32,6 +32,7 @@ body{font:13px/1.45 Geist,"Noto Sans SC",sans-serif;color:var(--color-label);bac
 .doc{flex:1;min-width:0;background:var(--color-cell);border-radius:12px;box-shadow:0 0 0 .5px var(--color-separator);display:flex;flex-direction:column;overflow:hidden}
 .dh{display:flex;align-items:center;gap:8px;padding:14px 20px;border-bottom:1px solid var(--color-separator)}
 .dh .t{font-size:15px;font-weight:700;letter-spacing:-.2px}.dh .m{font-size:12px;color:var(--color-label3)}
+.pop{height:30px;display:inline-flex;align-items:center;gap:7px;padding:0 8px 0 10px;border-radius:8px;background:var(--color-fill);font-size:12.5px;white-space:nowrap}.pop .ic{width:14px;height:14px;color:var(--color-label2)}.pop.bare{background:transparent;padding-left:4px}.langtools{display:flex;align-items:center;padding:4px 20px 10px}
 .lines{flex:1;padding:8px 20px 0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
 .ln{display:flex;gap:16px;padding:9px 0}.ln time{width:44px;flex:none;font-size:12px;color:var(--color-label3);padding-top:3px}
 .ln p{font-size:15px;line-height:1.55;letter-spacing:-.1px}.ln.old p{color:var(--color-label2)}
@@ -50,7 +51,7 @@ body{font:13px/1.45 Geist,"Noto Sans SC",sans-serif;color:var(--color-label);bac
 .gr{display:flex;align-items:center;gap:10px;min-height:40px;padding:0 2px;position:relative}.gr+.gr{border-top:1px solid var(--color-separator)}
 .gr>.ic{color:var(--color-accent)}.gr .v{font-size:12.5px;color:var(--color-label2)}.gr .off{color:var(--color-label4)}
 .note{font-size:11.5px;color:var(--color-label3);line-height:1.4;padding:0 4px}
-.i-side{--i:url(https://api.iconify.design/lucide/panel-left.svg)}.i-lib{--i:url(https://api.iconify.design/lucide/library.svg)}.i-vid{--i:url(https://api.iconify.design/lucide/video.svg)}.i-imp{--i:url(https://api.iconify.design/lucide/import.svg)}.i-spk{--i:url(https://api.iconify.design/lucide/sparkles.svg)}.i-warn{--i:url(https://api.iconify.design/lucide/triangle-alert.svg)}.i-users{--i:url(https://api.iconify.design/lucide/users.svg)}.i-set{--i:url(https://api.iconify.design/lucide/settings.svg)}.i-min{--i:url(https://api.iconify.design/lucide/minus.svg)}.i-max{--i:url(https://api.iconify.design/lucide/square.svg)}.i-x{--i:url(https://api.iconify.design/lucide/x.svg)}.i-pause{--i:url(https://api.iconify.design/lucide/pause.svg)}.i-vol{--i:url(https://api.iconify.design/lucide/volume-2.svg)}.i-mic{--i:url(https://api.iconify.design/lucide/mic-off.svg)}.i-cc{--i:url(https://api.iconify.design/lucide/captions.svg)}.i-cpu{--i:url(https://api.iconify.design/lucide/cpu.svg)}.i-mon{--i:url(https://api.iconify.design/lucide/monitor.svg)}
+.i-side{--i:url(https://api.iconify.design/lucide/panel-left.svg)}.i-lib{--i:url(https://api.iconify.design/lucide/library.svg)}.i-vid{--i:url(https://api.iconify.design/lucide/video.svg)}.i-imp{--i:url(https://api.iconify.design/lucide/import.svg)}.i-spk{--i:url(https://api.iconify.design/lucide/sparkles.svg)}.i-warn{--i:url(https://api.iconify.design/lucide/triangle-alert.svg)}.i-users{--i:url(https://api.iconify.design/lucide/users.svg)}.i-set{--i:url(https://api.iconify.design/lucide/settings.svg)}.i-min{--i:url(https://api.iconify.design/lucide/minus.svg)}.i-max{--i:url(https://api.iconify.design/lucide/square.svg)}.i-x{--i:url(https://api.iconify.design/lucide/x.svg)}.i-pause{--i:url(https://api.iconify.design/lucide/pause.svg)}.i-vol{--i:url(https://api.iconify.design/lucide/volume-2.svg)}.i-mic{--i:url(https://api.iconify.design/lucide/mic-off.svg)}.i-cc{--i:url(https://api.iconify.design/lucide/captions.svg)}.i-cpu{--i:url(https://api.iconify.design/lucide/cpu.svg)}.i-wave{--i:url(https://api.iconify.design/lucide/audio-lines.svg)}.i-lang{--i:url(https://api.iconify.design/lucide/languages.svg)}.i-down{--i:url(https://api.iconify.design/lucide/chevron-down.svg)}.i-mon{--i:url(https://api.iconify.design/lucide/monitor.svg)}
 </style></head><body>
 <div class="win">
 <aside class="sb">
@@ -71,13 +72,14 @@ body{font:13px/1.45 Geist,"Noto Sans SC",sans-serif;color:var(--color-label);bac
 </aside>
 <main class="main">
  <header class="tb">
-  <div class="grow"><div class="tt">Recording</div><div class="ts">Display 1 · System audio</div></div>
+  <div class="grow"><div class="tt">Recording</div></div>
   <div class="isl" data-doop-id="island"><span class="d"></span><span class="tm">00:12:41</span><span class="x"><i class="ic i-pause"></i></span><span class="x st" data-doop-id="island-stop" data-doop-on="click" data-doop-action="navigate:DS0T3heu8d" data-doop-transition="dissolve"><span class="sq"></span></span></div>
   <div class="wc"><span><i class="ic i-min"></i></span><span><i class="ic i-max" style="width:12px;height:12px"></i></span><span><i class="ic i-x"></i></span></div>
  </header>
  <div class="body">
   <section class="doc">
-   <div class="dh"><span class="t">Live Captions</span><span class="chip ac">Draft</span><span class="grow"></span><span class="m">English · SenseVoice</span></div>
+   <div class="dh"><span class="t">Live Captions</span><span class="chip ac">Draft</span><span class="grow"></span><span class="pop" title="Spoken language"><i class="ic i-wave"></i>Auto<i class="ic i-down"></i></span></div>
+   <div class="langtools"><span class="pop bare" title="Translate into"><i class="ic i-lang"></i>English<i class="ic i-down"></i></span></div>
    <div class="lines">
     <div class="ln old"><time>10:56</time><p>Before the recorder, a quick one: the settings page now remembers the theme, so the flash on start is gone.</p></div>
     <div class="ln old"><time>11:20</time><p>And the model download resumes if the connection drops. Qwen3 ASR took two tries on the office network.</p></div>

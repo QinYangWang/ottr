@@ -61,10 +61,10 @@ func (a *App) settingsPage(c *ui.Context, t *ui.Theme) {
 	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Background(p.Grouped).Children(func() {
 		a.toolbar(c, t, func() {
 			if a.settingsTab == 3 {
-				toolbarTitle(c, t, a.tr("Speakers"), a.trf("%d voices heard in your recordings", len(a.speakerLib)))
+				toolbarTitle(c, t, a.tr("Speakers"))
 				return
 			}
-			toolbarTitle(c, t, a.tr("Settings"), "")
+			toolbarTitle(c, t, a.tr("Settings"))
 		}, nil)
 		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			if a.settingsTab != 3 && !narrow {

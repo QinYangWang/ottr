@@ -30,7 +30,7 @@ func (a *App) libraryPage(c *ui.Context, t *ui.Theme) {
 		if firstRun {
 			a.toolbar(c, t, func() {
 				if !narrow {
-					toolbarTitle(c, t, a.tr(a.filterTitle()), a.tr("No items yet"))
+					toolbarTitle(c, t, a.tr(a.filterTitle()))
 				}
 			}, nil)
 			ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
@@ -40,7 +40,7 @@ func (a *App) libraryPage(c *ui.Context, t *ui.Theme) {
 		}
 		a.toolbar(c, t, func() {
 			if !narrow {
-				toolbarTitle(c, t, a.tr(a.filterTitle()), a.librarySummary())
+				toolbarTitle(c, t, a.tr(a.filterTitle()))
 			}
 		}, func() {
 			if !narrow {
@@ -66,7 +66,6 @@ func (a *App) libraryPage(c *ui.Context, t *ui.Theme) {
 			ui.Column(c).FillWidth().Shrink(0).Padding(4, 16, 8, 16).Gap(8).Children(func() {
 				ui.Text(c, a.tr(a.filterTitle())).FontSize(28).FontWeight(700).LetterSpacing(-0.7).
 					TextColor(p.Label).SingleLine()
-				ui.Text(c, a.librarySummary()).FontSize(12.5).TextColor(p.Label3).SingleLine()
 				a.librarySearch(c, t)
 				ui.Row(c).FillWidth().Gap(6).ClipX().Children(func() {
 					for _, f := range []struct{ label, filter string }{
@@ -98,38 +97,6 @@ func (a *App) filterTitle() string {
 	}
 	return "All Media"
 }
-
-// librarySummary is the line under the title: how many items, how long they
-// run together, and whether a recording is under way.
-func (a *App) librarySummary() string {
-	items := a.visibleMedia()
-	var total int64
-	for _, m := range items {
-		total += m.DurationMs
-	}
-	line := a.trf("%d items", len(items))
-	if len(items) == 1 {
-		line = a.tr("1 item")
-	}
-	if total > 0 {
-		line += " · " + fmtHours(total)
-	}
-	if a.recording {
-		line += " · " + a.tr("recording in progress")
-	}
-	return line
-}
-
-// fmtHours is a total length: "21 h 14 m", or "42 m" under an hour.
-func fmtHours(ms int64) string {
-	m := ms / 60000
-	if m < 60 {
-		return fmtMinutesShort(m)
-	}
-	return itoa(m/60) + " h " + itoa(m%60) + " m"
-}
-
-func fmtMinutesShort(m int64) string { return itoa(m) + " m" }
 
 // librarySearch is the search field over titles and transcripts, with its
 // shortcut.

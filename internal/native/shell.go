@@ -119,15 +119,11 @@ func (a *App) toolbar(c *ui.Context, t *ui.Theme, lead, tools func()) {
 	})
 }
 
-// toolbarTitle is the title of a toolbar and the line under it.
-func toolbarTitle(c *ui.Context, t *ui.Theme, title, detail string) {
+// toolbarTitle is the single title in a toolbar.
+func toolbarTitle(c *ui.Context, t *ui.Theme, title string) {
 	p := pal(t)
-	ui.Column(c).MinWidth(0).Shrink(1).Children(func() {
-		ui.Text(c, title).FontSize(15).FontWeight(700).LetterSpacing(-0.2).TextColor(p.Label).SingleLine()
-		if detail != "" {
-			ui.Text(c, detail).FontSize(11.5).TextColor(p.Label3).SingleLine()
-		}
-	})
+	ui.Text(c, title).FontSize(15).FontWeight(700).LetterSpacing(-0.2).
+		TextColor(p.Label).SingleLine().MinWidth(0).Shrink(1)
 }
 
 // recordingIsland says a recording runs, for how long, and stops or pauses

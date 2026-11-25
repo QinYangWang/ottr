@@ -504,6 +504,11 @@ func TestSourceCardsAndPicker(t *testing.T) {
 	if !tt.HasText("Full screen") || !tt.HasText("Window") || !tt.HasText("Microphone") {
 		t.Fatalf("the cards are not there: %q", tt.Texts())
 	}
+	preview, previewOK := tt.Find("Source preview")
+	card, cardOK := tt.Find("Camera")
+	if !previewOK || !cardOK || card.X < preview.X+preview.W/2 || card.Y > preview.Y+preview.H/2 {
+		t.Errorf("the source card is not at the preview's upper right: preview=%+v card=%+v", preview, card)
+	}
 	// Area and Camera are on the canvas but not built: they are shown as
 	// disabled cards marked SOON, and choosing them records nothing else.
 	if !tt.HasText("SOON") || tt.HasText("Camera only") || tt.HasText("Not yet") {
@@ -763,18 +768,30 @@ func TestRecordingSettingsTab(t *testing.T) {
 	if a.defaultLanguage != "en" {
 		t.Errorf("choosing English left the spoken language %q", a.defaultLanguage)
 	}
-	if err := tt.Click("Translate"); err != nil {
+	if !tt.HasText("Source language") {
+		t.Fatalf("live translation is not a source-language select: %q", tt.Texts())
+	}
+	if err := tt.Click("Translate into"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	label, ok := tt.Find("Translate into")
-	if !ok {
-		t.Fatal("the translation target select is missing")
+	if err := tt.Click("Español"); err != nil {
+		t.Fatal(err)
 	}
-	tt.ClickAt(label.X+label.W+68, label.Y+label.H/2)
 	tt.Frame()
-	if !tt.HasText("Español") {
-		t.Errorf("the translation targets stop at %q (enabled=%v target=%q)", tt.Texts(), a.liveTranslate, a.trLang)
+	if !a.liveTranslate || a.trLang != "es" {
+		t.Fatalf("choosing a live target left enabled=%v target=%q", a.liveTranslate, a.trLang)
+	}
+	if err := tt.Click("Translate into"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Source language"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.liveTranslate {
+		t.Fatal("Source language did not turn live translation off")
 	}
 }
 
