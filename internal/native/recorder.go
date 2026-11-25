@@ -10,18 +10,6 @@ import (
 	"ottr/internal/native/kit"
 )
 
-// liveSourceLine is what is recorded, said briefly: "Display 1 · System audio".
-func (a *App) liveSourceLine() string {
-	parts := []string{a.sourceName()}
-	if a.speaker.ID != "" {
-		parts = append(parts, a.tr("System audio"))
-	}
-	if a.microphone.ID != "" {
-		parts = append(parts, a.tr("Microphone"))
-	}
-	return strings.Join(parts, " · ")
-}
-
 // liveSoundRow is one sound the recording takes, or Off.
 func (a *App) liveSoundRow(c *ui.Context, t *ui.Theme, icon, offIcon *ui.SVG, label string, device capture.AudioDevice) {
 	p := pal(t)
@@ -69,12 +57,9 @@ func (a *App) liveTranscript(c *ui.Context, t *ui.Theme) {
 			ui.Text(c, a.tr("Live Captions")).FontSize(15).FontWeight(700).LetterSpacing(-0.2).TextColor(p.Label)
 			kit.Chip(c, t, kit.ChipAccent, a.tr("Draft"))
 			ui.Spacer(c)
-			if a.canTranslateLive() {
-				a.liveTranslateChip(c, t)
-			}
 			a.liveLanguageSelect(c, t)
 		})
-		if a.liveTranslate && a.canTranslateLive() {
+		if a.canTranslateLive() {
 			a.liveTranslationControls(c, t)
 		}
 		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
@@ -107,28 +92,6 @@ func (a *App) liveTranscript(c *ui.Context, t *ui.Theme) {
 				FontSize(11.5).TextColor(p.Label3)
 		})
 	})
-}
-
-// liveTranslateChip turns the translation of final lines on and off: amber
-// when on.
-func (a *App) liveTranslateChip(c *ui.Context, t *ui.Theme) {
-	p := pal(t)
-	label := a.trf("%s on", langName(a.trLang))
-	if !a.liveTranslate {
-		label = a.trf("%s off", langName(a.trLang))
-	}
-	chip := ui.ButtonBase(c).Label(a.tr("Translate")).Tooltip(a.tr("Translate")).Role(ui.RoleSwitch).
-		Checked(a.liveTranslate).Height(22).Padding(0, 8).Radius(9999).Center().Cursor(ui.CursorPointer)
-	if a.liveTranslate {
-		chip.Background(p.AccentSoft).TextColor(p.AccentInk)
-	} else {
-		chip.Background(p.Hover).TextColor(p.Label2)
-	}
-	chip.Children(func() { ui.Text(c, label).FontSize(11).FontWeight(500).SingleLine() })
-	if chip.Clicked() {
-		a.liveTranslate = !a.liveTranslate
-		a.restartLiveTranslation()
-	}
 }
 
 // liveLineRow is one live line: its time, the text, and the translation under
@@ -164,7 +127,7 @@ func (a *App) liveLanguageSelect(c *ui.Context, t *ui.Theme) {
 	for i, name := range names {
 		options[i] = kit.SelectOption[string]{Value: name, Label: name}
 	}
-	kit.CompactSelect(c, t, &lang, options, a.tr("Spoken language"), 96, nil, func(choice string) {
+	kit.CompactSelect(c, t, &lang, options, a.tr("Spoken language"), 140, iconWaveform, func(choice string) {
 		for i, name := range names {
 			if name == choice && codes[i] != a.defaultLanguage {
 				a.setDefaultLanguage(codes[i], nil)
@@ -184,24 +147,30 @@ func (a *App) canTranslateLive() bool {
 	return a.liveTranslator != nil || a.Trans != nil
 }
 
-// liveTranslationControls picks the target language of the live lines. It is
-// the same target the saved transcript uses, so switching one switches both.
+// liveTranslationControls picks a target language, or Source language to
+// keep only the live transcript. The saved transcript uses the same target.
 func (a *App) liveTranslationControls(c *ui.Context, t *ui.Theme) {
-	p := pal(t)
-	ui.Row(c).Padding(0, 20, 4, 20).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, a.tr("Translate into")).FontSize(11.5).TextColor(p.Label3)
-		name := langName(a.trLang)
-		options := make([]kit.SelectOption[string], len(langs))
-		for i, l := range langs {
-			options[i] = kit.SelectOption[string]{Value: l.name, Label: l.name}
-		}
-		kit.CompactSelect(c, t, &name, options, a.tr("Translate into"), 120, nil, func(choice string) {
-			for _, l := range langs {
-				if l.name == choice && l.code != a.trLang {
-					a.trLang = l.code
-					a.restartLiveTranslation()
-				}
+	selected := ""
+	if a.liveTranslate {
+		selected = a.trLang
+	}
+	options := make([]kit.SelectOption[string], 0, len(langs)+1)
+	options = append(options, kit.SelectOption[string]{Value: "", Label: a.tr("Source language")})
+	for _, l := range langs {
+		options = append(options, kit.SelectOption[string]{Value: l.code, Label: l.name})
+	}
+	ui.Row(c).Padding(4, 20, 10, 20).Gap(8).AlignItems(ui.Center).Children(func() {
+		kit.CompactTextSelect(c, t, &selected, options, a.tr("Translate into"), 130, iconLanguages, func(code string) {
+			if code == "" {
+				a.liveTranslate = false
+				a.restartLiveTranslation()
+				return
 			}
+			if code == a.trLang && a.liveTranslate {
+				return
+			}
+			a.trLang, a.liveTranslate = code, true
+			a.restartLiveTranslation()
 		})
 		if len(a.liveTransBusy) > 0 {
 			ui.Spinner(c).Label(a.tr("Translating")).Size(12, 12)
@@ -288,7 +257,7 @@ func (a *App) livePage(c *ui.Context, t *ui.Theme, layout string) {
 	}
 	a.toolbar(c, t, func() {
 		if layout != "narrow" {
-			toolbarTitle(c, t, name, a.liveSourceLine())
+			toolbarTitle(c, t, name)
 		}
 	}, nil)
 	transcript := func() {

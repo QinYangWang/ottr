@@ -33,7 +33,7 @@ func (a *App) sessionPage(c *ui.Context, t *ui.Theme, m library.Media) {
 		a.loadSummary() // the chapters under the player come from it
 	}
 	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Background(p.Window).Children(func() {
-		a.sessionHead(c, t, m, layout != "wide")
+		a.sessionHead(c, t, m)
 		if layout == "narrow" {
 			ui.Column(c).Shrink(0).Padding(12, 16).Gap(12).Children(func() { a.playerStage(c, t, m) })
 			ui.Column(c).Grow(1).MinHeight(0).BorderWidth(1, 0, 0, 0).BorderColor(p.Separator).Children(func() {
@@ -61,14 +61,13 @@ func (a *App) sessionPage(c *ui.Context, t *ui.Theme, m library.Media) {
 }
 
 // sessionHead is the item page's toolbar: the way back, the title (a click
-// renames it) and its meta, and what to do with the file — show it, export,
-// delete — as icons on the right.
-func (a *App) sessionHead(c *ui.Context, t *ui.Theme, m library.Media, compact bool) {
+// renames it), and what to do with the file — show it, export, delete.
+func (a *App) sessionHead(c *ui.Context, t *ui.Theme, m library.Media) {
 	a.toolbar(c, t, func() {
 		if a.backButton(c, t, "") {
 			a.closeDetail()
 		}
-		a.sessionTitle(c, t, m, compact)
+		a.sessionTitle(c, t, m)
 	}, func() {
 		if a.renameID == m.ID {
 			return
@@ -89,8 +88,8 @@ func (a *App) sessionHead(c *ui.Context, t *ui.Theme, m library.Media, compact b
 	})
 }
 
-// sessionTitle is the name (a click renames it) and its meta.
-func (a *App) sessionTitle(c *ui.Context, t *ui.Theme, m library.Media, compact bool) {
+// sessionTitle is the media name; a click renames it.
+func (a *App) sessionTitle(c *ui.Context, t *ui.Theme, m library.Media) {
 	p := pal(t)
 	if a.renameID == m.ID {
 		ui.Row(c).Grow(1).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -110,35 +109,12 @@ func (a *App) sessionTitle(c *ui.Context, t *ui.Theme, m library.Media, compact 
 	title := ui.ButtonBase(c).Label(a.tr("Rename")).Tooltip(a.tr("Rename this media")).MinWidth(0).Shrink(1).
 		Padding(0, 4).Justify(ui.Start).Cursor(ui.CursorText)
 	title.Children(func() {
-		ui.Column(c).MinWidth(0).Children(func() {
-			ui.Text(c, m.Name).FontSize(15).FontWeight(700).LetterSpacing(-0.2).TextColor(p.Label).
-				SingleLine().MinWidth(0)
-			meta := a.sessionMeta(m)
-			if compact {
-				meta = a.dateTime(m.CreatedAt)
-				if m.DurationMs > 0 {
-					meta += " · " + fmtDuration(m.DurationMs)
-				}
-			}
-			ui.Text(c, meta).FontSize(11.5).TextColor(p.Label3).SingleLine()
-		})
+		ui.Text(c, m.Name).FontSize(15).FontWeight(700).LetterSpacing(-0.2).TextColor(p.Label).
+			SingleLine().MinWidth(0)
 	})
 	if title.Clicked() {
 		a.renameID, a.renameText = m.ID, m.Name
 	}
-}
-
-// sessionMeta is the line under the title: "Recorded · Nov 6, 10:02 · 42:18 ·
-// 3 speakers".
-func (a *App) sessionMeta(m library.Media) string {
-	parts := []string{a.mediaSourceLabel(m), a.dateTime(m.CreatedAt)}
-	if m.DurationMs > 0 {
-		parts = append(parts, fmtDuration(m.DurationMs))
-	}
-	if n := speakerCount(a.segs); n > 0 && a.trLoaded {
-		parts = append(parts, a.speakersText(n))
-	}
-	return strings.Join(parts, " · ")
 }
 
 // playerStage presents the media with MyGo's in-window player.
