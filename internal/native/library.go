@@ -26,44 +26,48 @@ func (a *App) libraryPage(c *ui.Context, t *ui.Theme) {
 	width, _ := c.Size()
 	narrow := layoutOf(width) == "narrow"
 	firstRun := len(a.media) == 0 && strings.TrimSpace(a.query) == "" && a.filter == filterAll && !a.recording
-	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Background(p.Sheet).Children(func() {
+	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Background(p.Window).Children(func() {
 		if firstRun {
-			if narrow {
-				ui.Row(c).Padding(12, 16).Children(func() {
-					if a.backButton(c, t, "") {
-						a.libraryOpen = false
-					}
-				})
-			}
+			a.toolbar(c, t, func() {
+				if !narrow {
+					toolbarTitle(c, t, a.tr(a.filterTitle()), a.tr("No items yet"))
+				}
+			}, nil)
 			ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-				ui.Column(c).FillWidth().Padding(80, 24, 24, 24).Children(func() { a.emptyLibrary(c, t) })
+				ui.Column(c).FillWidth().Padding(64, 24, 24, 24).Children(func() { a.emptyLibrary(c, t) })
 			})
 			return
 		}
-		ui.Column(c).FillWidth().Shrink(0).Padding(20, 24, 12, 24).Gap(12).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.Line).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
-				if narrow {
-					if a.backButton(c, t, "") {
-						a.libraryOpen = false
-					}
-				}
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, a.tr(a.filterTitle())).FontSize(20).FontWeight(600).LetterSpacing(-0.3).
-						TextColor(p.Ink).SingleLine()
-					ui.Text(c, a.librarySummary()).FontSize(12).TextColor(p.Ink3).SingleLine()
-				})
-				imp := kit.Button(c, t, kit.Secondary, iconImport, a.tr("Import media"), false).
-					Tooltip(a.tr("Add a media file to the library")).Disabled(a.recording)
-				if imp.Clicked() && !a.recording {
+		a.toolbar(c, t, func() {
+			if !narrow {
+				toolbarTitle(c, t, a.tr(a.filterTitle()), a.librarySummary())
+			}
+		}, func() {
+			if !narrow {
+				a.viewSwitch(c, t)
+				ui.Row(c).Width(240).Shrink(1).MinWidth(120).Children(func() { a.librarySearch(c, t) })
+			}
+			if narrow {
+				if kit.IconButton(c, t, iconImport, a.tr("Import"), nil).Disabled(a.recording).Clicked() && !a.recording {
 					a.importFiles()
 				}
-			})
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				return
+			}
+			imp := kit.Button(c, t, kit.Secondary, iconImport, a.tr("Import"), false).
+				Tooltip(a.tr("Add a media file to the library")).Disabled(a.recording)
+			if imp.Clicked() && !a.recording {
+				a.importFiles()
+			}
+			if !a.recording && recordButton(c, t, a.tr("Record"), false).Clicked() {
+				a.showRecorder()
+			}
+		})
+		if narrow {
+			ui.Column(c).FillWidth().Shrink(0).Padding(4, 16, 8, 16).Gap(8).Children(func() {
+				ui.Text(c, a.tr(a.filterTitle())).FontSize(28).FontWeight(700).LetterSpacing(-0.7).
+					TextColor(p.Label).SingleLine()
+				ui.Text(c, a.librarySummary()).FontSize(12.5).TextColor(p.Label3).SingleLine()
 				a.librarySearch(c, t)
-				a.viewSwitch(c, t)
-			})
-			if !narrow {
 				ui.Row(c).FillWidth().Gap(6).ClipX().Children(func() {
 					for _, f := range []struct{ label, filter string }{
 						{"All", filterAll}, {"Recordings", filterRecordings}, {"Imports", filterImports},
@@ -74,8 +78,8 @@ func (a *App) libraryPage(c *ui.Context, t *ui.Theme) {
 						}
 					}
 				})
-			}
-		})
+			})
+		}
 		a.libraryList(c, t)
 	})
 }
@@ -88,11 +92,11 @@ func (a *App) filterTitle() string {
 	case filterImports:
 		return "Imports"
 	case filterSummary:
-		return "Has summary"
+		return "Summaries"
 	case filterAttention:
-		return "Failed"
+		return "Needs Attention"
 	}
-	return "All media"
+	return "All Media"
 }
 
 // librarySummary is the line under the title: how many items, how long they
@@ -131,12 +135,12 @@ func fmtMinutesShort(m int64) string { return itoa(m) + " m" }
 // shortcut.
 func (a *App) librarySearch(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
-	ui.Row(c).Grow(1).MinWidth(0).Height(32).Padding(0, 6, 0, 10).Gap(8).AlignItems(ui.Center).
-		Radius(kit.RadiusControl).Border(1, p.Line2).Background(p.Sheet).Children(func() {
-		ui.Icon(c, iconSearch).FontSize(16).TextColor(p.Ink3).Shrink(0)
+	ui.Row(c).Grow(1).MinWidth(0).Height(30).Padding(0, 6, 0, 10).Gap(7).AlignItems(ui.Center).
+		Radius(kit.RadiusControl).Background(p.Fill).Children(func() {
+		ui.Icon(c, iconSearch).FontSize(15).TextColor(p.Label3).Shrink(0)
 		field := ui.TextInputBase(c, &a.query).Label(a.tr("Search the library")).
-			Placeholder(a.tr("Search titles and transcripts")).PlaceholderColor(p.Ink3).
-			Grow(1).MinWidth(0).FontSize(13).TextColor(p.Ink)
+			Placeholder(a.tr("Search")).PlaceholderColor(p.Label3).
+			Grow(1).MinWidth(0).FontSize(13).TextColor(p.Label)
 		if field.Changed() {
 			a.reload()
 		}
@@ -156,8 +160,8 @@ func (a *App) librarySearch(c *ui.Context, t *ui.Theme) {
 // viewSwitch is the list/grid segmented pair.
 func (a *App) viewSwitch(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
-	ui.Row(c).Height(32).Padding(2).Gap(2).Radius(kit.RadiusControl).Border(1, p.Line2).
-		Background(p.Sheet).Shrink(0).Children(func() {
+	ui.Row(c).Height(30).Padding(2).Gap(2).Radius(kit.RadiusControl).
+		Background(p.Fill).Shrink(0).Children(func() {
 		for _, v := range []struct {
 			icon  *ui.SVG
 			label string
@@ -165,11 +169,12 @@ func (a *App) viewSwitch(c *ui.Context, t *ui.Theme) {
 		}{{iconList, "List view", false}, {iconGrid, "Grid view", true}} {
 			on := a.libraryGridView == v.grid
 			btn := ui.ButtonBase(c.Key(v.label)).Label(a.tr(v.label)).Tooltip(a.tr(v.label)).
-				Size(30, 26).Radius(4).Center().TextColor(p.Ink3).Cursor(ui.CursorPointer)
+				Size(32, 26).Radius(6).Center().TextColor(p.Label2).Cursor(ui.CursorPointer)
 			if on {
-				btn.Background(p.Hover).TextColor(p.Ink)
+				btn.Background(p.Cell).TextColor(p.Label)
+				kit.Raised(btn)
 			} else if btn.Hovered() {
-				btn.TextColor(p.Ink)
+				btn.TextColor(p.Label)
 			}
 			btn.Children(func() { ui.Icon(c, v.icon).FontSize(16) })
 			if btn.Clicked() {
@@ -220,7 +225,9 @@ func (a *App) libraryList(c *ui.Context, t *ui.Theme) {
 }
 
 func (a *App) groupHead(c *ui.Context, t *ui.Theme, group string) {
-	ui.Row(c).Padding(14, 12, 6, 12).Children(func() { kit.Label(c, t, a.groupLabel(group)) })
+	ui.Row(c).Padding(18, 10, 6, 10).Children(func() {
+		ui.Text(c, a.groupLabel(group)).FontSize(15).FontWeight(700).LetterSpacing(-0.2).TextColor(pal(t).Label)
+	})
 }
 
 // recordingRow is the red-tinted row of the recording under way, on top of
@@ -234,11 +241,11 @@ func (a *App) recordingRow(c *ui.Context, t *ui.Theme) {
 			ui.Box(c).Size(12, 12).Radius(6).Background(p.Red)
 		})
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, a.tr("Recording now…")).FontSize(13.5).FontWeight(500).TextColor(p.Ink).SingleLine()
+			ui.Text(c, a.tr("Recording now…")).FontSize(13.5).FontWeight(500).TextColor(p.Label).SingleLine()
 			mono(ui.Text(c, fmtClock(a.recordingElapsed().Milliseconds())+" · "+a.sourceName())).
 				FontSize(11.5).TextColor(p.RedInk).SingleLine()
 			if n := len(a.late); n > 0 {
-				ui.Text(c, a.late[n-1].text).FontSize(12).TextColor(p.Ink2).SingleLine()
+				ui.Text(c, a.late[n-1].text).FontSize(12).TextColor(p.Label2).SingleLine()
 			}
 		})
 	})
@@ -251,20 +258,20 @@ func (a *App) emptyLibrary(c *ui.Context, t *ui.Theme) {
 	searching := strings.TrimSpace(a.query) != ""
 	ui.Column(c).FillWidth().Padding(40, 24).AlignItems(ui.Center).Gap(10).Children(func() {
 		if searching || a.filter != filterAll || len(a.media) > 0 {
-			ui.Icon(c, iconSearch).FontSize(28).TextColor(p.Ink4)
+			ui.Icon(c, iconSearch).FontSize(28).TextColor(p.Label4)
 			title := a.tr("Nothing in this view yet")
 			if searching {
 				title = a.trf("No results for “%s”", strings.TrimSpace(a.query))
 			}
-			ui.Text(c, title).FontSize(16).FontWeight(600).TextColor(p.Ink)
-			ui.Text(c, a.tr("Try a different search.")).FontSize(13).TextColor(p.Ink3).TextAlign(ui.Center)
+			ui.Text(c, title).FontSize(16).FontWeight(600).TextColor(p.Label)
+			ui.Text(c, a.tr("Try a different search.")).FontSize(13).TextColor(p.Label3).TextAlign(ui.Center)
 			return
 		}
 		emptyIllustration(c, t)
 		ui.Text(c, a.tr("Record your first screen")).FontSize(20).FontWeight(600).LetterSpacing(-0.3).
-			TextColor(p.Ink).Padding(8, 0, 0, 0)
+			TextColor(p.Label).Padding(8, 0, 0, 0)
 		ui.Text(c, a.tr("Ottr saves the video and writes the transcript on this computer. Nothing leaves it unless you ask for a translation or a summary.")).
-			FontSize(13).TextColor(p.Ink2).TextAlign(ui.Center).MaxWidth(400)
+			FontSize(13).TextColor(p.Label2).TextAlign(ui.Center).MaxWidth(400)
 		model := "SenseVoice"
 		if d := a.details.model; d != "" {
 			model = shortModel(d)
@@ -275,13 +282,13 @@ func (a *App) emptyLibrary(c *ui.Context, t *ui.Theme) {
 				{a.tr("Transcribe offline"), a.trf("%s turns speech into text, with speakers, on your CPU.", model)},
 				{a.tr("Read and search"), a.trf("Jump to any line, translate into %s, and get action items.", langName("zh"))},
 			} {
-				ui.Column(c.Key(i)).Width(184).Padding(14).Gap(6).Radius(kit.RadiusCard).Border(1, p.Line).
-					Background(p.Sheet).Children(func() {
-					ui.Column(c).Size(20, 20).Radius(kit.RadiusControl).Center().Background(p.AmberSoft).Children(func() {
-						mono(ui.Text(c, itoa(int64(i+1)))).FontSize(11).FontWeight(600).TextColor(p.AmberInk)
+				ui.Column(c.Key(i)).Width(184).Padding(14).Gap(6).Radius(kit.RadiusCard).Border(1, p.Separator).
+					Background(p.Window).Children(func() {
+					ui.Column(c).Size(20, 20).Radius(kit.RadiusControl).Center().Background(p.AccentSoft).Children(func() {
+						mono(ui.Text(c, itoa(int64(i+1)))).FontSize(11).FontWeight(600).TextColor(p.AccentInk)
 					})
-					ui.Text(c, step.title).FontSize(13).FontWeight(600).TextColor(p.Ink).Padding(4, 0, 0, 0)
-					ui.Text(c, step.detail).FontSize(12).TextColor(p.Ink3)
+					ui.Text(c, step.title).FontSize(13).FontWeight(600).TextColor(p.Label).Padding(4, 0, 0, 0)
+					ui.Text(c, step.detail).FontSize(12).TextColor(p.Label3)
 				})
 			}
 		})
@@ -293,7 +300,7 @@ func (a *App) emptyLibrary(c *ui.Context, t *ui.Theme) {
 				for _, key := range []string{"Ctrl", "Shift", "R"} {
 					kit.Kbd(c, t, key)
 				}
-				ui.Text(c, a.tr("starts recording from anywhere")).FontSize(12).TextColor(p.Ink3).Padding(0, 0, 0, 4)
+				ui.Text(c, a.tr("starts recording from anywhere")).FontSize(12).TextColor(p.Label3).Padding(0, 0, 0, 4)
 			})
 		})
 		if width, _ := c.Size(); layoutOf(width) != "wide" {
@@ -320,18 +327,18 @@ func emptyIllustration(c *ui.Context, t *ui.Theme) {
 				}
 			})
 		})
-		ui.Column(c).Width(150).Padding(10).Gap(8).Radius(kit.RadiusCard).Border(1, p.Line).
-			Background(p.Sheet).Margin(0, 0, 0, -24).Children(func() {
+		ui.Column(c).Width(150).Padding(10).Gap(8).Radius(kit.RadiusCard).Border(1, p.Separator).
+			Background(p.Window).Margin(0, 0, 0, -24).Children(func() {
 			for i := 0; i < 3; i++ {
 				row := ui.Row(c.Key(i)).Gap(6).Padding(4).Radius(4).AlignItems(ui.Center)
 				if i == 1 {
-					row.Background(p.AmberSoft).BorderWidth(0, 0, 0, 2).BorderColor(p.Amber)
+					row.Background(p.AccentSoft).BorderWidth(0, 0, 0, 2).BorderColor(p.Accent)
 				}
 				row.Children(func() {
 					ui.Box(c).Size(12, 12).Radius(6).Background(kit.SpeakerColors[i])
 					ui.Column(c).Gap(3).Children(func() {
-						ui.Box(c).Size(80, 4).Radius(2).Background(p.Line2)
-						ui.Box(c).Size(56, 4).Radius(2).Background(p.Line)
+						ui.Box(c).Size(80, 4).Radius(2).Background(p.Separator2)
+						ui.Box(c).Size(56, 4).Radius(2).Background(p.Separator)
 					})
 				})
 			}
@@ -344,19 +351,19 @@ func emptyIllustration(c *ui.Context, t *ui.Theme) {
 func (a *App) mediaRow(c *ui.Context, t *ui.Theme, m library.Media) {
 	p := pal(t)
 	id := m.ID
-	card := ui.ButtonBase(c.Key(id)).Label(m.Name).FillWidth().MinHeight(72).Padding(8, 12).Gap(14).
-		Radius(kit.RadiusCard).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+	card := ui.ButtonBase(c.Key(id)).Label(m.Name).FillWidth().MinHeight(80).Padding(8, 10).Gap(14).
+		Radius(kit.RadiusCard).AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer)
 	hovered := card.Hovered()
 	if id == a.sel || hovered {
-		card.Background(p.Sunk)
+		card.Background(p.Hover)
 	}
 	a.ensureRowFacts(m)
 	facts := a.rowFacts[m.ID]
 	card.Children(func() {
-		ui.Column(c).Width(96).Shrink(0).Children(func() { a.mediaThumb(c, t, m) })
+		ui.Column(c).Width(112).Shrink(0).Children(func() { a.mediaThumb(c, t, m) })
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, m.Name).FontSize(13.5).FontWeight(500).TextColor(p.Ink).SingleLine().
+				ui.Text(c, m.Name).FontSize(13.5).FontWeight(600).TextColor(p.Label).SingleLine().
 					Grow(1).MinWidth(0)
 				ui.Row(c).Gap(4).Shrink(0).Children(func() { a.statusChips(c, t, m) })
 			})
@@ -364,20 +371,20 @@ func (a *App) mediaRow(c *ui.Context, t *ui.Theme, m library.Media) {
 			if facts.speakers > 0 {
 				meta += " · " + a.speakersText(facts.speakers)
 			}
-			ui.Text(c, meta).FontSize(11.5).TextColor(p.Ink3).SingleLine()
+			ui.Text(c, meta).FontSize(11.5).TextColor(p.Label3).SingleLine()
 			switch {
 			case m.TranscriptStatus == "error":
 				note := a.tr("Transcription failed")
 				if at, ok := stoppedAt(a.lastJobs[m.ID], m); ok {
 					note += " · " + a.trf("transcript stopped at %s", fmtDuration(at))
 				}
-				ui.Text(c, note).FontSize(12).TextColor(p.Ink2).SingleLine()
+				ui.Text(c, note).FontSize(12).TextColor(p.Label2).SingleLine()
 			case m.TranscriptStatus == "pending":
-				ui.Text(c, a.tr("Transcribing on this computer…")).FontSize(12).TextColor(p.Ink3).SingleLine()
+				ui.Text(c, a.tr("Transcribing on this computer…")).FontSize(12).TextColor(p.Label3).SingleLine()
 			case m.Source == "screenshot":
-				ui.Text(c, a.tr("Still image, no transcript.")).FontSize(12).TextColor(p.Ink3).SingleLine()
+				ui.Text(c, a.tr("Still image, no transcript.")).FontSize(12).TextColor(p.Label3).SingleLine()
 			case facts.line != "":
-				ui.Text(c, facts.line).FontSize(12).TextColor(p.Ink2).SingleLine()
+				ui.Text(c, facts.line).FontSize(12).TextColor(p.Label2).SingleLine()
 			}
 		})
 		more := kit.IconButton(c, t, iconMoreH, a.tr("More actions"), nil)
@@ -417,12 +424,12 @@ func (a *App) statusChips(c *ui.Context, t *ui.Theme, m library.Media) {
 	case "done":
 		kit.Chip(c, t, kit.ChipOK, a.tr("Transcribed"))
 	case "pending":
-		kit.Chip(c, t, kit.ChipAmber, a.tr("Transcribing"))
+		kit.Chip(c, t, kit.ChipAccent, a.tr("Transcribing"))
 	case "error":
 		kit.Chip(c, t, kit.ChipBad, a.tr("Failed"))
 	}
 	if m.SummaryStatus == "done" {
-		kit.Chip(c, t, kit.ChipNeutral, a.tr("Summary"))
+		kit.Chip(c, t, kit.ChipAI, a.tr("Summary"))
 	}
 }
 
@@ -434,14 +441,14 @@ func (a *App) mediaCard(c *ui.Context, t *ui.Theme, m library.Media) {
 	card := ui.ButtonBase(c.Key(m.ID)).Label(m.Name).Width(mediaCardWidth).Padding(6, 6, 10, 6).Gap(8).
 		Radius(kit.RadiusPanel).Cursor(ui.CursorPointer)
 	if m.ID == a.sel || card.Hovered() {
-		card.Background(p.Sunk)
+		card.Background(p.Grouped)
 	}
 	card.Children(func() {
 		ui.Column(c).FillWidth().Gap(8).Children(func() {
 			a.mediaThumb(c, t, m)
 			ui.Column(c).FillWidth().Gap(3).Padding(0, 4).Children(func() {
-				ui.Text(c, m.Name).FontSize(13.5).FontWeight(500).TextColor(p.Ink).SingleLine()
-				ui.Text(c, a.cardSubtitle(m)).FontSize(11.5).TextColor(p.Ink3).SingleLine()
+				ui.Text(c, m.Name).FontSize(13.5).FontWeight(600).TextColor(p.Label).SingleLine()
+				ui.Text(c, a.cardSubtitle(m)).FontSize(11.5).TextColor(p.Label3).SingleLine()
 				ui.Row(c).Gap(4).Padding(3, 0, 0, 0).Children(func() { a.statusChips(c, t, m) })
 			})
 		})
@@ -494,15 +501,15 @@ func (a *App) mediaThumb(c *ui.Context, t *ui.Theme, m library.Media) {
 // the two things to do about it: add them back, or delete them.
 func (a *App) orphanNotice(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
-	ui.Row(c).FillWidth().Padding(10, 14).Gap(10).Radius(kit.RadiusCard).Border(1, p.AmberLine).
-		Background(p.AmberSoft).AlignItems(ui.Center).Margin(12, 0, 0, 0).Children(func() {
+	ui.Row(c).FillWidth().Padding(10, 14).Gap(10).Radius(kit.RadiusCard).Border(1, p.AccentLine).
+		Background(p.AccentSoft).AlignItems(ui.Center).Margin(12, 0, 0, 0).Children(func() {
 		n := len(a.orphans)
 		said := a.trf("%d recording files are not in the library.", n)
 		if n == 1 {
 			said = a.tr("1 recording file is not in the library.")
 		}
-		ui.Icon(c, iconAlertTriangle).FontSize(16).TextColor(p.AmberInk).Shrink(0)
-		ui.Text(c, said).FontSize(12.5).TextColor(p.Ink).Grow(1).MinWidth(0)
+		ui.Icon(c, iconAlertTriangle).FontSize(16).TextColor(p.AccentInk).Shrink(0)
+		ui.Text(c, said).FontSize(12.5).TextColor(p.Label).Grow(1).MinWidth(0)
 		if kit.Button(c, t, kit.Secondary, nil, a.tr("Add back"), false).Tooltip(a.tr("Add these files to the library again")).Clicked() {
 			a.addOrphans()
 		}
@@ -516,9 +523,9 @@ func (a *App) orphanNotice(c *ui.Context, t *ui.Theme) {
 func (a *App) sourceSelectEmpty(c *ui.Context, t *ui.Theme, icon *ui.SVG, label string) {
 	p := pal(t)
 	ui.Row(c).FillWidth().Height(32).Gap(8).AlignItems(ui.Center).Padding(0, 10).
-		Radius(kit.RadiusControl).Border(1, p.Line).Children(func() {
-		ui.Icon(c, icon).FontSize(16).TextColor(p.Ink4)
-		ui.Text(c, a.tr(label)).FontSize(12).TextColor(p.Ink3).SingleLine()
+		Radius(kit.RadiusControl).Border(1, p.Separator).Children(func() {
+		ui.Icon(c, icon).FontSize(16).TextColor(p.Label4)
+		ui.Text(c, a.tr(label)).FontSize(12).TextColor(p.Label3).SingleLine()
 	})
 }
 
@@ -752,6 +759,7 @@ func (a *App) pickSource() {
 }
 
 func (a *App) startRecording() {
+	a.recorderOpen = true
 	if a.busy || a.recording {
 		return
 	}

@@ -1,0 +1,74 @@
+<!doctype html><html><head><link rel="stylesheet" data-doop-webfonts href="https://fonts.googleapis.com/css2?family=Geist:wght@100..900&amp;family=Geist+Mono:wght@100..900&amp;display=swap"><style data-doop-tokens>:root{
+  --color-window:#FFFFFF;--color-sidebar:#F4F4F6;--color-grouped:#F5F5F7;--color-cell:#FFFFFF;
+  --color-fill:#EEEEF0;--color-hover:#E8E8EC;--color-selected:#E2E2E7;
+  --color-label:#1D1D1F;--color-label2:#6E6E73;--color-label3:#86868B;--color-label4:#C7C7CC;
+  --color-separator:#E5E5EA;--color-separator2:#D1D1D6;
+  --color-accent:#007AFF;--color-accent-soft:#E8F1FE;--color-accent-ink:#0062CC;
+  --color-red:#FF3B30;--color-red-soft:#FFEBEA;--color-red-ink:#D70015;
+  --color-green:#34C759;--color-green-soft:#E7F8EC;--color-green-ink:#248A3D;
+  --color-purple:#AF52DE;--color-purple-soft:#F5EAFB;--color-purple-ink:#8944AB;
+  --color-find:#FFD60A;--color-find-soft:#FFF3B8;--color-media:#0B0B0C;
+  --radius-sm:6px;--radius-md:8px;--radius-lg:12px;--radius-xl:16px;
+  --shadow-raised:0 1px 2px rgba(0,0,0,.12),0 0 0 .5px rgba(0,0,0,.06);
+  --shadow-pop:0 18px 44px rgba(0,0,0,.18),0 2px 8px rgba(0,0,0,.08);
+}
+:root[data-doop-theme="dark"],[data-doop-theme="dark"]{
+  --color-window:#1C1C1E;--color-sidebar:#252527;--color-grouped:#1C1C1E;--color-cell:#2C2C2E;
+  --color-fill:#323235;--color-hover:#36363A;--color-selected:#3A3A3E;
+  --color-label:#F5F5F7;--color-label2:#A1A1A6;--color-label3:#8D8D93;--color-label4:#545458;
+  --color-separator:#38383A;--color-separator2:#48484A;
+  --color-accent:#0A84FF;--color-accent-soft:#0D2A4A;--color-accent-ink:#64AEFF;
+  --color-red:#FF453A;--color-red-soft:#3B1715;--color-red-ink:#FF6961;
+  --color-green:#30D158;--color-green-soft:#132E1B;--color-green-ink:#30D158;
+  --color-purple:#BF5AF2;--color-purple-soft:#301A3B;--color-purple-ink:#D48CF8;
+  --color-find:#FFD60A;--color-find-soft:#4A3F0B;--color-media:#000000;
+  --shadow-pop:0 18px 44px rgba(0,0,0,.5),0 0 0 .5px rgba(255,255,255,.08);
+}</style><meta charset="utf-8"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600&display=swap"><style>
+*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%}
+body{font:13px/1.45 Geist,"Noto Sans SC",sans-serif;color:var(--color-label);background:var(--color-window);-webkit-font-smoothing:antialiased;overflow:hidden;font-variant-numeric:tabular-nums}
+.ic{display:inline-block;width:16px;height:16px;flex:none;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+.grow{flex:1;min-width:0}
+.app{height:100vh;display:flex;flex-direction:column}
+.tb{height:44px;flex:none;display:flex;align-items:center;gap:2px;padding-left:6px}
+.back{display:flex;align-items:center;gap:0;color:var(--color-accent);font-size:14px}.back .ic{width:22px;height:22px}
+.wc{display:flex;align-self:stretch}.wc span{width:40px;display:grid;place-items:center;color:var(--color-label2)}.wc .ic{width:13px;height:13px}
+.ib{width:30px;height:30px;display:inline-grid;place-items:center;border-radius:8px;color:var(--color-accent);flex:none}
+.hd{padding:2px 16px 10px}.t{font-size:20px;font-weight:700;letter-spacing:-.4px;line-height:1.2}.sub{font-size:12px;color:var(--color-label3);margin-top:1px}
+.vid{margin:0 16px;aspect-ratio:16/9;border-radius:12px;background:var(--color-media);display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:10px 12px}
+.vid>div{border-radius:6px;background:#232326;position:relative;display:grid;place-items:center}.vid>div.on{box-shadow:0 0 0 2px #0A84FF}.vid .av{width:30px;height:30px;font-size:11px}
+.av{font-style:normal;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:10px;font-weight:600;flex:none}
+.scr{display:flex;align-items:center;gap:8px;margin:10px 16px 0;font-size:11px;color:var(--color-label3)}
+.trk{flex:1;display:flex;gap:2px;position:relative;height:12px;align-items:center}.trk i{height:4px;border-radius:2px;background:var(--color-fill);display:block}.trk i.p{background:var(--color-accent)}
+.knob{position:absolute;top:0;width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3),0 0 0 .5px rgba(0,0,0,.1)}
+.tp{display:flex;align-items:center;justify-content:center;gap:18px;margin-top:4px;color:var(--color-label2)}
+.play{width:38px;height:38px;border-radius:50%;background:var(--color-label);color:var(--color-window);display:grid;place-items:center}.play .ic{width:17px;height:17px}
+.seg{display:flex;padding:2px;border-radius:8px;background:var(--color-fill);gap:2px;margin:12px 16px 4px}
+.seg>span{flex:1;height:26px;display:flex;align-items:center;justify-content:center;border-radius:6px;font-size:12.5px;font-weight:500;color:var(--color-label2)}
+.seg>.on{background:var(--color-cell);color:var(--color-label);box-shadow:0 1px 2px rgba(0,0,0,.12),0 0 0 .5px rgba(0,0,0,.06)}
+.lines{flex:1;overflow:hidden;padding:4px 8px}
+.ln{display:flex;gap:10px;padding:8px}.ln.on{background:var(--color-accent-soft);border-radius:10px}
+.ln .who{display:flex;align-items:baseline;gap:6px}.ln .who b{font-size:12.5px;font-weight:600}.ln .who time{font-size:11px;color:var(--color-label3)}
+.ln.on .who b,.ln.on .who time{color:var(--color-accent-ink)}
+.ln p{font-size:13.5px;line-height:1.48}.ln .zh{font-size:12.5px;color:var(--color-label2);margin-top:1px}
+.tabs{height:60px;flex:none;display:flex;border-top:1px solid var(--color-separator);background:var(--color-sidebar);padding-bottom:4px}
+.tabs>span{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10.5px;font-weight:500;color:var(--color-label3)}
+.tabs .ic{width:21px;height:21px}.tabs .on{color:var(--color-accent)}
+.recb{width:22px;height:22px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--color-label3);display:grid;place-items:center}.recb i{width:12px;height:12px;border-radius:50%;background:var(--color-red)}
+.i-min{--i:url(https://api.iconify.design/lucide/minus.svg)}.i-max{--i:url(https://api.iconify.design/lucide/square.svg)}.i-x{--i:url(https://api.iconify.design/lucide/x.svg)}.i-back{--i:url(https://api.iconify.design/lucide/chevron-left.svg)}.i-share{--i:url(https://api.iconify.design/lucide/share.svg)}.i-more{--i:url(https://api.iconify.design/lucide/ellipsis.svg)}.i-play{--i:url(https://api.iconify.design/lucide/play.svg)}.i-sb{--i:url(https://api.iconify.design/lucide/skip-back.svg)}.i-sf{--i:url(https://api.iconify.design/lucide/skip-forward.svg)}.i-vol{--i:url(https://api.iconify.design/lucide/volume-2.svg)}.i-full{--i:url(https://api.iconify.design/lucide/maximize.svg)}.i-lib{--i:url(https://api.iconify.design/lucide/library.svg)}.i-users{--i:url(https://api.iconify.design/lucide/users.svg)}.i-set{--i:url(https://api.iconify.design/lucide/settings.svg)}
+</style></head><body>
+<div class="app">
+ <header class="tb"><span class="back grow" data-doop-id="back" data-doop-on="click" data-doop-action="navigate:J0VaoclQFj" data-doop-transition="push-right"><i class="ic i-back"></i>Library</span><span class="ib"><i class="ic i-share"></i></span><span class="ib"><i class="ic i-more"></i></span><div class="wc"><span><i class="ic i-min"></i></span><span><i class="ic i-max" style="width:11px;height:11px"></i></span><span><i class="ic i-x"></i></span></div></header>
+ <div class="hd"><div class="t">Weekly product sync</div><div class="sub">Today at 10:02 · 42:18 · 3 speakers</div></div>
+ <div class="vid"><div><i class="av" style="background:#007AFF">AR</i></div><div class="on"><i class="av" style="background:#34A853">CL</i></div><div><i class="av" style="background:#AF52DE">S3</i></div><div><i class="av" style="background:#FF9500">JK</i></div></div>
+ <div class="scr"><span style="color:var(--color-label)">12:11</span><div class="trk"><i class="p" style="width:13%"></i><i class="p" style="width:15.4%"></i><i style="width:32%"></i><i style="width:17.6%"></i><i style="width:11%"></i><i style="flex:1"></i><span class="knob" style="left:28%"></span></div><span>42:18</span></div>
+ <div class="tp"><i class="ic i-vol"></i><i class="ic i-sb"></i><span class="play"><i class="ic i-play"></i></span><i class="ic i-sf"></i><i class="ic i-full"></i></div>
+ <div class="seg"><span class="on">Transcript</span><span>Translation</span><span>Summary</span></div>
+ <div class="lines">
+  <div class="ln"><i class="av" style="background:#AF52DE">S3</i><div><div class="who"><b>Speaker 3</b><time>12:02</time></div><p>Fixed on Tuesday. It shows once now, under the list, with Add Back.</p></div></div>
+  <div class="ln on"><i class="av" style="background:#34A853">CL</i><div><div class="who"><b>Chen Ligan</b><time>12:09</time></div><p>So the export dialog is the last thing blocking 0.6.1.</p><p class="zh">所以导出对话框是 0.6.1 最后的阻碍。</p></div></div>
+  <div class="ln"><i class="av" style="background:#007AFF">AR</i><div><div class="who"><b>Ana Ruiz</b><time>12:15</time></div><p>I'll take it and pair with you tomorrow morning.</p><p class="zh">我来做，明天上午和你结对。</p></div></div>
+  <div class="ln"><i class="av" style="background:#34A853">CL</i><div><div class="who"><b>Chen Ligan</b><time>12:24</time></div><p>Keep SRT and plain text, and drop the Word option for now.</p></div></div>
+ </div>
+ <nav class="tabs"><span class="on"><i class="ic i-lib"></i>Library</span><span><span class="recb"><i></i></span>Record</span><span><i class="ic i-users"></i>Speakers</span><span><i class="ic i-set"></i>Settings</span></nav>
+</div>
+</body></html>

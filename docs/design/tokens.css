@@ -1,61 +1,28 @@
-/* Ottr tokens: "studio console + highlighter" (Nov 2026).
- * Exported from the Doop canvas style guide (ottr-app-style); the Go mirror is
- * internal/native/theme.go. Amber is the only accent; red means recording or
- * destructive and nothing else. */
-:root,
-body {
-  --paper:#F3F4F5;
-  --sheet:#FFFFFF;
-  --sunk:#F7F8F9;
-  --hover:#EEF0F2;
-  --ink:#121417;
-  --ink2:#4A5058;
-  --ink3:#7C838C;
-  --ink4:#A6ACB3;
-  --line:#E4E6E9;
-  --line2:#CDD1D6;
-  --amber:#FFB020;
-  --amber-ink:#8A5600;
-  --amber-soft:#FFF4DB;
-  --amber-line:#F5C46B;
-  --red:#E5383B;
-  --red-ink:#C42B2E;
-  --red-soft:#FDECEC;
-  --green:#1F9D61;
-  --green-soft:#E4F5EC;
-  --btn:#121417;
-  --btn-ink:#FFFFFF;
-  --media:#1B1E22;
-  --shadow:0 12px 32px rgba(17,20,23,.14),0 2px 6px rgba(17,20,23,.06);
-  --r-ctl: 6px;
-  --r-card: 10px;
-  --r-panel: 12px;
-  --font-ui: "Geist", "Segoe UI Variable Text", "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
-  --font-mono: "Geist Mono", "Cascadia Mono", monospace;
+/* Ottr "Desk app" tokens — the Doop canvas tokens (var(--color-*)), light then dark.
+   Mirrored in Go by internal/native/kit/palette.go with the same names. */
+:root{
+  --color-window:#FFFFFF;--color-sidebar:#F4F4F6;--color-grouped:#F5F5F7;--color-cell:#FFFFFF;
+  --color-fill:#EEEEF0;--color-hover:#E8E8EC;--color-selected:#E2E2E7;
+  --color-label:#1D1D1F;--color-label2:#6E6E73;--color-label3:#86868B;--color-label4:#C7C7CC;
+  --color-separator:#E5E5EA;--color-separator2:#D1D1D6;
+  --color-accent:#007AFF;--color-accent-soft:#E8F1FE;--color-accent-ink:#0062CC;
+  --color-red:#FF3B30;--color-red-soft:#FFEBEA;--color-red-ink:#D70015;
+  --color-green:#34C759;--color-green-soft:#E7F8EC;--color-green-ink:#248A3D;
+  --color-purple:#AF52DE;--color-purple-soft:#F5EAFB;--color-purple-ink:#8944AB;
+  --color-find:#FFD60A;--color-find-soft:#FFF3B8;--color-media:#0B0B0C;
+  --radius-sm:6px;--radius-md:8px;--radius-lg:12px;--radius-xl:16px;
+  --shadow-raised:0 1px 2px rgba(0,0,0,.12),0 0 0 .5px rgba(0,0,0,.06);
+  --shadow-pop:0 18px 44px rgba(0,0,0,.18),0 2px 8px rgba(0,0,0,.08);
 }
-
-body.dark {
-  --paper:#0E0F11;
-  --sheet:#16181B;
-  --sunk:#1B1E22;
-  --hover:#22262B;
-  --ink:#EDEEF0;
-  --ink2:#A9AFB7;
-  --ink3:#737A83;
-  --ink4:#555B62;
-  --line:#2A2E33;
-  --line2:#3A3F46;
-  --amber:#FFB020;
-  --amber-ink:#FFC453;
-  --amber-soft:#33270F;
-  --amber-line:#6B4E14;
-  --red:#E5383B;
-  --red-ink:#FF6B6E;
-  --red-soft:#3A1516;
-  --green:#3DD68C;
-  --green-soft:#12301F;
-  --btn:#EDEEF0;
-  --btn-ink:#121417;
-  --media:#0A0B0D;
-  --shadow:0 12px 32px rgba(0,0,0,.5),0 2px 6px rgba(0,0,0,.3);
+:root[data-doop-theme="dark"],[data-doop-theme="dark"]{
+  --color-window:#1C1C1E;--color-sidebar:#252527;--color-grouped:#1C1C1E;--color-cell:#2C2C2E;
+  --color-fill:#323235;--color-hover:#36363A;--color-selected:#3A3A3E;
+  --color-label:#F5F5F7;--color-label2:#A1A1A6;--color-label3:#8D8D93;--color-label4:#545458;
+  --color-separator:#38383A;--color-separator2:#48484A;
+  --color-accent:#0A84FF;--color-accent-soft:#0D2A4A;--color-accent-ink:#64AEFF;
+  --color-red:#FF453A;--color-red-soft:#3B1715;--color-red-ink:#FF6961;
+  --color-green:#30D158;--color-green-soft:#132E1B;--color-green-ink:#30D158;
+  --color-purple:#BF5AF2;--color-purple-soft:#301A3B;--color-purple-ink:#D48CF8;
+  --color-find:#FFD60A;--color-find-soft:#4A3F0B;--color-media:#000000;
+  --shadow-pop:0 18px 44px rgba(0,0,0,.5),0 0 0 .5px rgba(255,255,255,.08);
 }

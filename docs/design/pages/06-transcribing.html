@@ -1,0 +1,113 @@
+<!doctype html><html><head><link rel="stylesheet" data-doop-webfonts href="https://fonts.googleapis.com/css2?family=Geist:wght@100..900&amp;display=swap"><style data-doop-tokens>:root{--color-window:#FFFFFF;--color-sidebar:#F4F4F6;--color-grouped:#F5F5F7;--color-cell:#FFFFFF;--color-fill:#EEEEF0;--color-selected:#E2E2E7;--color-label:#1D1D1F;--color-label2:#6E6E73;--color-label3:#86868B;--color-label4:#C7C7CC;--color-separator:#E5E5EA;--color-accent:#007AFF;--color-accent-soft:#E8F1FE;--color-red:#FF3B30;--color-red-soft:#FFEBEA;--color-green-soft:#E7F8EC;--color-green-ink:#248A3D;--color-purple:#AF52DE;--color-media:#0B0B0C}
+:root[data-doop-theme="dark"],[data-doop-theme="dark"]{--color-window:#1C1C1E;--color-sidebar:#252527;--color-grouped:#1C1C1E;--color-cell:#2C2C2E;--color-fill:#323235;--color-selected:#3A3A3E;--color-label:#F5F5F7;--color-label2:#A1A1A6;--color-label3:#8D8D93;--color-label4:#545458;--color-separator:#38383A;--color-accent:#0A84FF;--color-accent-soft:#0D2A4A;--color-red:#FF453A;--color-red-soft:#3B1715;--color-green-soft:#132E1B;--color-green-ink:#30D158;--color-purple:#BF5AF2;--color-media:#000000}</style><meta charset="utf-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%}
+body{font:13px/1.45 Geist,"Noto Sans SC",sans-serif;color:var(--color-label);background:var(--color-window);-webkit-font-smoothing:antialiased;overflow:hidden;font-variant-numeric:tabular-nums}
+.ic{display:inline-block;width:16px;height:16px;flex:none;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+.win{display:flex;height:100vh}.grow{flex:1;min-width:0}.row{display:flex;align-items:center}
+.sb{width:240px;flex:none;display:flex;flex-direction:column;background:var(--color-sidebar);border-right:1px solid var(--color-separator);padding:0 10px 10px}
+.sbh{height:52px;display:flex;align-items:center;padding:0 6px 0 10px}
+.wm{font-size:17px;font-weight:700;letter-spacing:-.5px}.wm:after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--color-accent);margin-left:2px}
+.sbh .ib{margin-left:auto}
+.sec{font-size:11px;font-weight:600;color:var(--color-label3);padding:16px 10px 4px}
+.ni{height:30px;display:flex;align-items:center;gap:9px;padding:0 10px;border-radius:8px;font-size:13px;margin-bottom:1px}
+.ni .ic{width:17px;height:17px;color:var(--color-accent)}.ni b{margin-left:auto;font-weight:400;font-size:12px;color:var(--color-label3)}
+.ni.on{background:var(--color-selected);font-weight:600}
+.rd{width:12px;height:12px;margin:0 2px 0 3px;border-radius:50%;background:var(--color-red);box-shadow:0 0 0 2.5px var(--color-red-soft);flex:none}
+.store{margin:6px 0 4px;padding:10px;border-radius:10px;background:var(--color-cell);box-shadow:0 0 0 .5px var(--color-separator);font-size:11.5px;color:var(--color-label2)}
+.store .row{justify-content:space-between}.store strong{font-weight:600;color:var(--color-label)}
+.bar{height:4px;border-radius:2px;background:var(--color-fill);overflow:hidden;margin-top:7px}.bar i{display:block;height:100%;background:var(--color-accent);border-radius:2px}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.tb{height:52px;flex:none;display:flex;align-items:center;gap:4px;padding-left:12px;border-bottom:1px solid var(--color-separator)}
+.tt{font-size:15px;font-weight:700;letter-spacing:-.2px;line-height:1.25;white-space:nowrap}.ts{font-size:11.5px;color:var(--color-label3)}
+.wc{display:flex;align-self:stretch;margin-left:8px}.wc span{width:46px;display:grid;place-items:center;color:var(--color-label2)}.wc .ic{width:14px;height:14px}
+.ib{width:30px;height:30px;display:inline-grid;place-items:center;border-radius:8px;color:var(--color-label2);flex:none}.ib.dg{color:var(--color-red)}
+.btn{height:26px;display:inline-flex;align-items:center;gap:5px;padding:0 12px;border-radius:999px;font-weight:500;font-size:12.5px;background:var(--color-fill);color:var(--color-label);white-space:nowrap}
+.seg{display:flex;padding:2px;border-radius:8px;background:var(--color-fill);gap:2px}
+.seg>span{flex:1;height:26px;display:flex;align-items:center;justify-content:center;border-radius:6px;font-size:12.5px;font-weight:500;color:var(--color-label2)}.seg>.off{color:var(--color-label4)}
+.seg>.on{background:var(--color-cell);color:var(--color-label);box-shadow:0 1px 2px rgba(0,0,0,.12),0 0 0 .5px rgba(0,0,0,.06)}
+.body{flex:1;min-height:0;display:flex}
+.stage{flex:1;min-width:0;padding:20px 24px 0;display:flex;flex-direction:column}
+.vid{aspect-ratio:16/9;border-radius:12px;background:var(--color-media);position:relative;overflow:hidden}
+.vid .w{position:absolute;inset:8% 9% 12%;border-radius:6px;background:#F7F7F9}.vid .w:before{content:"";position:absolute;left:0;top:0;bottom:0;width:21%;background:#ECECEF;border-radius:6px 0 0 6px}
+.vid .w i{position:absolute;left:27%;height:9px;border-radius:3px;background:#D9D9DE}
+.vid .play0{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px;border-radius:50%;background:rgba(0,0,0,.55);display:grid;place-items:center;color:#fff}.vid .play0 .ic{width:22px;height:22px}
+.scr{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:11.5px;color:var(--color-label3)}
+.trk{flex:1;height:4px;border-radius:2px;background:var(--color-fill);position:relative}
+.knob{position:absolute;top:-4px;left:0;width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3),0 0 0 .5px rgba(0,0,0,.1)}
+.cap{display:flex;align-items:baseline;gap:8px;margin:22px 0 8px}.cap b{font-size:15px;font-weight:700;letter-spacing:-.2px}
+.facts{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.facts div{padding:10px 12px;border-radius:10px;background:var(--color-grouped)}.facts span{display:block;font-size:11.5px;color:var(--color-label3)}.facts b{font-size:13px;font-weight:500;white-space:nowrap}
+.doc{width:380px;flex:none;border-left:1px solid var(--color-separator);display:flex;flex-direction:column;min-height:0}
+.dtop{padding:12px 16px;border-bottom:1px solid var(--color-separator)}
+.pane{flex:1;overflow:hidden;padding:16px}
+.card{border-radius:12px;background:var(--color-grouped);padding:14px}
+.ch{display:flex;align-items:center;gap:10px}.ch .t{font-size:14px;font-weight:600}.ch .m{font-size:11.5px;color:var(--color-label3)}
+.stp{display:flex;gap:10px;margin-top:14px}.num{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:11.5px;font-weight:600;background:var(--color-fill);color:var(--color-label3);flex:none}
+.num.on{background:var(--color-accent);color:#fff}.st .l{display:flex;gap:8px;align-items:baseline;padding-top:2px}.st .l b{font-weight:500;font-size:13px}.st .l span{margin-left:auto;font-size:12px;color:var(--color-label3)}
+.st.off .l b{color:var(--color-label3);font-weight:400}
+.pb{height:6px;border-radius:3px;background:var(--color-fill);margin-top:9px;overflow:hidden}.pb i{display:block;height:100%;width:61%;background:var(--color-accent);border-radius:3px}
+.pm{font-size:11.5px;color:var(--color-label3);margin-top:6px}
+.sub{margin-top:8px}.sub div{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12px;color:var(--color-label2)}.sub span:not(.mk){margin-left:auto;font-size:11.5px;color:var(--color-label3)}
+.empty{margin-top:8px;padding:18px;border-radius:12px;box-shadow:inset 0 0 0 1px var(--color-separator);display:flex;align-items:center;gap:12px;color:var(--color-label2);font-size:12.5px}.empty .ic{width:20px;height:20px;color:var(--color-purple)}.empty b{display:block;font-size:13px;font-weight:600;color:var(--color-label)}
+.mk{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--color-fill)}.mk.ok{background:var(--color-green-soft);color:var(--color-green-ink)}.mk.ok .ic{width:10px;height:10px}
+.mk.on{background:var(--color-accent-soft)}.mk.on:after{content:"";width:6px;height:6px;border-radius:50%;background:var(--color-accent)}.sub .q{color:var(--color-label3)}
+.st{flex:1;min-width:0}
+.done{font-size:11.5px;color:var(--color-label3);margin:12px 4px 16px}
+.prov{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--color-separator);font-size:12px;color:var(--color-label2)}.prov .ic{width:14px;height:14px;color:var(--color-label3)}
+.ln{display:flex;gap:10px;padding:10px 4px 0;opacity:.7}.ln .av{width:24px;height:24px;border-radius:50%;background:var(--color-fill);color:var(--color-label3);display:grid;place-items:center;flex:none}.ln .av .ic{width:13px;height:13px}
+.ln .who{font-size:12px;font-weight:600;color:var(--color-label3)}.ln .who time{font-weight:400;margin-left:6px}.ln p{font-size:13px;color:var(--color-label2);margin-top:1px}
+.i-side{--i:url(https://api.iconify.design/lucide/panel-left.svg)}.i-lib{--i:url(https://api.iconify.design/lucide/library.svg)}.i-vid{--i:url(https://api.iconify.design/lucide/video.svg)}.i-imp{--i:url(https://api.iconify.design/lucide/import.svg)}.i-spk{--i:url(https://api.iconify.design/lucide/sparkles.svg)}.i-warn{--i:url(https://api.iconify.design/lucide/triangle-alert.svg)}.i-users{--i:url(https://api.iconify.design/lucide/users.svg)}.i-set{--i:url(https://api.iconify.design/lucide/settings.svg)}.i-min{--i:url(https://api.iconify.design/lucide/minus.svg)}.i-max{--i:url(https://api.iconify.design/lucide/square.svg)}.i-x{--i:url(https://api.iconify.design/lucide/x.svg)}.i-back{--i:url(https://api.iconify.design/lucide/chevron-left.svg)}.i-fold{--i:url(https://api.iconify.design/lucide/folder-open.svg)}.i-share{--i:url(https://api.iconify.design/lucide/share.svg)}.i-trash{--i:url(https://api.iconify.design/lucide/trash-2.svg)}.i-play{--i:url(https://api.iconify.design/lucide/play.svg)}.i-check{--i:url(https://api.iconify.design/lucide/check.svg)}.i-cc{--i:url(https://api.iconify.design/lucide/captions.svg)}.i-user{--i:url(https://api.iconify.design/lucide/user.svg)}
+</style></head><body data-doop-on="delay:5000" data-doop-action="navigate:FAKeezXKUx" data-doop-transition="dissolve">
+<div class="win">
+<aside class="sb">
+ <div class="sbh"><span class="wm">ottr</span><span class="ib"><i class="ic i-side"></i></span></div>
+ <div class="ni" data-doop-id="nav-record"><span class="rd"></span>New Recording</div>
+ <div class="sec">Library</div>
+ <div class="ni on" data-doop-id="nav-all"><i class="ic i-lib"></i>All Media<b>36</b></div>
+ <div class="ni"><i class="ic i-vid"></i>Recordings<b>30</b></div>
+ <div class="ni"><i class="ic i-imp"></i>Imports<b>6</b></div>
+ <div class="sec">Collections</div>
+ <div class="ni"><i class="ic i-spk"></i>Summaries<b>18</b></div>
+ <div class="ni"><i class="ic i-warn"></i>Needs Attention<b>1</b></div>
+ <div class="sec">People</div>
+ <div class="ni" data-doop-id="nav-speakers"><i class="ic i-users"></i>Speakers<b>12</b></div>
+ <div class="grow"></div>
+ <div class="store"><div class="row"><span>Storage</span><span><strong>181 GB</strong> available</span></div><div class="bar"><i style="width:64%"></i></div></div>
+ <div class="ni" data-doop-id="nav-settings"><i class="ic i-set"></i>Settings</div>
+</aside>
+<main class="main">
+ <header class="tb">
+  <span class="ib" data-doop-id="back" data-doop-on="click" data-doop-action="navigate:fobaWNWPMB" data-doop-transition="push-right"><i class="ic i-back" style="width:20px;height:20px"></i></span>
+  <div class="grow" style="padding-left:4px"><div class="tt">Recording 2026-11-25 14.32.08</div><div class="ts">Today at 14:32 · 12:41 · Transcribing</div></div>
+  <span class="ib" title="Show in Folder"><i class="ic i-fold"></i></span><span class="ib" title="Export" style="opacity:.4"><i class="ic i-share"></i></span><span class="ib dg" title="Delete"><i class="ic i-trash"></i></span>
+  <div class="wc"><span><i class="ic i-min"></i></span><span><i class="ic i-max" style="width:12px;height:12px"></i></span><span><i class="ic i-x"></i></span></div>
+ </header>
+ <div class="body">
+  <section class="stage">
+   <div class="vid"><div class="w"><i style="top:12%;width:34%;height:13px;background:#1D1D1F"></i><i style="top:26%;width:20%;background:#007AFF"></i><i style="top:38%;width:60%"></i><i style="top:48%;width:52%"></i><i style="top:58%;width:56%"></i><i style="top:72%;width:66%;height:16%;border-radius:6px;background:#E9E9EE"></i></div><span class="play0"><i class="ic i-play"></i></span></div>
+   <div class="scr"><span style="color:var(--color-label)">0:00</span><div class="trk"><span class="knob"></span></div><span>12:41</span></div>
+   <div class="cap"><b>Details</b></div>
+   <div class="facts"><div><span>Source</span><b>Display 1</b></div><div><span>Audio</span><b>System audio</b></div><div><span>File</span><b>2560 × 1440 · 412 MB</b></div><div><span>Saved to</span><b>Videos › Ottr</b></div></div>
+   <div class="cap"><b>Chapters</b></div>
+   <div class="empty"><i class="ic i-spk"></i><div><b>Chapters come from the summary</b>Once the transcript is ready, Summarize in the panel makes chapters, key points and action items.</div></div>
+  </section>
+  <aside class="doc">
+   <div class="dtop"><div class="seg"><span class="on">Transcript</span><span class="off">Translation</span><span class="off">Summary</span></div></div>
+   <div class="pane">
+    <div class="card" data-doop-id="pipeline">
+     <div class="ch"><div class="grow"><div class="t">Processing on This Computer</div><div class="m">Transcribing your recording</div></div><span class="btn" data-doop-id="cancel">Cancel</span></div>
+     <div class="stp"><span class="num on">1</span><div class="st"><div class="l"><b>Transcribing with SenseVoice</b><span>61%</span></div><div class="pb"><i></i></div><div class="pm">CPU · 7:44 of 12:41 read · about 2 min left</div>
+      <div class="sub"><div><span class="mk ok"><i class="ic i-check"></i></span>Saved to disk<span>12:41 · 412 MB</span></div><div><span class="mk ok"><i class="ic i-check"></i></span>Audio extracted</div><div><span class="mk on"></span>Speech to text<span>61%</span></div><div class="q"><span class="mk"></span>Matching speakers<span>queued</span></div><div class="q"><span class="mk"></span>Saving the transcript<span>queued</span></div></div></div></div>
+     <div class="stp"><span class="num">2</span><div class="st off"><div class="l"><b>Translate into Chinese</b><span>On request · online</span></div></div></div>
+     <div class="stp"><span class="num">3</span><div class="st off"><div class="l"><b>Summarize</b><span>On request · online</span></div></div></div>
+    </div>
+    <p class="done">The transcript opens here when it is done.</p>
+    <div class="prov"><i class="ic i-cc"></i>Live captions shown until the full pass replaces them.</div>
+    <div class="ln"><span class="av"><i class="ic i-user"></i></span><div><div class="who">Unknown speaker<time>11:31</time></div><p>Then the recorder: covered windows are captured now, and the pointer is drawn in when it is switched on.</p></div></div>
+    <div class="ln"><span class="av"><i class="ic i-user"></i></span><div><div class="who">Unknown speaker<time>12:09</time></div><p>Good. Then the export dialog is the last thing blocking the release.</p></div></div>
+   </div>
+  </aside>
+ </div>
+</main>
+</div>
+</body></html>

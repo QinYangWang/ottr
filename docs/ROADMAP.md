@@ -22,7 +22,7 @@ What it still does not do:
   dropping live audio when inference falls behind is reported instead of hidden.
 - Only the first audio stream is transcribed, so system audio plus microphone
   gives live text from one of them.
-- The live pass is provisional by design: the full pass, run on request, replaces it.
+- The live pass is provisional by design: the post-recording pass replaces it.
 Finalized lines are translated into the target language as they arrive, but a line
 still being spoken is not sent until it freezes, and live translations are never
 saved — the stored transcript is translated again after the recording stops.
@@ -229,11 +229,8 @@ Windows.Graphics.Capture now feeds every capture path
 captured by Windows itself, covered windows included, with the pointer optionally drawn
 in. `ddagrab` and `gdigrab` are gone from the Windows backend.
 
-What is still missing are the rest of that document's phases: hardware encoders (the
-software H.264 MFT records 1080p today, 4K does not keep up), macOS and Linux backends,
-and the imports that used to need FFmpeg — a poster frame, MKV/WebM metadata — now
-come from Media Foundation and a Go reader. MKV/WebM sound is the one format a build
-refuses, with a sentence saying to convert it.
+What is still missing is phase 2 of that document: Media Foundation encoding and the
+removal of FFmpeg, so capture still hands raw frames to FFmpeg for muxing.
 
 Related smaller gaps:
 - No 5-minute end-to-end recording has been manually verified (automated tests record
@@ -245,15 +242,16 @@ Related smaller gaps:
 
 ## 13. In-window playback — `done`
 
-Playback happens inside the Library item page: video and its sound play through MyGo's
-`ui/video`, which decodes with the system's own media framework (Media Foundation here),
-never a helper program and never the system player — with play/pause, seeking from the
-transport bar, mute, fullscreen, and transcript rows that seek the media. Audio-only
-imports decode in Go. See [In-window native playback](native-playback.md).
+Playback happens inside the Library item page: `internal/player` decodes audio and video
+through FFmpeg pipes into a `ui.VideoPlayer` and `audio.Player` — never the system player
+— with play/pause, seeking from the transport bar, mute, fullscreen, and transcript rows
+that seek the media. See [In-window native playback](native-playback.md).
 
 What it still does not do:
-- Volume is mute-only (`SetMuted`); there is no level control.
-- Only H.264/AAC MP4 plays; other containers are untested.
+- Volume is mute-only (`SetVolume(0|1)`); there is no level control.
+- The decoder is FFmpeg in pipes, not native demux/decode; an A/V clock is FFmpeg's, not
+  Ottr's, so long-term drift is not controlled.
+- Only H.264/AAC MP4 from Ottr's own recorder is expected; other containers are untested.
 
 ---
 
@@ -302,26 +300,26 @@ The Doop frames of 2026-11-06 show two things with no code behind them:
 
 ## 17. Redesign gaps between the canvas and the window — `partial`
 
-The window follows the "studio console + highlighter" canvas of 2026-11-06
-(tokens, fonts, layout at 1280 / 900 / 420, every screen in
-[docs/design](design/README.md)). These parts of the frames have no code
-behind them yet, or are drawn differently:
+The window follows the "Desk app" canvas of 2026-11-25 (tokens, kit, sidebar, toolbar and
+island, library, New Recording, live page, item page, Settings tabs, dialogs, the 900 and 420
+layouts; [docs/design](design/README.md)). These parts of the frames are drawn differently or
+have no code behind them yet:
 
-- **中文 flag and "Has 中文" filter.** Rows of translated media carry an amber
-  中文 chip and the library has a "Has 中文" chip; translations are not
-  counted per media in the library query, so neither exists.
-- **Speed chip.** The transport's "1×" chip: the player has no playback rate.
-- **Automatic translate and summarize after a recording.** The pipeline card
-  runs translation and summary on their own after transcription; Go runs
-  them on request (and for imports only when the Provider switch is on).
-- **Provider tiles.** The canvas offers Free online / OpenAI-compatible /
-  Custom AI model; Go offers the DeepSeek, OpenRouter, Ollama and Custom
-  presets. The key "Works" check and **Re-check** button are not built.
-- **Row hover actions.** The canvas shows a trash icon on the hovered row;
-  Go keeps delete in the row's ⋯ menu.
+- **Screenshot button.** The New Recording frames show a screenshot button beside Start
+  Recording; the capture service has no still-image call, so the window leaves it out.
+- **Form rows.** The canvas sets the display, audio and live rows as label-left,
+  pop-up-right rows of inset groups; Go draws full-width pop-ups with a leading icon under
+  each group heading, and keeps selects where the canvas draws switches.
+- **Translation segment.** The canvas document panel has three segments (Transcript,
+  Translation, Summary); Go has two, with the translation under each transcript line.
+- **Chapter cards under the player.** Chapters live in the Summary tab; under the player Go
+  shows the facts strip.
+- **Monitor names, live level meters, recording size.** Not reported by the capture service.
+- **The provider "Works" check, speaker merge and search** are not built.
+- **Accent choice.** Blue is fixed; macOS-style accent colours are not offered.
 
-When one of these is built, change the frame first if the code differs from
-it, then remove the line here.
+When one of these is built, change the frame first if the code differs from it, then remove
+the line here.
 
 ---
 

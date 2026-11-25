@@ -1,0 +1,122 @@
+<!doctype html><html data-doop-theme="dark"><head><link rel="stylesheet" data-doop-webfonts href="https://fonts.googleapis.com/css2?family=Geist:wght@100..900&amp;display=swap"><style data-doop-tokens>:root{--color-window:#FFFFFF;--color-sidebar:#F4F4F6;--color-cell:#FFFFFF;--color-fill:#EEEEF0;--color-selected:#E2E2E7;--color-label:#1D1D1F;--color-label2:#6E6E73;--color-label3:#86868B;--color-separator:#E5E5EA;--color-separator2:#D1D1D6;--color-accent:#007AFF;--color-accent-soft:#E8F1FE;--color-accent-ink:#0062CC;--color-red:#FF3B30;--color-red-soft:#FFEBEA;--color-media:#0B0B0C}
+:root[data-doop-theme="dark"],[data-doop-theme="dark"]{--color-window:#1C1C1E;--color-sidebar:#252527;--color-cell:#2C2C2E;--color-fill:#323235;--color-selected:#3A3A3E;--color-label:#F5F5F7;--color-label2:#A1A1A6;--color-label3:#8D8D93;--color-separator:#38383A;--color-separator2:#48484A;--color-accent:#0A84FF;--color-accent-soft:#0D2A4A;--color-accent-ink:#64AEFF;--color-red:#FF453A;--color-red-soft:#3B1715;--color-media:#000000}</style><meta charset="utf-8"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600&display=swap"><style>
+*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%}
+body{font:13px/1.45 Geist,"Noto Sans SC",sans-serif;color:var(--color-label);background:var(--color-window);-webkit-font-smoothing:antialiased;overflow:hidden;font-variant-numeric:tabular-nums}
+.ic{display:inline-block;width:16px;height:16px;flex:none;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+.win{display:flex;height:100vh}.grow{flex:1;min-width:0}.row{display:flex;align-items:center}
+.sb{width:240px;flex:none;display:flex;flex-direction:column;background:var(--color-sidebar);border-right:1px solid var(--color-separator);padding:0 10px 10px}
+.sbh{height:52px;display:flex;align-items:center;padding:0 6px 0 10px}
+.wm{font-size:17px;font-weight:700;letter-spacing:-.5px}.wm:after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--color-accent);margin-left:2px}
+.sbh .ib{margin-left:auto}
+.sec{font-size:11px;font-weight:600;color:var(--color-label3);padding:16px 10px 4px}
+.ni{height:30px;display:flex;align-items:center;gap:9px;padding:0 10px;border-radius:8px;font-size:13px;margin-bottom:1px}
+.ni .ic{width:17px;height:17px;color:var(--color-accent)}.ni b{margin-left:auto;font-weight:400;font-size:12px;color:var(--color-label3)}
+.ni.on{background:var(--color-selected);font-weight:600}
+.rd{width:12px;height:12px;margin:0 2px 0 3px;border-radius:50%;background:var(--color-red);box-shadow:0 0 0 2.5px var(--color-red-soft);flex:none}
+.store{margin:6px 0 4px;padding:10px;border-radius:10px;background:var(--color-cell);box-shadow:0 0 0 .5px var(--color-separator);font-size:11.5px;color:var(--color-label2)}
+.store .row{justify-content:space-between}.store strong{font-weight:600;color:var(--color-label)}
+.bar{height:4px;border-radius:2px;background:var(--color-fill);overflow:hidden;margin-top:7px}.bar i{display:block;height:100%;background:var(--color-accent);border-radius:2px}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.tb{height:52px;flex:none;display:flex;align-items:center;gap:4px;padding-left:12px;border-bottom:1px solid var(--color-separator)}
+.tt{font-size:15px;font-weight:700;letter-spacing:-.2px;line-height:1.25;white-space:nowrap}.ts{font-size:11.5px;color:var(--color-label3)}
+.wc{display:flex;align-self:stretch;margin-left:8px}.wc span{width:46px;display:grid;place-items:center;color:var(--color-label2)}.wc .ic{width:14px;height:14px}
+.ib{width:30px;height:30px;display:inline-grid;place-items:center;border-radius:8px;color:var(--color-label2);flex:none}.ib.dg{color:var(--color-red)}
+.seg{display:flex;padding:2px;border-radius:8px;background:var(--color-fill);gap:2px}
+.seg>span{flex:1;height:26px;display:flex;align-items:center;justify-content:center;border-radius:6px;font-size:12.5px;font-weight:500;color:var(--color-label2)}
+.seg>.on{background:#636366;color:var(--color-label);box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.pop{height:24px;display:inline-flex;align-items:center;gap:4px;padding:0 4px 0 9px;border-radius:7px;background:var(--color-fill);font-size:12.5px;white-space:nowrap}.pop .ic{width:13px;height:13px;color:var(--color-label2)}
+.pop em{font-style:normal;font-size:11px;color:var(--color-label3)}
+.pop.bare{background:transparent;padding-left:4px}.pop.bare .ic:first-child{color:var(--color-label2)}
+.sw{width:32px;height:19px;border-radius:10px;background:var(--color-separator2);position:relative;flex:none}.sw:after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25)}.sw.on{background:var(--color-accent)}.sw.on:after{left:15px}
+.body{flex:1;min-height:0;display:flex}
+.stage{flex:1;min-width:0;padding:20px 24px 0;display:flex;flex-direction:column}
+.vid{aspect-ratio:16/9;border-radius:12px;background:var(--color-media);display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:16px 22px;box-shadow:0 0 0 1px var(--color-separator)}
+.vid>div{border-radius:8px;background:#232326;position:relative;display:grid;place-items:center}
+.vid>div.on{box-shadow:0 0 0 2px #0A84FF}.vid .av{width:56px;height:56px;font-size:19px}
+.vid>div span{position:absolute;left:10px;bottom:8px;font-size:11.5px;font-weight:500;color:#fff}
+.av{font-style:normal;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:10.5px;font-weight:600;flex:none}
+.scr{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:11.5px;color:var(--color-label3)}
+.trk{flex:1;display:flex;gap:3px;position:relative;height:12px;align-items:center}.trk i{height:4px;border-radius:2px;background:var(--color-fill);display:block}
+.trk i.p{background:var(--color-accent)}.knob{position:absolute;top:0;width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.tp{display:flex;align-items:center;margin-top:6px}.tp .mid{flex:1;display:flex;justify-content:center;align-items:center;gap:14px}
+.play{width:40px;height:40px;border-radius:50%;background:var(--color-label);color:var(--color-window);display:grid;place-items:center}.play .ic{width:18px;height:18px}
+.cap{display:flex;align-items:baseline;gap:8px;margin:16px 0 8px}.cap b{font-size:15px;font-weight:700;letter-spacing:-.2px}.cap span{font-size:12px;color:var(--color-label3)}
+.chs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ch{display:flex;gap:10px;align-items:baseline;padding:9px 12px;border-radius:10px;background:var(--color-cell)}
+.ch time{font-size:12px;color:var(--color-label3);width:34px;flex:none}.ch b{font-size:13px;font-weight:500}.ch.on{background:var(--color-accent-soft)}.ch.on time,.ch.on b{color:var(--color-accent-ink)}.ch.on b{font-weight:600}
+.doc{width:380px;flex:none;border-left:1px solid var(--color-separator);display:flex;flex-direction:column;min-height:0}
+.dtop{padding:12px 16px 10px;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid var(--color-separator)}
+.dtools{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--color-label2)}
+.lines{flex:1;overflow:hidden;padding:6px 8px}
+.ln{display:flex;gap:10px;padding:9px 10px;border-radius:10px}
+.ln .who{display:flex;align-items:baseline;gap:7px}.ln .who b{font-size:12.5px;font-weight:600}.ln .who time{font-size:11.5px;color:var(--color-label3)}
+.ln p{font-size:13.5px;line-height:1.5;margin-top:1px}.ln .zh{font-size:12.5px;line-height:1.5;color:var(--color-label2);margin-top:2px}
+.ln.on{background:var(--color-accent-soft)}.ln.on .who b,.ln.on .who time{color:var(--color-accent-ink)}
+.df{padding:10px 16px;border-top:1px solid var(--color-separator);font-size:11.5px;color:var(--color-label3);display:flex;gap:6px;align-items:center}.df .ic{width:13px;height:13px}
+.i-side{--i:url(https://api.iconify.design/lucide/panel-left.svg)}.i-lib{--i:url(https://api.iconify.design/lucide/library.svg)}.i-vid{--i:url(https://api.iconify.design/lucide/video.svg)}.i-imp{--i:url(https://api.iconify.design/lucide/import.svg)}.i-spk{--i:url(https://api.iconify.design/lucide/sparkles.svg)}.i-warn{--i:url(https://api.iconify.design/lucide/triangle-alert.svg)}.i-users{--i:url(https://api.iconify.design/lucide/users.svg)}.i-set{--i:url(https://api.iconify.design/lucide/settings.svg)}.i-min{--i:url(https://api.iconify.design/lucide/minus.svg)}.i-max{--i:url(https://api.iconify.design/lucide/square.svg)}.i-x{--i:url(https://api.iconify.design/lucide/x.svg)}.i-back{--i:url(https://api.iconify.design/lucide/chevron-left.svg)}.i-fold{--i:url(https://api.iconify.design/lucide/folder-open.svg)}.i-share{--i:url(https://api.iconify.design/lucide/share.svg)}.i-trash{--i:url(https://api.iconify.design/lucide/trash-2.svg)}.i-play{--i:url(https://api.iconify.design/lucide/play.svg)}.i-sb{--i:url(https://api.iconify.design/lucide/skip-back.svg)}.i-sf{--i:url(https://api.iconify.design/lucide/skip-forward.svg)}.i-vol{--i:url(https://api.iconify.design/lucide/volume-2.svg)}.i-cc{--i:url(https://api.iconify.design/lucide/captions.svg)}.i-full{--i:url(https://api.iconify.design/lucide/maximize.svg)}.i-search{--i:url(https://api.iconify.design/lucide/search.svg)}.i-ud{--i:url(https://api.iconify.design/lucide/chevrons-up-down.svg)}.i-wave{--i:url(https://api.iconify.design/lucide/audio-lines.svg)}.i-lang{--i:url(https://api.iconify.design/lucide/languages.svg)}.i-down{--i:url(https://api.iconify.design/lucide/chevron-down.svg)}.i-cpu{--i:url(https://api.iconify.design/lucide/cpu.svg)}
+</style></head><body>
+<div class="win">
+<aside class="sb">
+ <div class="sbh"><span class="wm">ottr</span><span class="ib"><i class="ic i-side"></i></span></div>
+ <div class="ni" data-doop-id="nav-record"><span class="rd"></span>New Recording</div>
+ <div class="sec">Library</div>
+ <div class="ni on" data-doop-id="nav-all"><i class="ic i-lib"></i>All Media<b>35</b></div>
+ <div class="ni"><i class="ic i-vid"></i>Recordings<b>29</b></div>
+ <div class="ni"><i class="ic i-imp"></i>Imports<b>6</b></div>
+ <div class="sec">Collections</div>
+ <div class="ni"><i class="ic i-spk"></i>Summaries<b>18</b></div>
+ <div class="ni"><i class="ic i-warn"></i>Needs Attention<b>1</b></div>
+ <div class="sec">People</div>
+ <div class="ni" data-doop-id="nav-speakers"><i class="ic i-users"></i>Speakers<b>12</b></div>
+ <div class="grow"></div>
+ <div class="store"><div class="row"><span>Storage</span><span><strong>182 GB</strong> available</span></div><div class="bar"><i style="width:64%"></i></div></div>
+ <div class="ni" data-doop-id="nav-settings"><i class="ic i-set"></i>Settings</div>
+</aside>
+<main class="main">
+ <header class="tb">
+  <span class="ib" data-doop-id="back"><i class="ic i-back" style="width:20px;height:20px"></i></span>
+  <div class="grow" style="padding-left:4px"><div class="tt">Weekly product sync</div><div class="ts">Today at 10:02 · 42:18 · 3 speakers</div></div>
+  <span class="ib" title="Show in Folder"><i class="ic i-fold"></i></span><span class="ib" data-doop-id="export" title="Export"><i class="ic i-share"></i></span><span class="ib dg" data-doop-id="delete" title="Delete"><i class="ic i-trash"></i></span>
+  <div class="wc"><span><i class="ic i-min"></i></span><span><i class="ic i-max" style="width:12px;height:12px"></i></span><span><i class="ic i-x"></i></span></div>
+ </header>
+ <div class="body">
+  <section class="stage">
+   <div class="vid">
+    <div><i class="av" style="background:#0A84FF">AR</i><span>Ana Ruiz</span></div>
+    <div class="on"><i class="av" style="background:#34A853">CL</i><span>Chen Ligan</span></div>
+    <div><i class="av" style="background:#AF52DE">S3</i><span>Speaker 3</span></div>
+    <div><i class="av" style="background:#FF9500">JK</i><span>Jonas Keller</span></div>
+   </div>
+   <div class="scr"><span style="color:var(--color-label)">12:11</span><div class="trk"><i class="p" style="width:13%"></i><i class="p" style="width:15.4%"></i><i style="width:32%"></i><i style="width:17.6%"></i><i style="width:11%"></i><i style="flex:1"></i><span class="knob" style="left:28%"></span></div><span>42:18</span></div>
+   <div class="tp"><span class="ib"><i class="ic i-vol"></i></span><span class="ib"><i class="ic i-cc"></i></span>
+    <div class="mid"><span class="ib"><i class="ic i-sb"></i></span><span class="play"><i class="ic i-play"></i></span><span class="ib"><i class="ic i-sf"></i></span></div>
+    <span class="ib" style="margin-left:30px"><i class="ic i-full"></i></span></div>
+   <div class="cap"><b>Chapters</b><span>From the summary</span></div>
+   <div class="chs">
+    <div class="ch"><time>00:00</time><b>Recorder fixes</b></div>
+    <div class="ch"><time>05:30</time><b>Library and orphan files</b></div>
+    <div class="ch on"><time>12:05</time><b>Export dialog for 0.6.1</b></div>
+    <div class="ch"><time>25:40</time><b>Model downloads</b></div>
+    <div class="ch"><time>33:15</time><b>Speaker library</b></div>
+    <div class="ch"><time>38:02</time><b>Release checklist</b></div>
+   </div>
+  </section>
+  <aside class="doc">
+   <div class="dtop">
+    <div class="seg"><span class="on">Transcript</span><span>Translation</span><span>Summary</span></div>
+    <div class="dtools"><span class="pop" title="Spoken language"><i class="ic i-wave"></i>English <em>detected</em><i class="ic i-down"></i></span><span class="grow"></span><span class="pop bare" title="Translate into"><i class="ic i-lang"></i>中文<i class="ic i-down"></i></span><span class="ib" style="margin-left:2px"><i class="ic i-search"></i></span></div>
+   </div>
+   <div class="lines">
+    <div class="ln"><i class="av" style="background:#0A84FF">AR</i><div><div class="who"><b>Ana Ruiz</b><time>11:52</time></div><p>And the library? Last week the orphan files banner showed up twice.</p><p class="zh">那媒体库呢？上周孤立文件的提示出现了两次。</p></div></div>
+    <div class="ln"><i class="av" style="background:#AF52DE">S3</i><div><div class="who"><b>Speaker 3</b><time>12:02</time></div><p>Fixed on Tuesday. It shows once now, under the list, with Add Back.</p><p class="zh">周二修好了。现在只在列表下方显示一次，带“重新加入”。</p></div></div>
+    <div class="ln on"><i class="av" style="background:#34A853">CL</i><div><div class="who"><b>Chen Ligan</b><time>12:09</time></div><p>So the export dialog is the last thing blocking 0.6.1.</p><p class="zh">所以导出对话框是 0.6.1 最后的阻碍。</p></div></div>
+    <div class="ln"><i class="av" style="background:#0A84FF">AR</i><div><div class="who"><b>Ana Ruiz</b><time>12:15</time></div><p>I'll take it and pair with you tomorrow morning.</p><p class="zh">我来做，明天上午和你结对。</p></div></div>
+    <div class="ln"><i class="av" style="background:#34A853">CL</i><div><div class="who"><b>Chen Ligan</b><time>12:24</time></div><p>Keep SRT and plain text, and drop the Word option for now.</p><p class="zh">保留 SRT 和纯文本，暂时去掉 Word 选项。</p></div></div>
+    <div class="ln"><i class="av" style="background:#0A84FF">AR</i><div><div class="who"><b>Ana Ruiz</b><time>12:31</time></div><p>Then the translation toggle goes into the same dialog?</p><p class="zh">那翻译开关也放进同一个对话框？</p></div></div>
+   </div>
+   <div class="df"><i class="ic i-cpu"></i>Transcribed on this computer · SenseVoice · 286 lines</div>
+  </aside>
+ </div>
+</main>
+</div>
+</body></html>

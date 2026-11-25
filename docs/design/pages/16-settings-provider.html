@@ -1,0 +1,99 @@
+<!doctype html><html><head><link rel="stylesheet" data-doop-webfonts href="https://fonts.googleapis.com/css2?family=Geist:wght@100..900&amp;family=Geist+Mono:wght@100..900&amp;display=swap"><style data-doop-tokens>:root{--color-window:#FFFFFF;--color-sidebar:#F4F4F6;--color-grouped:#F5F5F7;--color-cell:#FFFFFF;--color-fill:#EEEEF0;--color-selected:#E2E2E7;--color-label:#1D1D1F;--color-label2:#6E6E73;--color-label3:#86868B;--color-separator:#E5E5EA;--color-separator2:#D1D1D6;--color-accent:#007AFF;--color-accent-ink:#0062CC;--color-red:#FF3B30;--color-red-soft:#FFEBEA}
+:root[data-doop-theme="dark"],[data-doop-theme="dark"]{--color-window:#1C1C1E;--color-sidebar:#252527;--color-grouped:#1C1C1E;--color-cell:#2C2C2E;--color-fill:#323235;--color-selected:#3A3A3E;--color-label:#F5F5F7;--color-label2:#A1A1A6;--color-label3:#8D8D93;--color-separator:#38383A;--color-separator2:#48484A;--color-accent:#0A84FF;--color-accent-ink:#64AEFF;--color-red:#FF453A;--color-red-soft:#3B1715}</style><meta charset="utf-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%}
+body{font:13px/1.45 Geist,"Noto Sans SC",sans-serif;color:var(--color-label);background:var(--color-window);-webkit-font-smoothing:antialiased;overflow:hidden;font-variant-numeric:tabular-nums}
+.ic{display:inline-block;width:16px;height:16px;flex:none;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+.win{display:flex;height:100vh}.grow{flex:1;min-width:0}.row{display:flex;align-items:center}
+.sb{width:240px;flex:none;display:flex;flex-direction:column;background:var(--color-sidebar);border-right:1px solid var(--color-separator);padding:0 10px 10px}
+.sbh{height:52px;display:flex;align-items:center;padding:0 6px 0 10px}
+.wm{font-size:17px;font-weight:700;letter-spacing:-.5px}.wm:after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--color-accent);margin-left:2px}
+.sbh .ib{margin-left:auto}
+.sec{font-size:11px;font-weight:600;color:var(--color-label3);padding:16px 10px 4px}
+.ni{height:30px;display:flex;align-items:center;gap:9px;padding:0 10px;border-radius:8px;font-size:13px;margin-bottom:1px}
+.ni .ic{width:17px;height:17px;color:var(--color-accent)}.ni b{margin-left:auto;font-weight:400;font-size:12px;color:var(--color-label3)}
+.ni.on{background:var(--color-selected);font-weight:600}
+.rd{width:12px;height:12px;margin:0 2px 0 3px;border-radius:50%;background:var(--color-red);box-shadow:0 0 0 2.5px var(--color-red-soft);flex:none}
+.store{margin:6px 0 4px;padding:10px;border-radius:10px;background:var(--color-cell);box-shadow:0 0 0 .5px var(--color-separator);font-size:11.5px;color:var(--color-label2)}
+.store .row{justify-content:space-between}.store strong{font-weight:600;color:var(--color-label)}
+.bar{height:4px;border-radius:2px;background:var(--color-fill);overflow:hidden;margin-top:7px}.bar i{display:block;height:100%;background:var(--color-accent);border-radius:2px}
+.main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--color-grouped)}
+.tb{height:52px;flex:none;display:flex;align-items:center;justify-content:center;position:relative;border-bottom:1px solid var(--color-separator);background:var(--color-window)}
+.tt{position:absolute;left:20px;font-size:15px;font-weight:700;letter-spacing:-.2px}
+.wc{position:absolute;right:0;top:0;bottom:0;display:flex}.wc span{width:46px;display:grid;place-items:center;color:var(--color-label2)}.wc .ic{width:14px;height:14px}
+.tabs{display:flex;gap:4px}.tabs span{width:92px;height:44px;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11.5px;font-weight:500;color:var(--color-label2)}
+.tabs span .ic{width:19px;height:19px}.tabs .on{background:var(--color-fill);color:var(--color-accent-ink)}
+.ib{width:30px;height:30px;display:inline-grid;place-items:center;border-radius:8px;color:var(--color-label2);flex:none}
+.sw2{flex:1;min-height:0;display:flex}.sl{width:220px;flex:none;padding:14px 10px;border-right:1px solid var(--color-separator);background:var(--color-window);display:flex;flex-direction:column;gap:2px}
+.sl small{font-size:11px;font-weight:600;color:var(--color-label3);padding:2px 8px 6px}.sl span{height:32px;display:flex;align-items:center;gap:10px;padding:0 8px;border-radius:8px;font-size:13px}
+.sl span b{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:#fff;flex:none}.sl span b .ic{width:14px;height:14px}.sl .on{background:var(--color-accent);color:#fff;font-weight:600}
+.col{flex:1;min-width:0;max-width:676px;margin:0 auto;padding:22px 28px}
+.h1{font-size:22px;font-weight:700;letter-spacing:-.4px}.lead{font-size:13px;color:var(--color-label2);margin-top:2px}
+.gh{font-size:13px;font-weight:600;margin:20px 0 8px 4px}
+.grp{background:var(--color-cell);border-radius:12px;box-shadow:0 0 0 .5px var(--color-separator)}
+.gr{display:flex;align-items:center;gap:12px;min-height:46px;padding:8px 14px;position:relative}
+.gr+.gr:before{content:"";position:absolute;left:14px;right:0;top:0;height:1px;background:var(--color-separator)}
+.rt{font-size:13px;font-weight:500}.rd2{font-size:11.5px;color:var(--color-label3);margin-top:1px;line-height:1.4}
+.lbl{width:120px;flex:none;font-size:13px;font-weight:500}
+.fld{flex:1;height:30px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:7px;background:var(--color-grouped);box-shadow:inset 0 0 0 1px var(--color-separator);font:12.5px "Geist Mono",monospace;color:var(--color-label)}.fld .ic{width:14px;height:14px;color:var(--color-label3)}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.pt{padding:12px;border-radius:12px;background:var(--color-cell);box-shadow:0 0 0 .5px var(--color-separator);display:flex;flex-direction:column;gap:8px}
+.pt.on{box-shadow:0 0 0 2px var(--color-accent);background:var(--color-cell)}
+.pt img,.pt .lg{width:24px;height:24px;border-radius:6px}.pt .lg{display:grid;place-items:center;background:var(--color-fill);color:var(--color-label2)}
+.pt b{font-size:13px;font-weight:600}.pt span{font-size:11.5px;color:var(--color-label3);display:block}
+.pt .top{display:flex;justify-content:space-between;align-items:flex-start}.rad{width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--color-separator2)}.pt.on .rad{box-shadow:inset 0 0 0 5px var(--color-accent)}
+.sw{width:38px;height:22px;border-radius:11px;background:var(--color-separator2);position:relative;flex:none}.sw:after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.btn{height:26px;display:inline-flex;align-items:center;gap:5px;padding:0 12px;border-radius:999px;font-weight:500;font-size:12.5px;background:var(--color-fill);color:var(--color-label);white-space:nowrap}
+.btn.pri{height:30px;padding:0 18px;font-size:13px;background:var(--color-accent);color:#fff}
+.foot{display:flex;align-items:center;gap:10px;margin-top:16px}.foot p{flex:1;font-size:11.5px;color:var(--color-label3);line-height:1.4}
+.i-side{--i:url(https://api.iconify.design/lucide/panel-left.svg)}.i-lib{--i:url(https://api.iconify.design/lucide/library.svg)}.i-vid{--i:url(https://api.iconify.design/lucide/video.svg)}.i-imp{--i:url(https://api.iconify.design/lucide/import.svg)}.i-spk{--i:url(https://api.iconify.design/lucide/sparkles.svg)}.i-warn{--i:url(https://api.iconify.design/lucide/triangle-alert.svg)}.i-users{--i:url(https://api.iconify.design/lucide/users.svg)}.i-set{--i:url(https://api.iconify.design/lucide/settings.svg)}.i-min{--i:url(https://api.iconify.design/lucide/minus.svg)}.i-max{--i:url(https://api.iconify.design/lucide/square.svg)}.i-x{--i:url(https://api.iconify.design/lucide/x.svg)}.i-gen{--i:url(https://api.iconify.design/lucide/sliders-horizontal.svg)}.i-cc{--i:url(https://api.iconify.design/lucide/captions.svg)}.i-srv{--i:url(https://api.iconify.design/lucide/server.svg)}.i-key{--i:url(https://api.iconify.design/lucide/key-round.svg)}
+</style></head><body>
+<div class="win">
+<aside class="sb">
+ <div class="sbh"><span class="wm">ottr</span><span class="ib"><i class="ic i-side"></i></span></div>
+ <div class="ni" data-doop-id="nav-record"><span class="rd"></span>New Recording</div>
+ <div class="sec">Library</div>
+ <div class="ni" data-doop-id="nav-all"><i class="ic i-lib"></i>All Media<b>35</b></div>
+ <div class="ni"><i class="ic i-vid"></i>Recordings<b>29</b></div>
+ <div class="ni"><i class="ic i-imp"></i>Imports<b>6</b></div>
+ <div class="sec">Collections</div>
+ <div class="ni"><i class="ic i-spk"></i>Summaries<b>18</b></div>
+ <div class="ni"><i class="ic i-warn"></i>Needs Attention<b>1</b></div>
+ <div class="sec">People</div>
+ <div class="ni" data-doop-id="nav-speakers"><i class="ic i-users"></i>Speakers<b>12</b></div>
+ <div class="grow"></div>
+ <div class="store"><div class="row"><span>Storage</span><span><strong>182 GB</strong> available</span></div><div class="bar"><i style="width:64%"></i></div></div>
+ <div class="ni on" data-doop-id="nav-settings"><i class="ic i-set"></i>Settings</div>
+</aside>
+<main class="main">
+ <header class="tb">
+  <span class="tt">Settings</span>
+
+  <div class="wc"><span><i class="ic i-min"></i></span><span><i class="ic i-max" style="width:12px;height:12px"></i></span><span><i class="ic i-x"></i></span></div>
+ </header>
+ <div class="sw2"><nav class="sl" data-doop-id="settings-tabs"><small>Settings</small><span data-doop-id="tab-general" data-doop-on="click" data-doop-action="navigate:MpXmbnFl_s"><b style="background:#8E8E93"><i class="ic i-gen"></i></b>General</span><span data-doop-id="tab-transcription" data-doop-on="click" data-doop-action="navigate:aYiBlNcQVE"><b style="background:#007AFF"><i class="ic i-cc"></i></b>Transcription</span><span class="on"><b style="background:#AF52DE"><i class="ic i-srv"></i></b>Provider</span></nav>
+ <div class="col">
+  <div class="h1">Provider</div>
+  <div class="lead">Translation and summaries are made online, only when you ask for them.</div>
+  <div class="gh">Service</div>
+  <div class="tiles">
+   <div class="pt on"><div class="top"><img src="https://icons.duckduckgo.com/ip3/deepseek.com.ico" alt="DeepSeek"><span class="rad"></span></div><div><b>DeepSeek</b><span>api.deepseek.com</span></div></div>
+   <div class="pt"><div class="top"><img src="https://icons.duckduckgo.com/ip3/openrouter.ai.ico" alt="OpenRouter"><span class="rad"></span></div><div><b>OpenRouter</b><span>openrouter.ai</span></div></div>
+   <div class="pt"><div class="top"><img src="https://icons.duckduckgo.com/ip3/ollama.com.ico" alt="Ollama"><span class="rad"></span></div><div><b>Ollama</b><span>localhost:11434</span></div></div>
+   <div class="pt"><div class="top"><span class="lg"><i class="ic i-srv" style="width:14px;height:14px"></i></span><span class="rad"></span></div><div><b>Custom</b><span>OpenAI-compatible</span></div></div>
+  </div>
+  <div class="gh">Connection</div>
+  <div class="grp">
+   <div class="gr"><span class="lbl">API base URL</span><span class="fld">https://api.deepseek.com/v1</span></div>
+   <div class="gr"><span class="lbl">API key</span><span class="fld"><i class="ic i-key"></i>•••••••••••••••••••• 7f3a</span></div>
+   <div class="gr"><span class="lbl">Model</span><span class="fld">deepseek-chat</span></div>
+  </div>
+  <div class="gh">Imports and Prompts</div>
+  <div class="grp">
+   <div class="gr"><div class="grow"><div class="rt">Translate + summarize imports</div><div class="rd2">Imported files are translated and summarized too, as one job. Off by default: it spends the provider’s quota.</div></div><span class="sw"></span></div>
+   <div class="gr"><div class="grow"><div class="rt">Prompt templates</div><div class="rd2">Summary · Translation · Variables: {transcript}, {language}</div></div><span class="btn">Edit</span></div>
+  </div>
+  <div class="foot"><p>Ottr sends the transcript text, never the audio or video.</p><span class="btn pri" data-doop-id="save">Save</span></div>
+ </div>
+</main>
+</div>
+</body></html>
