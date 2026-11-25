@@ -293,17 +293,12 @@ func (a *App) transcriptTab(c *ui.Context, t *ui.Theme, m library.Media) {
 	} else if layoutOf(width) != "mid" {
 		ui.Row(c).FillWidth().Height(48).Shrink(0).Padding(0, 20).Gap(8).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.Separator).Children(func() {
-			ui.Text(c, a.tr("Spoken")).FontSize(12).TextColor(p.Label3)
 			a.spokenLanguageSelect(c, t, m)
 			ui.Spacer(c)
 			if a.transLoading || a.jobRunning(jobs.KindTranslate) {
 				ui.Spinner(c).Label(a.tr("Translating")).Size(12, 12)
 			}
-			ui.Text(c, a.trf("%s under lines", langName(a.trLang))).FontSize(12).TextColor(p.Label2).SingleLine()
-			on := a.showTranslation
-			if kit.Switch(c, t, &on, a.tr("Show translation")).Changed() {
-				a.setTranslationVisible(m, on)
-			}
+			a.translationTargetSelect(c, t, m)
 		})
 	}
 	translated := map[int64]string{}
@@ -519,26 +514,31 @@ func (a *App) searchBar(c *ui.Context, t *ui.Theme, m library.Media, hits []int6
 	})
 }
 
-// translationTargetSelect picks the language translations are shown in.
+// translationTargetSelect picks a target language, or Source language to
+// keep only the transcript. Picking a target also makes the translation visible.
 func (a *App) translationTargetSelect(c *ui.Context, t *ui.Theme, m library.Media) {
-	name := langName(a.trLang)
-	options := make([]kit.SelectOption[string], len(langs))
-	for i, l := range langs {
-		options[i] = kit.SelectOption[string]{Value: l.name, Label: l.name}
+	selected := ""
+	if a.showTranslation {
+		selected = a.trLang
 	}
-	kit.CompactSelect(c, t, &name, options, a.tr("Translate into"), 130, nil, func(choice string) {
-		for _, l := range langs {
-			if l.name == choice && l.code != a.trLang {
-				a.trLang = l.code
-				a.trans = translate.Translation{}
-				if !a.showTranslation {
-					// Picking a language is an explicit request to see it.
-					a.setTranslationVisible(m, true)
-					return
-				}
-				a.loadTranslation()
-			}
+	options := make([]kit.SelectOption[string], 0, len(langs)+1)
+	options = append(options, kit.SelectOption[string]{Value: "", Label: a.tr("Source language")})
+	for _, l := range langs {
+		options = append(options, kit.SelectOption[string]{Value: l.code, Label: l.name})
+	}
+	kit.CompactTextSelect(c, t, &selected, options, a.tr("Translate into"), 130, iconLanguages, func(code string) {
+		if code == "" {
+			a.setTranslationVisible(m, false)
+			return
 		}
+		if code == a.trLang && a.showTranslation {
+			return
+		}
+		if code != a.trLang {
+			a.trLang = code
+			a.trans = translate.Translation{}
+		}
+		a.setTranslationVisible(m, true)
 	})
 }
 
@@ -550,7 +550,7 @@ func (a *App) spokenLanguageSelect(c *ui.Context, t *ui.Theme, m library.Media) 
 	for i, name := range names {
 		options[i] = kit.SelectOption[string]{Value: name, Label: name}
 	}
-	kit.CompactSelect(c, t, &lang, options, a.tr("Spoken language"), 140, nil, func(choice string) {
+	kit.CompactSelect(c, t, &lang, options, a.tr("Spoken language"), 140, iconWaveform, func(choice string) {
 		for i, name := range names {
 			if name == choice && codes[i] != a.lang {
 				a.setLanguage(m.ID, codes[i])

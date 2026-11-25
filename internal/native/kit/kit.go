@@ -487,6 +487,11 @@ func CompactSelect[T comparable](c *ui.Context, t *ui.Theme, selected *T, option
 	selectBox(c, t, selected, options, accessibility, width, 30, icon, false, onChoose)
 }
 
+// CompactTextSelect is a toolbar select with no fill and an optional leading icon.
+func CompactTextSelect[T comparable](c *ui.Context, t *ui.Theme, selected *T, options []SelectOption[T], accessibility string, width float32, icon *ui.SVG, onChoose func(T)) {
+	selectBox(c, t, selected, options, accessibility, width, 30, icon, true, onChoose)
+}
+
 // TextSelect is a select drawn as its value alone, in the meta colour with a
 // small chevron: the device under an audio row's name.
 func TextSelect[T comparable](c *ui.Context, t *ui.Theme, selected *T, options []SelectOption[T], accessibility string, onChoose func(T)) {
@@ -507,6 +512,9 @@ func selectBox[T comparable](c *ui.Context, t *ui.Theme, selected *T, options []
 	}
 	if bare {
 		trigger.TextColor(p.Label3)
+		if icon != nil {
+			trigger.Padding(0, 6, 0, 4).TextColor(p.Label2)
+		}
 		if sel.Trigger.Hovered() {
 			trigger.TextColor(p.Label)
 		}
@@ -525,6 +533,9 @@ func selectBox[T comparable](c *ui.Context, t *ui.Theme, selected *T, options []
 			text := ui.Text(c, name).SingleLine().MinWidth(0).Tooltip(name)
 			if bare {
 				text.FontSize(11.5)
+				if icon != nil {
+					text.FontSize(13).Grow(1)
+				}
 			} else {
 				text.FontSize(13).Grow(1)
 			}
@@ -546,18 +557,23 @@ func selectBox[T comparable](c *ui.Context, t *ui.Theme, selected *T, options []
 		ui.Scroll(c).MaxHeight(320).Children(func() {
 			ui.Column(c).Children(func() {
 				for _, option := range options {
-					item := sel.Item(option.Value).Height(32).Padding(0, 8).Radius(RadiusControl).
+					selected := option.Value == *selected
+					item := sel.Item(option.Value).Height(36).Padding(0, 10).Radius(RadiusControl).
 						AlignItems(ui.Center).Gap(8)
 					switch {
 					case item.Highlighted():
 						item.Background(p.Hover)
-					case option.Value == *selected:
+					case selected:
 						item.Background(p.Grouped)
 					}
 					item.Children(func() {
-						ui.Text(c, option.Label).FontSize(13).TextColor(p.Label).SingleLine().Grow(1).MinWidth(0)
-						if option.Value == *selected {
-							ui.Icon(c, selectCheckIcon).FontSize(14).Shrink(0).TextColor(p.Label2)
+						ink := p.Label
+						if selected {
+							ink = p.AccentInk
+						}
+						ui.Text(c, option.Label).FontSize(13).TextColor(ink).SingleLine().Grow(1).MinWidth(0)
+						if selected {
+							ui.Icon(c, selectCheckIcon).FontSize(14).Shrink(0).TextColor(p.Accent)
 						}
 					})
 					if item.Clicked() {
