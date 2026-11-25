@@ -11,7 +11,8 @@
 // "IMAGE SAVED: <path>"). Without DOOP_CLIENT the frames are read from
 // .doop/frames/<frame id>.html, exported earlier (gitignored, local only).
 //
-// Screenshots are rendered by a local Chromium/Edge (DOOP_BROWSER, or msedge /
+// Screenshots are downloaded from DOOP_IMAGES when it is set; otherwise
+// they are rendered by a local Chromium/Edge (DOOP_BROWSER, or msedge /
 // chrome / chromium found on the machine). Where there is none, Doop renders
 // them itself with get_frame_screenshot, which is the canvas's own picture.
 
@@ -23,36 +24,34 @@ const root = path.resolve(__dirname, "../../../..");
 const doop = path.join(root, ".doop");
 const design = path.join(root, "docs/design");
 const shots = process.argv.includes("--shots");
-const agent = "Hark";
+const agent = "Devin";
 
 // page → frame id and size. Order follows the board: main window, playback
 // family, library states, settings, dialogs, responsive variants.
 const pages = [
-  ["01-recorder.html", "8Gr6-Ve2G5", 1280, 800],
-  ["02-recorder-dark.html", "VTN9T8_j04", 1280, 800],
-  ["03-recording.html", "y-8zMeAZZu", 1280, 800],
-  ["04-recording-dark.html", "Fgx6l8dRMT", 1280, 800],
-  ["05-transcribing.html", "7IAHHDxZVe", 1280, 800],
-  ["06-playback.html", "0oS1qcVm0G", 1280, 800],
-  ["07-playback-dark.html", "eDrrkXjejG", 1280, 800],
-  ["08-summary.html", "BHaEGh64p_", 1280, 800],
-  ["09-search.html", "aEhVbltVSK", 1280, 800],
-  ["10-library-grid.html", "Alz_JKGcah", 1280, 800],
-  ["11-library-empty.html", "qzEP255Sdt", 1280, 800],
-  ["12-settings-appearance.html", "K5zn4aFdP4", 1280, 800],
-  ["13-settings-transcription.html", "Ld93QswHO6", 1280, 800],
-  ["14-settings-provider.html", "oLhMUylrdm", 1280, 800],
-  ["15-settings-speakers.html", "oM7uRXDq4A", 1280, 800],
-  ["16-dialog-delete.html", "AwxltPO8hH", 440, 252],
-  ["17-dialog-export.html", "iovV_bKivj", 460, 452],
-  ["18-dialog-failed.html", "v364cb5VvV", 460, 256],
-  ["19-recorder-900.html", "-tyVG4qgpP", 900, 620],
-  ["20-recorder-420.html", "LY2G4tQbU7", 420, 800],
-  ["21-playback-900.html", "_DbSE_3soq", 900, 620],
-  ["22-playback-420.html", "yihV5ej8VG", 420, 800],
-  ["23-settings-transcription-download.html", "TjEwUnvB29", 1280, 800],
-  ["24-settings-transcription-first-run.html", "AwzHZjAGsR", 1280, 800],
-  ["25-first-run.html", "D4FeKkG6in", 1280, 800],
+  ["01-library.html", "fobaWNWPMB", 1280, 800],
+  ["02-new-recording.html", "z62rn8z_7v", 1280, 800],
+  ["03-new-recording-dark.html", "r3w58ep2Qk", 1280, 800],
+  ["04-recording.html", "z3GxeC-Aok", 1280, 800],
+  ["05-recording-dark.html", "U9bsbaZef7", 1280, 800],
+  ["06-transcribing.html", "DS0T3heu8d", 1280, 800],
+  ["07-playback.html", "FAKeezXKUx", 1280, 800],
+  ["08-playback-dark.html", "DcLWXblRWy", 1280, 800],
+  ["09-summary.html", "cbacxVdQm3", 1280, 800],
+  ["10-search.html", "yy0Xwz5xnM", 1280, 800],
+  ["11-library-grid.html", "mFDeUM3ggp", 1280, 800],
+  ["12-library-empty.html", "r2nR3grCOT", 1280, 800],
+  ["13-speakers.html", "ji_QyfvanP", 1280, 800],
+  ["14-settings-general.html", "MpXmbnFl_s", 1280, 800],
+  ["15-settings-transcription.html", "aYiBlNcQVE", 1280, 800],
+  ["16-settings-provider.html", "zs-NPvgU52", 1280, 800],
+  ["17-dialog-delete.html", "tWBglGo2i2", 400, 318],
+  ["18-dialog-export.html", "qfOsQ_saNz", 460, 520],
+  ["19-dialog-failed.html", "DWkDg1Q9p5", 420, 344],
+  ["20-new-recording-900.html", "WTDeiCufV0", 900, 620],
+  ["21-playback-900.html", "LbHz-RloCe", 900, 620],
+  ["22-library-420.html", "J0VaoclQFj", 420, 800],
+  ["23-playback-420.html", "mThLHBFlOF", 420, 800],
 ];
 
 const client = process.env.DOOP_CLIENT ? process.env.DOOP_CLIENT.split(" ").filter(Boolean) : null;
@@ -106,13 +105,20 @@ const browser =
   ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
    "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
    "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"].find((p) => fs.existsSync(p));
-if (!browser && !client) {
+if (!browser && !client && !process.env.DOOP_IMAGES) {
   console.error("no Chromium/Edge and no DOOP_CLIENT: set one to render screenshots");
   process.exit(1);
 }
 
 const render = (page, id, width, height, out) => {
   const target = path.join(design, "screens", out);
+  // DOOP_IMAGES is the canvas image base (https://<doop host>/i): its own
+  // render, with the hotlinked icons and fonts a file:// page cannot load.
+  if (process.env.DOOP_IMAGES) {
+    execFileSync("curl", ["-sfL", "--retry", "4", "--retry-delay", "8", "-o", target,
+      `${process.env.DOOP_IMAGES}/${id}.png?scale=1`]);
+    return;
+  }
   if (browser) {
     // The 420px pages pin their width: Chromium will not lay out below ~500px.
     let file = path.join(design, "pages", page);

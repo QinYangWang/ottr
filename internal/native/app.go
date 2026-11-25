@@ -35,16 +35,19 @@ type App struct {
 	Preview *capture.Previewer // the picture of the source, before recording
 	Prefs   *settings.Service  // what the window itself remembers
 
-	win          *mygo.Window
-	settingsOpen bool
-	settingsTab  int
+	win *mygo.Window
+	// sidebarToggled flips the sidebar from what the layout shows by default:
+	// hidden in the wide window, shown in the mid one.
+	sidebarToggled bool
+	settingsOpen   bool
+	settingsTab    int
 
 	theme    string // system | light | dark
 	language string // en | zh
 
-	// libraryOpen shows the library instead of the recorder where the window
-	// has room for one of them only (below wideMinWidth).
-	libraryOpen     bool
+	// recorderOpen shows the recorder (New Recording, or the live page) instead
+	// of the library, which is the home page.
+	recorderOpen    bool
 	libraryGridView bool
 	// filter is the library view the sidebar or a filter chip chose.
 	filter string
@@ -294,11 +297,11 @@ const (
 	wideMinWidth   = 1100
 	narrowMaxWidth = 560
 
-	sidebarWidth = 232
+	sidebarWidth = 240
 	railWidth    = 56
 	captureWidth = 360
-	docWidth     = 440 // the document panel of an item page
-	docWidthMid  = 344 // the same at 900 wide
+	docWidth     = 380 // the document panel of an item page
+	docWidthMid  = 320 // the same at 900 wide
 )
 
 // layoutOf names the layout a width gets.
@@ -315,8 +318,8 @@ func layoutOf(width float32) string {
 // toggleLibrary switches between the recorder and the library where only one
 // of them fits.
 func (a *App) toggleLibrary(float32) {
-	a.libraryOpen = !a.libraryOpen
-	if a.libraryOpen {
+	a.recorderOpen = !a.recorderOpen
+	if !a.recorderOpen {
 		a.closeDetail()
 		a.reload()
 	}
@@ -325,9 +328,9 @@ func (a *App) toggleLibrary(float32) {
 // ---------------------------------------------------------------- the view
 
 // TitleBarHeight is the strip the window controls sit in. The window is created
-// with a hidden title bar of this height (mygo.WindowOptions), and the view
-// draws its own bar there.
-const TitleBarHeight = 40
+// with a hidden title bar of this height (mygo.WindowOptions); every page draws
+// its own 52px toolbar there, and the sidebar its wordmark.
+const TitleBarHeight = kit.ToolbarHeight
 
 func (a *App) view(c *ui.Context) {
 	t := a.applyTheme(c)
@@ -337,54 +340,39 @@ func (a *App) view(c *ui.Context) {
 	a.frame(c, t)
 }
 
-// frame lays the window out for the state the view mirrored.
+// frame lays the window out for the state the view mirrored: the sidebar, if
+// the layout shows it, and the page chosen, with the tab bar under it in the
+// narrow window.
 func (a *App) frame(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
 	width, _ := c.Size()
 	layout := layoutOf(width)
-	ui.Column(c).Fill().Background(p.Paper).Children(func() {
-		a.titleBar(c, t)
-		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+	ui.Row(c).Fill().Background(p.Window).AlignItems(ui.Stretch).Children(func() {
+		if a.sidebarVisible(layout) {
+			a.navSidebar(c, t)
+		}
+		ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
 			m, detail := a.current()
 			switch {
 			case a.recording:
-				// The item page's shell, with the screen being recorded in it.
-				a.recordingPage(c, t)
+				a.recorderPage(c, t)
 			case a.onboarding:
 				a.onboardingPage(c, t)
-			case a.settingsOpen && layout == "wide":
-				a.navSidebar(c, t)
-				a.settingsPage(c, t)
 			case a.settingsOpen:
-				if layout != "narrow" {
-					a.rail(c, t)
-				}
-				a.settingsPane(c, t)
-			case detail:
-				if layout != "narrow" {
-					a.rail(c, t)
-				}
+				a.settingsPage(c, t)
+			case detail && !a.recording:
 				a.sessionPage(c, t, m)
-			case layout == "wide":
-				a.navSidebar(c, t)
+			case !a.recorderOpen:
 				a.libraryPage(c, t)
-				a.capturePanel(c, t)
-			case layout == "mid":
-				a.rail(c, t)
-				if a.libraryOpen {
-					a.libraryPage(c, t)
-				} else {
-					a.recorderPage(c, t)
-				}
 			default:
-				if a.libraryOpen {
-					a.libraryPage(c, t)
-				} else {
-					a.recorderPage(c, t)
-				}
+				a.recorderPage(c, t)
+			}
+			if layout == "narrow" {
+				a.tabBar(c, t)
 			}
 		})
 	})
+	a.recordShortcut(c)
 	if a.settingsOpen && c.Shortcut(0, ui.KeyEscape) {
 		a.closeSettings()
 	}
@@ -394,82 +382,39 @@ func (a *App) frame(c *ui.Context, t *ui.Theme) {
 	a.dialogs(c, t)
 }
 
-// titleBar is the window's own title bar, in the strip the window controls
-// sit in: the wordmark, a REC pill while recording, and drag room everywhere
-// else. The controls themselves are the system's, at the far right, so the bar
-// keeps their room free (ui.TitleBar).
-func (a *App) titleBar(c *ui.Context, t *ui.Theme) {
-	a.windowTitleBar(c, t, "", nil)
-}
-
-// windowTitleBar draws the title strip of a window: the wordmark, what the
-// window is when it is not the main one, and the tools of the page shown.
-func (a *App) windowTitleBar(c *ui.Context, t *ui.Theme, title string, tools func()) {
+// wordmark is the lowercase name with its blue dot.
+func wordmark(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
-	bar := c.TitleBar()
-	height := max(bar.Height, float32(TitleBarHeight))
-	ui.Row(c).Height(height).Shrink(0).AlignItems(ui.Center).
-		Padding(0, bar.Right+t.Space(2), 0, 16+bar.Left).
-		Background(p.Paper).BorderWidth(0, 0, 1, 0).BorderColor(p.Line).DragWindow().Children(func() {
-		wordmark(c, t)
-		if title != "" {
-			ui.Text(c, title).FontSize(12).TextColor(p.Ink3).Padding(0, 0, 0, 14).SingleLine()
-		}
-		ui.Spacer(c)
-		if tools != nil {
-			tools()
-		}
+	ui.Row(c).Label("Ottr").Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Text(c, "ottr").FontSize(17).FontWeight(700).LetterSpacing(-0.5).TextColor(p.Label)
+		ui.Box(c).Size(6, 6).Radius(3).Background(p.Accent).Margin(5, 0, 0, 0)
 	})
 }
 
-// wordmark is the lowercase name in the title bar.
-func wordmark(c *ui.Context, t *ui.Theme) {
-	ui.Text(c, "ottr").Label("Ottr").FontSize(15).FontWeight(600).LetterSpacing(-0.3).
-		TextColor(pal(t).Ink).Shrink(0)
-}
-
-// backButton is the way out of an inner page: an arrow alone when label is
-// empty, else the arrow and the page it goes to.
+// backButton is the way out of an inner page: the chevron alone when label is
+// empty, else the chevron and the page it goes to, in the accent.
 func (a *App) backButton(c *ui.Context, t *ui.Theme, label string) bool {
 	p := pal(t)
-	name := a.tr("Back")
+	name := a.tr("Back to library")
 	if label != "" {
 		name = a.tr("Back to ") + a.tr(label)
 	}
-	btn := ui.ButtonBase(c).Label(a.tr("Back")).Tooltip(name).Height(32).MinWidth(32).Center().
-		Radius(kit.RadiusControl).TextColor(p.Ink2).Cursor(ui.CursorPointer)
+	btn := ui.ButtonBase(c).Label(name).Tooltip(name).Height(30).MinWidth(30).Center().Shrink(0).
+		Radius(kit.RadiusControl).TextColor(p.Label2).Cursor(ui.CursorPointer)
 	if btn.Hovered() {
-		btn.Background(p.Hover).TextColor(p.Ink)
+		btn.Background(p.Hover).TextColor(p.Label)
 	}
 	btn.Children(func() {
 		if label == "" {
-			ui.Icon(c, iconBack).FontSize(18)
+			ui.Icon(c, iconBack).FontSize(20)
 			return
 		}
-		ui.Row(c).Gap(6).Padding(0, 8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconBack).FontSize(16)
-			ui.Text(c, label).FontSize(13)
+		ui.Row(c).Gap(2).Padding(0, 6, 0, 2).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, iconBack).FontSize(20).TextColor(p.Accent)
+			ui.Text(c, a.tr(label)).FontSize(14).TextColor(p.Accent)
 		})
 	})
 	return btn.Clicked()
-}
-
-// recordingPill is the strip that says a recording runs, and for how long. It
-// sits on the recording page, under the file being written.
-func (a *App) recordingPill(c *ui.Context, t *ui.Theme) {
-	label := a.tr("Recording")
-	if a.recordingPaused {
-		label = a.tr("Paused")
-	}
-	p := pal(t)
-	ui.Row(c).Padding(4, 10).Radius(9999).Gap(7).AlignItems(ui.Center).AlignSelf(ui.Start).
-		Background(p.RedSoft).Children(func() {
-		dot := ui.Box(c).Size(8, 8).Radius(4).Background(p.Red)
-		dot.Opacity(float32(0.35 + 0.65*dot.Loop("pulse", 1100*time.Millisecond, ui.EaseInOut)))
-		ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(p.RedInk)
-		mono(ui.Text(c, fmtClock(a.recordingElapsed().Milliseconds()))).FontSize(12).FontWeight(600).
-			TextColor(p.RedInk)
-	})
 }
 
 // fmtClock is a running clock, always with hours: 00:12:48.
@@ -837,7 +782,7 @@ func (a *App) banner(c *ui.Context, t *ui.Theme) {
 	ui.Overlay(c, func() {
 		row := ui.Row(c).Attach(ui.AnchorTop, ui.AnchorTop).Top(top).MaxWidth(680).
 			Padding(8, 8, 8, 14).Radius(kit.RadiusCard).Gap(12).AlignItems(ui.Center).
-			Background(p.Sheet).Border(1, p.Line).TextColor(p.Ink)
+			Background(p.Window).Border(1, p.Separator).TextColor(p.Label)
 		popoverShadow(row, t)
 		row.Children(func() {
 			ui.Icon(c, iconAlert).FontSize(16).TextColor(p.Red).Shrink(0)

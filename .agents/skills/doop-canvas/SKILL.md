@@ -35,7 +35,7 @@ stdin. The script caches each frame in `.doop/frames/<id>.html` (gitignored); wi
 (`DOOP_BROWSER`, or one found on the machine) and otherwise from Doop's own renderer
 (`get_frame_screenshot`), which is what the canvas shows anyway.
 
-The frame → page table (22 frames) lives at the top of `build.js`. When a frame is added
+The frame → page table (23 frames) lives at the top of `build.js`. When a frame is added
 or removed on the canvas, edit that table and the screen table in `docs/design/README.md`
 in the same change. Frames are generated from a small kit (tokens + helpers + one script
 per screen family) kept outside the repo; see the `ottr-redesign` skill for how.

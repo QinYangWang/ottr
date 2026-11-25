@@ -94,12 +94,12 @@ func (a *App) transcribingPanel(c *ui.Context, t *ui.Theme, m library.Media) {
 	a.speech.observe(job, now)
 	ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
 		ui.Column(c).Padding(16, 20, 20, 20).Gap(14).Children(func() {
-			ui.Column(c).FillWidth().Padding(14, 16).Gap(12).Radius(kit.RadiusPanel).Border(1, p.Line).
-				Background(p.Sheet).Children(func() {
+			ui.Column(c).FillWidth().Padding(14, 16).Gap(12).Radius(kit.RadiusPanel).Border(1, p.Separator).
+				Background(p.Window).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, a.tr("Processing on this computer")).FontSize(13.5).FontWeight(600).TextColor(p.Ink)
-						ui.Text(c, a.tr("Transcribing your recording")).FontSize(11.5).TextColor(p.Ink3)
+						ui.Text(c, a.tr("Processing on this computer")).FontSize(13.5).FontWeight(600).TextColor(p.Label)
+						ui.Text(c, a.tr("Transcribing your recording")).FontSize(11.5).TextColor(p.Label3)
 					})
 					if job.Running() {
 						if kit.Button(c, t, kit.Secondary, nil, a.tr("Cancel"), false).Label(a.tr("Stop this job")).Clicked() {
@@ -123,7 +123,7 @@ func (a *App) transcribingPanel(c *ui.Context, t *ui.Theme, m library.Media) {
 						if left, ok := a.speech.left(job, now); ok {
 							line += " · " + a.trf("about %s left", fmtLeft(left))
 						}
-						mono(ui.Text(c, line)).FontSize(11).TextColor(p.Ink3).SingleLine()
+						mono(ui.Text(c, line)).FontSize(11).TextColor(p.Label3).SingleLine()
 					})
 					ui.Column(c).FillWidth().Padding(4, 0, 0, 0).Children(func() {
 						for i, step := range transcribeSteps(job.Progress) {
@@ -135,7 +135,7 @@ func (a *App) transcribingPanel(c *ui.Context, t *ui.Theme, m library.Media) {
 					a.tr("On request · online provider"), false, nil)
 				a.pipelineStage(c, t, 3, a.tr("Summarize"), a.tr("On request"), false, nil)
 			})
-			ui.Text(c, a.tr("The transcript opens here when it is done.")).FontSize(11.5).TextColor(p.Ink3)
+			ui.Text(c, a.tr("The transcript opens here when it is done.")).FontSize(11.5).TextColor(p.Label3)
 			if a.provisionalID == m.ID && len(a.provisional) > 0 {
 				a.liveNote(c, t, a.tr("Live transcript shown until the full pass replaces it."))
 				a.provisionalLines(c, t, true)
@@ -150,9 +150,9 @@ func (a *App) pipelineStage(c *ui.Context, t *ui.Theme, n int, label, note strin
 	p := pal(t)
 	ui.Row(c.Key(n)).FillWidth().Gap(10).AlignItems(ui.Start).Children(func() {
 		num := ui.Column(c).Size(22, 22).Radius(kit.RadiusControl).Center().Shrink(0)
-		ink := p.Ink3
+		ink := p.Label3
 		if active {
-			num.Background(p.Amber)
+			num.Background(p.Accent)
 			ink = ui.Hex("#121417")
 		} else {
 			num.Background(p.Hover)
@@ -162,15 +162,15 @@ func (a *App) pipelineStage(c *ui.Context, t *ui.Theme, n int, label, note strin
 			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 				text := ui.Text(c, label).FontSize(13).SingleLine().Grow(1).MinWidth(0)
 				if active {
-					text.TextColor(p.Ink)
+					text.TextColor(p.Label)
 				} else {
-					text.TextColor(p.Ink3)
+					text.TextColor(p.Label3)
 				}
 				noteText := ui.Text(c, note).FontSize(11.5).SingleLine().Shrink(0)
 				if active {
-					mono(noteText).TextColor(p.Ink)
+					mono(noteText).TextColor(p.Label)
 				} else {
-					noteText.TextColor(p.Ink3)
+					noteText.TextColor(p.Label3)
 				}
 			})
 			if details != nil {
@@ -192,17 +192,17 @@ func (a *App) stepRow(c *ui.Context, t *ui.Theme, i int, step transcribeStep, jo
 				mark.Background(p.GreenSoft)
 				ui.Icon(c, iconCheck).FontSize(11).TextColor(p.Green)
 			case stepActive:
-				mark.Background(p.AmberSoft)
-				ui.Box(c).Size(6, 6).Radius(3).Background(p.Amber)
+				mark.Background(p.AccentSoft)
+				ui.Box(c).Size(6, 6).Radius(3).Background(p.Accent)
 			default:
 				mark.Background(p.Hover)
 			}
 		})
 		label := ui.Text(c, a.tr(step.label)).FontSize(12).Grow(1).SingleLine()
 		if step.state == stepQueued {
-			label.TextColor(p.Ink3)
+			label.TextColor(p.Label3)
 		} else {
-			label.TextColor(p.Ink2)
+			label.TextColor(p.Label2)
 		}
 		detail := ""
 		switch {
@@ -217,7 +217,7 @@ func (a *App) stepRow(c *ui.Context, t *ui.Theme, i int, step transcribeStep, jo
 			detail = a.trf("%d%%", int(asr.RecognizedShare(job.Progress)*100))
 		}
 		if detail != "" {
-			mono(ui.Text(c, detail)).FontSize(11).TextColor(p.Ink3)
+			mono(ui.Text(c, detail)).FontSize(11).TextColor(p.Label3)
 		}
 	})
 }
@@ -283,9 +283,9 @@ func (a *App) autoTranscribe(m library.Media) {
 func (a *App) liveNote(c *ui.Context, t *ui.Theme, text string) {
 	p := pal(t)
 	ui.Row(c).FillWidth().Padding(8, 12).Gap(8).AlignItems(ui.Center).Radius(kit.RadiusCard).
-		BorderStyle(ui.BorderDashed).Border(1, p.Line2).Background(p.Sunk).Children(func() {
-		ui.Icon(c, iconCaptions).FontSize(14).TextColor(p.Ink3)
-		ui.Text(c, text).FontSize(12).TextColor(p.Ink2)
+		BorderStyle(ui.BorderDashed).Border(1, p.Separator2).Background(p.Grouped).Children(func() {
+		ui.Icon(c, iconCaptions).FontSize(14).TextColor(p.Label3)
+		ui.Text(c, text).FontSize(12).TextColor(p.Label2)
 	})
 }
 
@@ -305,10 +305,10 @@ func (a *App) provisionalLines(c *ui.Context, t *ui.Theme, dimmed bool) {
 			kit.UnknownAvatar(c, t, 24)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Row(c).Gap(8).Children(func() {
-					ui.Text(c, a.tr("Unknown speaker")).FontSize(12).FontWeight(600).TextColor(p.Ink3)
-					mono(ui.Text(c, fmtDuration(line.at))).FontSize(11.5).TextColor(p.Ink3)
+					ui.Text(c, a.tr("Unknown speaker")).FontSize(12).FontWeight(600).TextColor(p.Label3)
+					mono(ui.Text(c, fmtDuration(line.at))).FontSize(11.5).TextColor(p.Label3)
 				})
-				ui.Text(c, line.text).FontSize(13).TextColor(p.Ink2)
+				ui.Text(c, line.text).FontSize(13).TextColor(p.Label2)
 			})
 		})
 	}
@@ -326,8 +326,8 @@ func (a *App) liveTranscriptTab(c *ui.Context, t *ui.Theme, m library.Media) {
 			})
 		})
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 20).Gap(8).AlignItems(ui.Center).
-			BorderWidth(1, 0, 0, 0).BorderColor(p.Line).Children(func() {
-			ui.Text(c, a.tr("No speakers yet.")).FontSize(11.5).TextColor(p.Ink3).Grow(1)
+			BorderWidth(1, 0, 0, 0).BorderColor(p.Separator).Children(func() {
+			ui.Text(c, a.tr("No speakers yet.")).FontSize(11.5).TextColor(p.Label3).Grow(1)
 			if kit.Button(c, t, kit.Secondary, iconRefresh, a.tr("Transcribe again"), false).Clicked() {
 				a.startTranscribe(m.ID)
 			}

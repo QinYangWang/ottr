@@ -13,6 +13,7 @@ func TestStartRecordingShowsSpinnerInButton(t *testing.T) {
 	a.sources = []capture.Source{{ID: "screen", Kind: "screen", Name: "Full screen"}}
 	a.pickSource()
 	a.busy = true
+	a.recorderOpen = true
 	tt := ui.NewTester(a.view, CompactWidth, CompactHeight)
 	tt.Frame()
 	if !tt.HasText("Starting…") || tt.HasText("Working…") {
@@ -26,6 +27,7 @@ func TestRecorderButtonsFollowTheDesign(t *testing.T) {
 	a, _ := newTestApp(t)
 	a.sources = []capture.Source{{ID: "screen", Kind: "screen", Name: "Full screen"}}
 	a.pickSource()
+	a.recorderOpen = true
 
 	tt := ui.NewTester(a.view, CompactWidth, CompactHeight)
 	tt.Frame()
@@ -37,7 +39,7 @@ func TestRecorderButtonsFollowTheDesign(t *testing.T) {
 			t.Errorf("the start bar has no %s button: %q", label, tt.Texts())
 		}
 	}
-	if !tt.HasText("Start recording") {
+	if !tt.HasText("Start Recording") {
 		t.Errorf("the start bar lost its primary button: %q", tt.Texts())
 	}
 }

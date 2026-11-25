@@ -16,11 +16,11 @@ import (
 // and playback. Submenus float left of the main item and never get clipped by
 // the main popover.
 func (a *App) subtitleSettingsMenu(c *ui.Context, t *ui.Theme, m *library.Media) {
-	button := ui.ButtonBase(c).Label(a.tr("Subtitle settings")).Tooltip(a.tr("Subtitle settings")).TextColor(pal(t).Ink2).
+	button := ui.ButtonBase(c).Label(a.tr("Subtitle settings")).Tooltip(a.tr("Subtitle settings")).TextColor(pal(t).Label2).
 		Size(32, 32).Center().Radius(kit.RadiusControl).Cursor(ui.CursorPointer)
 	button.Children(func() { ui.Icon(c, iconSliders).FontSize(16) })
 	if button.Hovered() || a.subtitleSettingsOpen {
-		button.Background(pal(t).Hover).TextColor(pal(t).Ink)
+		button.Background(pal(t).Hover).TextColor(pal(t).Label)
 	}
 	if button.Clicked() {
 		a.subtitleSettingsOpen = !a.subtitleSettingsOpen

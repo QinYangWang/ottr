@@ -35,10 +35,9 @@ var registerFonts = sync.OnceValue(func() error {
 	return nil
 })
 
-// themeFor maps the "studio console + highlighter" palette onto the colours
-// MyGo's own widgets read. The accent of ui.Theme is the ink, because that is
-// what fills a primary button, a checked control and a selected tab; the
-// highlighter amber is drawn by the app itself (kit.Palette).
+// themeFor maps the "Desk app" palette onto the colours MyGo's own widgets
+// read. The accent of ui.Theme is the system blue, which fills a primary
+// button, a checked control and a selected tab, as the app's own controls do.
 func themeFor(dark bool) *ui.Theme {
 	t := ui.LightTheme()
 	if dark {
@@ -50,25 +49,25 @@ func themeFor(dark bool) *ui.Theme {
 	t.Spacing = 4
 	t.FontSize = 13
 
-	t.Background = p.Sheet
-	t.Surface = p.Sunk
+	t.Background = p.Window
+	t.Surface = p.Fill
 	t.SurfaceHover = p.Hover
-	t.SurfacePressed = p.Line
-	t.Border = p.Line
-	t.Text = p.Ink
-	t.TextMuted = p.Ink3
+	t.SurfacePressed = p.Separator
+	t.Border = p.Separator
+	t.Text = p.Label
+	t.TextMuted = p.Label3
 	t.Accent = p.Btn
 	t.AccentHover = p.Btn.Mix(ui.RGB(128, 128, 128), 0.14)
 	t.AccentPressed = p.Btn.Mix(ui.RGB(128, 128, 128), 0.24)
 	t.AccentText = p.BtnInk
 	t.Danger = p.Red
-	t.Warning = p.Amber
+	t.Warning = p.Find
 	t.Success = p.Green
-	t.Selection = p.Amber.Alpha(0.35)
-	t.Focus = p.Amber
-	t.Inverse = p.Ink
-	t.InverseText = p.Sheet
-	t.Scrollbar = p.Ink.Alpha(0.18)
+	t.Selection = p.Accent.Alpha(0.28)
+	t.Focus = p.Accent
+	t.Inverse = p.Label
+	t.InverseText = p.Window
+	t.Scrollbar = p.Label.Alpha(0.18)
 	t.ScrollbarWidth = 6
 	return t
 }

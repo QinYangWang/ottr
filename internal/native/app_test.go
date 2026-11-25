@@ -495,9 +495,10 @@ func TestSourceCardsAndPicker(t *testing.T) {
 		t.Fatalf("the first display is not chosen by default: %q", a.sourceID)
 	}
 
+	a.recorderOpen = true
 	tt := ui.NewTester(a.view, 1100, 720)
 	tt.Frame()
-	if !tt.HasText("New capture") || !tt.HasText("System audio") {
+	if !tt.HasText("New Recording") || !tt.HasText("System audio") {
 		t.Fatalf("the capture panel says %q", tt.Texts())
 	}
 	if !tt.HasText("Full screen") || !tt.HasText("Window") || !tt.HasText("Microphone") {
@@ -571,9 +572,8 @@ func TestSourceCardsAndPicker(t *testing.T) {
 	}
 }
 
-// A recording takes the whole window over, in the item page's shell: the stage
-// with the live picture, the clock and the two controls, the facts, and the live
-// transcript beside it. The library comes back when the recording stops.
+// A recording takes the whole window over: the live transcript, the picture,
+// the clock and the two controls. The library comes back when the recording stops.
 func TestRecordingTakesTheWindow(t *testing.T) {
 	a, _ := newTestApp(t)
 	a.recording = true
@@ -587,7 +587,7 @@ func TestRecordingTakesTheWindow(t *testing.T) {
 	if tt.HasText("All media") {
 		t.Error("the library is still drawn beside the recording")
 	}
-	for _, want := range []string{a.recName, "Recording", "Pause", "Stop", "Live transcript", "System audio"} {
+	for _, want := range []string{a.recName, "Recording", "Pause", "Stop", "Live Captions", "System audio"} {
 		if !tt.HasText(want) {
 			t.Errorf("the recording page has no %q: %q", want, tt.Texts())
 		}
@@ -601,13 +601,12 @@ func TestCompactRecordingShowsTimerOnce(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		t := a.applyTheme(c)
 		ui.Column(c).Fill().Children(func() {
-			a.titleBar(c, t)
 			a.recorderPage(c, t)
 		})
 	}, CompactWidth, CompactHeight)
 	tt.Frame()
-	// The clock is shown once, on the recording page. Nothing else repeats it:
-	// the title bar no longer carries a REC pill.
+	// The clock is shown twice by design: in the toolbar's recording island and as
+	// the page's large clock. Nothing else repeats it.
 	count := 0
 	for _, text := range tt.Texts() {
 		if strings.HasSuffix(text, "0:23") {
@@ -617,7 +616,7 @@ func TestCompactRecordingShowsTimerOnce(t *testing.T) {
 			}
 		}
 	}
-	if count != 1 {
+	if count != 2 {
 		t.Fatalf("recording timer appears %d times: %q", count, tt.Texts())
 	}
 	preview, ok := tt.Find("Recording preview")
@@ -674,38 +673,39 @@ func TestMainWindowLayouts(t *testing.T) {
 
 	tt := ui.NewTester(a.view, WideWidth, WideHeight)
 	tt.Frame()
-	for _, want := range []string{"All media", "New capture", "standup", "Start recording", "Appearance"} {
+	for _, want := range []string{"All Media", "standup", "Record", "Settings"} {
 		if !tt.HasText(want) {
 			t.Fatalf("the wide window lacks %q: %q", want, tt.Texts())
 		}
 	}
 
+	a.recorderOpen = true
 	tt.SetSize(CompactWidth, CompactHeight)
 	tt.Frame()
-	if !tt.HasText("New capture") || tt.HasText("standup") {
+	if !tt.HasText("Start Recording") || tt.HasText("standup") {
 		t.Fatalf("the narrow window should show the recorder alone: %q", tt.Texts())
 	}
 	if err := tt.Click("Library"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("standup") || tt.HasText("New capture") {
+	if !tt.HasText("standup") || tt.HasText("Start Recording") {
 		t.Fatalf("the library button did not show the library: %q", tt.Texts())
 	}
 
 	tt.SetSize(900, 620)
-	a.libraryOpen = false
+	a.recorderOpen = true
 	tt.Frame()
 	// The recorder at 900 lists the last recording under it, but not the
 	// library itself.
-	if !tt.HasText("New capture") || !tt.HasText("Last recording") && !tt.HasText("LAST RECORDING") || tt.HasText("All media") {
+	if !tt.HasText("New Recording") || !tt.HasText("Last Recording") || tt.HasText("All Media") {
 		t.Fatalf("the 900px window should show the recorder: %q", tt.Texts())
 	}
 	if err := tt.Click("Library"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("standup") || !tt.HasText("All media") {
+	if !tt.HasText("standup") || !tt.HasText("All Media") {
 		t.Fatalf("the rail's library button did not show the library: %q", tt.Texts())
 	}
 
@@ -728,22 +728,23 @@ func TestMainWindowLayouts(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if _, onPage := tt.Find("Back to library"); onPage || !tt.HasText("All media") || !tt.HasText("standup") {
+	if _, onPage := tt.Find("Back to library"); onPage || !tt.HasText("All Media") || !tt.HasText("standup") {
 		t.Errorf("back did not return to the library: %q", tt.Texts())
 	}
 }
 
 func TestRecordingSettingsTab(t *testing.T) {
 	a, _ := newTestApp(t)
+	a.trLang = "en"
 	a.recording = true
 	a.startedAt = time.Now()
 	tt := ui.NewTester(func(c *ui.Context) {
 		a.recorderPage(c, a.applyTheme(c))
 	}, CompactWidth, CompactHeight)
 	tt.Frame()
-	// The live transcript's settings are two selects on the page itself: what it
-	// listens for and what it is translated into, without a menu between.
-	if !tt.HasText("Spoken language") || !tt.HasText("Translate into") {
+	// The redesign puts the live transcript's settings on the page itself:
+	// the spoken language and the translation, without a menu between.
+	if !tt.HasText("Spoken language") || !tt.HasText("Live Captions") {
 		t.Fatalf("the recording page has no live transcript settings: %q", tt.Texts())
 	}
 	if err := tt.Click("Spoken language"); err != nil {
@@ -762,13 +763,18 @@ func TestRecordingSettingsTab(t *testing.T) {
 	if a.defaultLanguage != "en" {
 		t.Errorf("choosing English left the spoken language %q", a.defaultLanguage)
 	}
-	if err := tt.Click("Translate into"); err != nil {
+	if err := tt.Click("Translate"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	label, ok := tt.Find("Translate into")
+	if !ok {
+		t.Fatal("the translation target select is missing")
+	}
+	tt.ClickAt(label.X+label.W+68, label.Y+label.H/2)
 	tt.Frame()
 	if !tt.HasText("Español") {
-		t.Errorf("the translation targets stop at %q", tt.Texts())
+		t.Errorf("the translation targets stop at %q (enabled=%v target=%q)", tt.Texts(), a.liveTranslate, a.trLang)
 	}
 }
 
@@ -912,3 +918,37 @@ func TestTranscriptTabShowsTheLiveLines(t *testing.T) {
 	}
 }
 
+// The sidebar hidden with its own toggle comes back from the toolbar's.
+func TestSidebarHidesAndComesBack(t *testing.T) {
+	a, _ := newTestApp(t)
+	tt := ui.NewTester(a.view, WideWidth, WideHeight)
+	tt.Frame()
+	if err := tt.Click("Hide Sidebar"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("Needs Attention") {
+		t.Fatalf("the sidebar did not hide: %q", tt.Texts())
+	}
+	if err := tt.Click("Show Sidebar"); err != nil {
+		t.Fatalf("no way back to the sidebar: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("Needs Attention") {
+		t.Fatalf("the sidebar did not come back: %q", tt.Texts())
+	}
+}
+
+// Settings lists its sections beside the page, not as tabs in the toolbar.
+func TestSettingsSectionList(t *testing.T) {
+	a, _ := newTestApp(t)
+	tt := settingsTester(a, 0, WideWidth, WideHeight)
+	tt.Frame()
+	if err := tt.Click("Provider"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.settingsTab != 2 || !tt.HasText("API base URL") {
+		t.Fatalf("the section list did not open Provider: %q", tt.Texts())
+	}
+}

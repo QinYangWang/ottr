@@ -11,24 +11,6 @@ import (
 	"ottr/internal/native/kit"
 )
 
-// capturePanel is the 360px panel docked at the right of the wide window: a
-// new capture. While a recording runs the whole window is its page.
-func (a *App) capturePanel(c *ui.Context, t *ui.Theme) {
-	p := pal(t)
-	ui.Column(c).Width(captureWidth).Shrink(0).FillHeight().MinHeight(0).
-		Background(p.Sheet).BorderWidth(0, 0, 0, 1).BorderColor(p.Line).Children(func() {
-		a.captureHead(c, t, false)
-		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(16, 20, 20, 20).Gap(12).Children(func() {
-				a.sourceSection(c, t)
-				a.audioSection(c, t)
-			})
-		})
-		a.startFooter(c, t, true)
-	})
-	a.recordShortcut(c)
-}
-
 // recordShortcut starts a recording with Ctrl Shift R, and stops one.
 func (a *App) recordShortcut(c *ui.Context) {
 	if !c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyR) {
@@ -41,50 +23,19 @@ func (a *App) recordShortcut(c *ui.Context) {
 	a.startRecording()
 }
 
-// captureHead is "New capture" and its shortcut; the narrow window adds the
-// way to the library.
-func (a *App) captureHead(c *ui.Context, t *ui.Theme, withLibrary bool) {
-	p := pal(t)
-	ui.Row(c).FillWidth().Height(52).Shrink(0).Padding(0, 20).Gap(4).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.Line).Children(func() {
-		ui.Text(c, a.tr("New capture")).FontSize(15).FontWeight(600).TextColor(p.Ink).Grow(1)
-		for _, key := range []string{"Ctrl", "Shift", "R"} {
-			kit.Kbd(c, t, key)
-		}
-		if withLibrary {
-			ui.Box(c).Width(8)
-			width, _ := c.Size()
-			kit.IconButton(c, t, iconLibrary, a.tr("Library"), func() { a.toggleLibrary(width) })
-		}
-	})
-}
-
-// sourceSection is what to record: the four source tiles, the picture of
-// what is chosen, and the display or window select.
-func (a *App) sourceSection(c *ui.Context, t *ui.Theme) {
-	p := pal(t)
-	if len(a.sources) == 0 {
-		ui.Text(c, a.tr("Nothing can be recorded on this system yet.")).FontSize(13).TextColor(p.Ink3)
-		return
-	}
-	a.sourceCards(c, t)
-	a.sourcePreview(c, t)
-	a.sourceSelect(c, t)
-}
-
 // audioSection is the sounds a recording takes and what happens while it
 // runs.
 func (a *App) audioSection(c *ui.Context, t *ui.Theme) {
 	if len(a.sources) == 0 {
 		return
 	}
-	ui.Column(c).FillWidth().Gap(8).Padding(6, 0, 0, 0).Children(func() {
-		kit.Label(c, t, a.tr("Audio"))
+	ui.Column(c).FillWidth().Gap(8).Children(func() {
+		kit.Label(c, t, a.tr("Audio")).Padding(0, 0, 0, 4)
 		a.audioRow(c, t, &a.speaker, a.speakers, iconSpeaker, "System audio")
 		a.audioRow(c, t, &a.microphone, a.microphones, iconMic, "Microphone")
 	})
-	ui.Column(c).FillWidth().Gap(8).Padding(6, 0, 0, 0).Children(func() {
-		kit.Label(c, t, a.tr("While recording"))
+	ui.Column(c).FillWidth().Gap(8).Padding(14, 0, 0, 0).Children(func() {
+		kit.Label(c, t, a.tr("While Recording")).Padding(0, 0, 0, 4)
 		a.liveRow(c, t)
 		if a.canTranslateLive() {
 			a.translateRow(c, t)
@@ -94,66 +45,29 @@ func (a *App) audioSection(c *ui.Context, t *ui.Theme) {
 
 // liveRow chooses the live transcript of the next recording: the model, or
 // none. It is offered whenever the build can recognize speech while recording.
-// liveRow chooses the language the next recording's live transcript listens
-// for, or none. Which model does the listening is set once, in Settings ▸
-// Transcription.
 func (a *App) liveRow(c *ui.Context, t *ui.Theme) {
 	if a.Rec == nil || a.Rec.Live == nil && a.liveStarter == nil {
 		return
 	}
-	names, codes := a.langChoices()
-	off := a.tr("Disabled")
-	current := off
-	if !a.liveOff {
-		current = a.langLabel(a.defaultLanguage)
+	model := ""
+	if a.MM != nil {
+		model = shortModel(a.MM.CurrentName())
 	}
-	options := make([]kit.SelectOption[string], 0, len(names)+1)
-	options = append(options, kit.SelectOption[string]{Value: off, Label: off})
-	for _, name := range names {
-		options = append(options, kit.SelectOption[string]{Value: name, Label: name})
+	if model == "" {
+		model = a.tr("On")
 	}
-	kit.Select(c, t, &current, options, a.tr("Live transcript"), a.tr("Live transcript language"), iconCaptions, func(choice string) {
-		if choice == off {
-			a.setLive(false)
-			return
-		}
-		for i, name := range names {
-			if name != choice {
-				continue
-			}
-			a.setLive(true)
-			if codes[i] != a.defaultLanguage {
-				a.setDefaultLanguage(codes[i], nil)
-			}
-		}
-	})
+	on := !a.liveOff
+	options := []kit.SelectOption[bool]{{Value: false, Label: a.tr("Disabled")}, {Value: true, Label: model}}
+	kit.Select(c, t, &on, options, a.tr("Live transcript"), a.tr("Live transcript"), iconCaptions, a.setLive)
 }
 
 // translateRow chooses the language live speech is translated into, or none.
-// translateRow chooses what the spoken words are translated into, or none.
 func (a *App) translateRow(c *ui.Context, t *ui.Theme) {
-	off := a.tr("Disabled")
-	current := off
-	if a.liveTranslate {
-		current = langName(a.trLang)
-	}
-	options := make([]kit.SelectOption[string], 0, len(langs)+1)
-	options = append(options, kit.SelectOption[string]{Value: off, Label: off})
-	for _, l := range langs {
-		options = append(options, kit.SelectOption[string]{Value: l.name, Label: l.name})
-	}
-	kit.Select(c, t, &current, options, a.tr("Translate"), a.tr("Translate into"), iconLanguages, func(choice string) {
-		if choice == off {
-			a.liveTranslate = false
-			a.restartLiveTranslation()
-			return
-		}
-		for _, l := range langs {
-			if l.name == choice {
-				a.trLang, a.liveTranslate = l.code, true
-				a.restartLiveTranslation()
-			}
-		}
+	on := a.liveTranslate
+	options := []kit.SelectOption[bool]{{Value: false, Label: a.tr("Disabled")}, {Value: true, Label: langName(a.trLang)}}
+	kit.Select(c, t, &on, options, a.tr("Translate"), a.tr("Translate"), iconLanguages, func(on bool) {
+		a.liveTranslate = on
+		a.restartLiveTranslation()
 	})
 }
 
@@ -209,10 +123,17 @@ type sourceCard struct {
 	soon    bool   // not built yet
 }
 
-// sourceCards lays the four tiles out in one row.
+// sourceCards is the source bar: Full Screen, Window, and Area and Camera,
+// which are not built yet, as tiles in one floating capsule.
 func (a *App) sourceCards(c *ui.Context, t *ui.Theme) {
+	p := pal(t)
 	cards := a.sourceCardsOf(a.sources)
-	ui.Row(c).FillWidth().Gap(6).Children(func() {
+	bar := ui.Row(c).Padding(4).Gap(2).Radius(14).Background(p.Cell)
+	if t.Dark {
+		bar.Background(ui.Hex("#3A3A3C"))
+	}
+	kit.DialogShadow(bar, t)
+	bar.Children(func() {
 		for _, card := range cards {
 			a.sourceCard(c, t, card)
 		}
@@ -220,46 +141,40 @@ func (a *App) sourceCards(c *ui.Context, t *ui.Theme) {
 }
 
 // sourceCardHeight is the height every tile takes, so that the row lines up.
-const sourceCardHeight = 58
+const sourceCardHeight = 52
 
 func (a *App) sourceCard(c *ui.Context, t *ui.Theme, card sourceCard) {
 	p := pal(t)
 	card.label = a.tr(card.label)
 	card.blocked = a.tr(card.blocked)
-	btn := ui.ButtonBase(c.Key(card.label)).Label(card.label).Grow(1).Width(0).MinWidth(0).
-		Height(sourceCardHeight).Radius(kit.RadiusCard).Center().Background(p.Sheet)
+	btn := ui.ButtonBase(c.Key(card.label)).Label(card.label).Width(96).Height(sourceCardHeight).
+		Radius(kit.RadiusCard).Center()
+	ink := p.Label2
 	switch {
-	case card.soon:
-		btn.Disabled(true).Tooltip(card.blocked).BorderStyle(ui.BorderDashed).Border(1, p.Line2)
-	case card.blocked != "":
-		btn.Disabled(true).Tooltip(card.blocked).Border(1, p.Line)
+	case card.soon || card.blocked != "":
+		btn.Disabled(true).Tooltip(card.blocked)
+		ink = p.Label4
 	case card.chosen:
-		btn.Border(1, p.Ink).InsetShadow(0, 0, 0, 1, p.Ink).Cursor(ui.CursorPointer)
+		btn.Background(p.AccentSoft).Cursor(ui.CursorPointer)
+		ink = p.AccentInk
 	default:
-		btn.Border(1, p.Line2).Cursor(ui.CursorPointer)
+		btn.Cursor(ui.CursorPointer)
 		if btn.Hovered() {
 			btn.Background(p.Hover)
 		}
 	}
 	btn.Children(func() {
-		ink := p.Ink2
-		switch {
-		case card.chosen:
-			ink = p.Ink
-		case card.soon || card.blocked != "":
-			ink = p.Ink4
-		}
 		ui.Column(c).AlignItems(ui.Center).Gap(4).Children(func() {
-			ui.Icon(c, card.icon).FontSize(18).TextColor(ink)
-			text := ui.Text(c, card.label).FontSize(11.5).TextColor(ink).SingleLine()
-			if card.chosen {
-				text.FontWeight(500)
-			}
+			ui.Icon(c, card.icon).FontSize(19).TextColor(ink)
+			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, card.label).FontSize(11.5).FontWeight(500).TextColor(ink).SingleLine()
+				if card.soon {
+					ui.Row(c).Height(15).Padding(0, 5).Radius(kit.RadiusPill).Background(p.Fill).Center().Children(func() {
+						ui.Text(c, a.tr("SOON")).FontSize(8.5).FontWeight(600).LetterSpacing(0.3).TextColor(p.Label3)
+					})
+				}
+			})
 		})
-		if card.soon {
-			mono(ui.Text(c, a.tr("SOON"))).FontSize(8.5).LetterSpacing(0.4).TextColor(p.Ink3).
-				Attach(ui.AnchorTopRight, ui.AnchorTopRight).Top(3).Right(5)
-		}
 	})
 	if !card.soon && card.blocked == "" && btn.Clicked() {
 		a.chooseSource(card.id)
@@ -275,10 +190,10 @@ func (a *App) sourcePreview(c *ui.Context, t *ui.Theme) {
 		label += " · " + strings.ReplaceAll(detail, "x", "×")
 	}
 	box := ui.Column(c).Label(a.tr("Source preview")).FillWidth().AspectRatio(16.0 / 9.0).
-		Radius(kit.RadiusCard).Background(p.Media)
+		Radius(kit.RadiusCard).Clip().Background(p.Media)
 	box.Children(func() {
 		if a.preview != nil {
-			ui.Image(c, a.preview).Fit(ui.Contain).Grow(1).Radius(kit.RadiusCard)
+			ui.Image(c, a.preview).Fit(ui.Contain).Grow(1)
 		} else {
 			ui.Column(c).Grow(1).Center().Padding(12).Gap(8).Children(func() {
 				ui.Icon(c, iconScreen).FontSize(26).TextColor(onMedia()).Opacity(0.6)
@@ -303,84 +218,95 @@ func (a *App) sourcePreview(c *ui.Context, t *ui.Theme) {
 	})
 }
 
-// startFooter is the button that begins a recording, always in reach at the
-// bottom of the panel.
+// startFooter is the red Start Recording capsule and the screenshot button,
+// always in reach at the bottom of the form, with what live text is worth.
 func (a *App) startFooter(c *ui.Context, t *ui.Theme, wide bool) {
 	p := pal(t)
 	if len(a.sources) == 0 {
 		return
 	}
-	pad := float32(20)
+	pad := float32(16)
 	if wide {
-		pad = 20
+		pad = 0
 	}
-	ui.Row(c).FillWidth().Shrink(0).Padding(14, pad).Gap(8).AlignItems(ui.Center).
-		BorderWidth(1, 0, 0, 0).BorderColor(p.Line).Background(p.Sheet).Children(func() {
-		start := ui.ButtonBase(c).Label(a.tr("Start recording")).Disabled(a.busy).Grow(1).Height(44).
-			Radius(kit.RadiusControl).Background(p.Btn).Center().Cursor(ui.CursorPointer)
-		if start.Hovered() && !a.busy {
-			start.Background(p.Btn.Mix(ui.RGB(128, 128, 128), 0.14))
-		}
-		start.Children(func() {
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				if a.busy {
-					ui.Spinner(c).Label(a.tr("Starting")).Size(14, 14)
-					ui.Text(c, a.tr("Starting…")).FontSize(14).FontWeight(600).TextColor(p.BtnInk)
-					return
-				}
-				ui.Box(c).Size(10, 10).Radius(5).Background(p.Red)
-				ui.Text(c, a.tr("Start recording")).FontSize(14).FontWeight(600).TextColor(p.BtnInk)
-			})
+	ui.Column(c).FillWidth().Shrink(0).Padding(14, pad, 20, pad).Gap(10).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			label := a.tr("Start Recording")
+			if a.busy {
+				label = a.tr("Starting…")
+			}
+			start := recordButton(c, t, label, true).Grow(1).Disabled(a.busy)
+			if start.Clicked() && !a.busy {
+				a.startRecording()
+			}
 		})
-		if start.Clicked() {
-			a.startRecording()
-		}
-		if !wide {
-			kit.RoundButton(c, t, iconSettings, a.tr("Settings"), func() {
-				a.settingsTab = 0
-				a.openSettings()
-			})
+		if a.Rec != nil && (a.Rec.Live != nil || a.liveStarter != nil) && !a.liveOff {
+			ui.Text(c, a.tr("Live captions are a draft. After you stop, Ottr transcribes the whole file again on this computer.")).
+				FontSize(11.5).TextColor(p.Label3)
 		}
 	})
 }
 
-// recorderPage is the recorder where the window has room for one page: the
-// capture form, or the live panel while recording.
+// recorderPage is New Recording: the picture of the source with the source bar
+// floating under it, and beside it (under it when narrow) the form of what the
+// recording takes; the live page while recording.
 func (a *App) recorderPage(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
 	width, _ := c.Size()
-	narrow := layoutOf(width) == "narrow"
-	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Background(p.Sheet).Children(func() {
+	layout := layoutOf(width)
+	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Background(p.Grouped).Children(func() {
 		if a.recording {
-			a.recordingPage(c, t)
+			a.livePage(c, t, layout)
 			return
 		}
-		a.captureHead(c, t, narrow)
-		if narrow {
-			ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-				ui.Column(c).Padding(14, 20, 20, 20).Gap(12).Children(func() {
-					a.sourceSection(c, t)
-					a.audioSection(c, t)
-				})
+		a.toolbar(c, t, func() {
+			if layout != "narrow" {
+				toolbarTitle(c, t, a.tr("New Recording"), a.tr("Choose what to record, then press Start"))
+			}
+		}, func() {
+			if layout == "wide" {
+				for _, key := range []string{"Ctrl", "Shift", "R"} {
+					kit.Kbd(c, t, key)
+				}
+			}
+			if layout == "mid" && kit.Button(c, t, kit.Secondary, iconLibrary, a.tr("Library"), false).Clicked() {
+				a.recorderOpen = false
+				a.reload()
+			}
+		})
+		if len(a.sources) == 0 {
+			ui.Column(c).Grow(1).Center().Padding(24).Children(func() {
+				ui.Text(c, a.tr("Nothing can be recorded on this system yet.")).FontSize(13).TextColor(p.Label3)
 			})
-		} else {
-			ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-				ui.Scroll(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-					ui.Column(c).Padding(16, 24, 20, 24).Gap(12).Children(func() {
-						a.sourceSection(c, t)
-					})
-				})
-				ui.Scroll(c).Grow(1).Basis(0).MinWidth(0).BorderWidth(0, 0, 0, 1).BorderColor(p.Line).Children(func() {
-					ui.Column(c).Padding(16, 24, 20, 24).Gap(12).Children(func() {
-						a.audioSection(c, t)
-						a.lastRecording(c, t)
-					})
-				})
-			})
+			return
 		}
-		a.startFooter(c, t, false)
+		if layout == "narrow" {
+			ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
+				ui.Column(c).Padding(16).Gap(14).Children(func() {
+					a.sourceStage(c, t)
+					a.captureForm(c, t)
+				})
+			})
+			a.startFooter(c, t, false)
+			return
+		}
+		formWidth := float32(captureWidth)
+		if layout == "mid" {
+			formWidth = 300
+		}
+		ui.Row(c).Grow(1).MinHeight(0).Padding(22, 24, 0, 24).Gap(24).AlignItems(ui.Stretch).Children(func() {
+			ui.Scroll(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+				ui.Column(c).FillWidth().Gap(14).Padding(0, 0, 24, 0).Children(func() {
+					a.sourceStage(c, t)
+					a.lastRecording(c, t)
+				})
+			})
+			ui.Column(c).Width(formWidth).Shrink(0).FillHeight().Children(func() {
+				ui.Scroll(c).Grow(1).MinHeight(0).Children(func() { a.captureForm(c, t) })
+				a.startFooter(c, t, true)
+			})
+		})
 	})
-	a.recordShortcut(c)
 }
 
 // lastRecording is the newest recording, a step away from the recorder.
@@ -396,24 +322,47 @@ func (a *App) lastRecording(c *ui.Context, t *ui.Theme) {
 		return
 	}
 	p := pal(t)
-	ui.Column(c).FillWidth().Gap(8).Padding(6, 0, 0, 0).Children(func() {
-		kit.Label(c, t, a.tr("Last recording"))
+	ui.Column(c).FillWidth().Gap(8).Padding(12, 0, 0, 0).Children(func() {
+		kit.Label(c, t, a.tr("Last Recording")).Padding(0, 0, 0, 4)
 		row := ui.ButtonBase(c).Label(last.Name).FillWidth().Padding(10, 12).Gap(12).AlignItems(ui.Center).
-			Radius(kit.RadiusCard).Border(1, p.Line).Background(p.Sheet).Cursor(ui.CursorPointer)
+			Justify(ui.Start).Radius(kit.RadiusPanel).Border(1, p.Separator).Background(p.Cell).Cursor(ui.CursorPointer)
 		if row.Hovered() {
-			row.Background(p.Sunk)
+			row.Background(p.Hover)
 		}
 		row.Children(func() {
 			ui.Column(c).Width(72).Shrink(0).Children(func() { a.mediaThumb(c, t, last) })
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, last.Name).FontSize(13).FontWeight(500).SingleLine()
+				ui.Text(c, last.Name).FontSize(13).FontWeight(600).SingleLine()
 				ui.Text(c, a.dayGroup(time.Now(), last.CreatedAt)+" "+last.CreatedAt.Local().Format("15:04")+
-					" · "+durationOrDash(last)).FontSize(11.5).TextColor(p.Ink3).SingleLine()
+					" · "+durationOrDash(last)).FontSize(11.5).TextColor(p.Label3).SingleLine()
 			})
-			ui.Icon(c, iconChevronRight).FontSize(16).TextColor(p.Ink3)
+			ui.Icon(c, iconChevronRight).FontSize(16).TextColor(p.Label3)
 		})
 		if row.Clicked() {
 			a.openDetail(last.ID)
 		}
+	})
+}
+
+// sourceStage is what will be recorded: the picture, the source bar floating
+// over its bottom edge, and the line under it.
+func (a *App) sourceStage(c *ui.Context, t *ui.Theme) {
+	p := pal(t)
+	ui.Column(c).FillWidth().AlignItems(ui.Center).Children(func() {
+		a.sourcePreview(c, t)
+		ui.Row(c).Margin(-26, 0, 0, 0).Children(func() { a.sourceCards(c, t) })
+		ui.Text(c, a.tr("The picture above is what will be recorded.")).FontSize(12).TextColor(p.Label3).
+			Padding(12, 0, 0, 0).SingleLine()
+	})
+}
+
+// captureForm is the inset form beside the picture: the display or window,
+// the two sounds, and what happens while recording.
+func (a *App) captureForm(c *ui.Context, t *ui.Theme) {
+	ui.Column(c).FillWidth().Gap(8).Children(func() {
+		kit.Label(c, t, a.tr("Source")).Padding(0, 0, 0, 4)
+		a.sourceSelect(c, t)
+		ui.Box(c).Height(8)
+		a.audioSection(c, t)
 	})
 }
