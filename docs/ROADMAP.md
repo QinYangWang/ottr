@@ -300,33 +300,26 @@ The Doop frames of 2026-11-06 show two things with no code behind them:
 
 ## 17. Redesign gaps between the canvas and the window — `partial`
 
-The window follows the "studio console + highlighter" canvas of 2026-11-06
-(tokens, fonts, layout at 1280 / 900 / 420, every screen in
-[docs/design](design/README.md)). These parts of the frames have no code
-behind them yet, or are drawn differently:
+The window follows the "Desk app" canvas of 2026-11-25 (tokens, kit, sidebar, toolbar and
+island, library, New Recording, live page, item page, Settings tabs, dialogs, the 900 and 420
+layouts; [docs/design](design/README.md)). These parts of the frames are drawn differently or
+have no code behind them yet:
 
-- **Live level meters.** The live panel draws green level bars beside
-  System audio; the capture service reports no audio level, so Go shows the
-  device name alone.
-- **Recording size and format.** The live panel says "1.4 GB · 1080p30"; Go
-  shows the resolution only.
-- **Monitor names.** The display select reads "Display 1 — DELL U2723QE";
-  the capture backend names displays by number only.
-- **中文 flag and "Has 中文" filter.** Rows of translated media carry an amber
-  中文 chip and the library has a "Has 中文" chip; translations are not
-  counted per media in the library query, so neither exists.
-- **Speed chip.** The transport's "1×" chip: the player has no playback rate.
-- **Automatic translate and summarize after a recording.** The pipeline card
-  runs translation and summary on their own after transcription; Go runs
-  them on request (and for imports only when the Provider switch is on).
-- **Provider tiles.** The canvas offers Free online / OpenAI-compatible /
-  Custom AI model; Go offers the DeepSeek, OpenRouter, Ollama and Custom
-  presets. The key "Works" check and **Re-check** button are not built.
-- **Row hover actions.** The canvas shows a trash icon on the hovered row;
-  Go keeps delete in the row's ⋯ menu.
+- **Screenshot button.** The New Recording frames show a screenshot button beside Start
+  Recording; the capture service has no still-image call, so the window leaves it out.
+- **Form rows.** The canvas sets the display, audio and live rows as label-left,
+  pop-up-right rows of inset groups; Go draws full-width pop-ups with a leading icon under
+  each group heading, and keeps selects where the canvas draws switches.
+- **Translation segment.** The canvas document panel has three segments (Transcript,
+  Translation, Summary); Go has two, with the translation under each transcript line.
+- **Chapter cards under the player.** Chapters live in the Summary tab; under the player Go
+  shows the facts strip.
+- **Monitor names, live level meters, recording size.** Not reported by the capture service.
+- **The provider "Works" check, speaker merge and search** are not built.
+- **Accent choice.** Blue is fixed; macOS-style accent colours are not offered.
 
-When one of these is built, change the frame first if the code differs from
-it, then remove the line here.
+When one of these is built, change the frame first if the code differs from it, then remove
+the line here.
 
 ---
 
