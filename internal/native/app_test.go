@@ -105,17 +105,35 @@ func TestWindowShowsTranscript(t *testing.T) {
 	}
 	tt.Frame()
 	a.trans.Segments = []translate.TranslationSegment{{SegmentID: a.segs[0].ID, TranslatedText: "translated first line"}}
-	a.transLang = a.trLang
-	if err := tt.Click("Subtitle settings"); err != nil {
+	a.trLang, a.transLang = "en", "en"
+	if err := tt.Click("Close search"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.Click("Translation"); err != nil {
+	if !tt.HasText("Source language") {
+		t.Fatalf("translation is not a source-language select: %q", tt.Texts())
+	}
+	if err := tt.Click("Translate into"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("English"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if !tt.HasText("translated first line") {
-		t.Fatalf("the translation switch did not merge translated rows: %q", tt.Texts())
+		t.Fatalf("choosing a target did not merge translated rows: %q", tt.Texts())
+	}
+	if err := tt.Click("Translate into"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Source language"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.showTranslation || tt.HasText("translated first line") {
+		t.Fatal("Source language did not hide the translation")
 	}
 	// The other tabs ask for what they need rather than showing nothing.
 	if err := tt.Click("Summary"); err != nil {
