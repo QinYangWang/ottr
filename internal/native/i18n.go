@@ -375,6 +375,7 @@ var zhCN = map[string]string{
 	"Search the transcript":         "搜索转写",
 	"Search titles and transcripts": "搜索标题和转写",
 	"Show translation":              "显示翻译",
+	"Source language":               "源语言",
 	"Source preview":                "来源预览",
 	"Spoken":                        "口语",
 	"Still image, no transcript.":   "静态图片，没有转写。",
