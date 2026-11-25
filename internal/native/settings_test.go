@@ -17,7 +17,7 @@ func TestProviderSettingsSaveBothServices(t *testing.T) {
 	a, _ := newTestApp(t)
 	tt := settingsTester(a, 2, WideWidth, 1100)
 	tt.Frame()
-	for _, section := range []string{"Appearance", "Transcription", "Provider", "Speakers"} {
+	for _, section := range []string{"General", "Transcription", "Provider", "Speakers"} {
 		if !tt.HasText(section) {
 			t.Fatalf("Settings has no %q page: %q", section, tt.Texts())
 		}

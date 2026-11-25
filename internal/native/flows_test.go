@@ -85,7 +85,7 @@ func TestDayGroupAndShortDir(t *testing.T) {
 			t.Errorf("dayGroup(%v) = %q, want %q", tc.at, got, tc.want)
 		}
 	}
-	if got := a.groupLabel("Today"); got != "TODAY" {
+	if got := a.groupLabel("Today"); got != "Today" {
 		t.Errorf("groupLabel = %q", got)
 	}
 	if got := shortDir(filepath.Join("a", "Videos", "Ottr")); got != "Videos › Ottr" {
@@ -284,9 +284,9 @@ func TestSummaryTab(t *testing.T) {
 	}
 	tt := ui.NewTester(a.view, 1280, 800)
 	waitFor(t, tt, "The team planned the release.")
-	// Section labels are set in capitals (kit.Label).
-	for _, want := range []string{"deepseek-chat", "CHAPTERS", "0:08", "Export dialog blocker",
-		"ACTION ITEMS", "Fix the dialog", "The one thing blocking us."} {
+	// Section labels are set as written (kit.Label).
+	for _, want := range []string{"deepseek-chat", "Chapters", "0:08", "Export dialog blocker",
+		"Action items", "Fix the dialog", "The one thing blocking us."} {
 		if !tt.HasText(want) {
 			t.Errorf("the summary lacks %q: %q", want, tt.Texts())
 		}
@@ -316,10 +316,10 @@ func TestSettingsBackToLibrary(t *testing.T) {
 	a, _ := newTestApp(t)
 	tt := settingsTester(a, 0, WideWidth, WideHeight)
 	tt.Frame()
-	if !tt.HasText("Appearance") {
+	if !tt.HasText("General") {
 		t.Fatalf("Settings is not open: %q", tt.Texts())
 	}
-	if err := tt.Click("Library"); err != nil {
+	if err := tt.Click("All Media"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
