@@ -12,41 +12,51 @@ import (
 	"ottr/internal/native/kit"
 )
 
-// modal is a dialog of the system: a sheet of the given width over a dimmed
-// window, 22px padding, a 12px radius and the one shadow. Clicking outside
-// it or Escape sets *open to false.
 func (a *App) modal(c *ui.Context, t *ui.Theme, open *bool, width float32, build func()) {
 	p := pal(t)
 	ui.DialogBase(c, open, func(back, panel ui.Element) {
-		back.Background(ui.RGBA(10, 12, 14, 0.45))
-		panel.Width(width).Padding(22).Gap(16).
-			Radius(kit.RadiusPanel).Background(p.Sheet).Border(1, p.Line)
+		back.Background(ui.RGBA(0, 0, 0, 0.32))
+		panel.Width(width).Padding(24, 22, 20, 22).Gap(14).
+			Radius(kit.RadiusDialog).Background(p.Cell).Border(1, p.Separator)
 		kit.DialogShadow(panel, t)
 		build()
 	})
 }
 
-// dialogHead is the top of a dialog: a 36px tinted tile with its icon, the
-// title and what it means, and a close button when close is set.
+// dialogHead is the top of a dialog. An alert (an icon and no close button)
+// is centred, macOS style: a 52px tinted tile, the title and what it means. A
+// sheet (a close button) has its title on the left and the close on the right.
 func dialogHead(c *ui.Context, t *ui.Theme, icon *ui.SVG, danger bool, title, detail string, close *bool) {
 	p := pal(t)
-	ui.Row(c).FillWidth().Gap(14).AlignItems(ui.Start).Children(func() {
-		if icon != nil {
-			fill, ink := p.AmberSoft, p.AmberInk
+	if icon != nil && close == nil {
+		ui.Column(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
+			fill, ink := p.AccentSoft, p.AccentInk
 			if danger {
 				fill, ink = p.RedSoft, p.Red
 			}
-			ui.Column(c).Size(36, 36).Radius(kit.RadiusCard).Center().Shrink(0).Background(fill).
-				Children(func() { ui.Icon(c, icon).FontSize(18).TextColor(ink) })
-		}
-		ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-			ui.Text(c, title).FontSize(16).FontWeight(600).TextColor(p.Ink)
+			ui.Column(c).Size(52, 52).Radius(14).Center().Shrink(0).Background(fill).Margin(0, 0, 10, 0).
+				Children(func() { ui.Icon(c, icon).FontSize(26).TextColor(ink) })
+			ui.Text(c, title).FontSize(15).FontWeight(700).LetterSpacing(-0.2).TextColor(p.Label).TextAlign(ui.Center)
 			if detail != "" {
-				ui.Text(c, detail).FontSize(13).TextColor(p.Ink2)
+				ui.Text(c, detail).FontSize(12.5).TextColor(p.Label2).TextAlign(ui.Center)
+			}
+		})
+		return
+	}
+	ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Start).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Text(c, title).FontSize(16).FontWeight(700).LetterSpacing(-0.2).TextColor(p.Label)
+			if detail != "" {
+				ui.Text(c, detail).FontSize(12).TextColor(p.Label3)
 			}
 		})
 		if close != nil {
-			kit.IconButton(c, t, iconClose, "Close", func() { *close = false })
+			btn := ui.ButtonBase(c).Label("Close").Tooltip("Close").Size(26, 26).Radius(13).Center().Shrink(0).
+				Background(p.Fill).TextColor(p.Label2).Cursor(ui.CursorPointer)
+			btn.Children(func() { ui.Icon(c, iconClose).FontSize(13) })
+			if btn.Clicked() {
+				*close = false
+			}
 		}
 	})
 }
@@ -95,14 +105,14 @@ func (a *App) deleteDialog(c *ui.Context, t *ui.Theme) {
 		}
 		dialogHead(c, t, iconTrash, true, title, detail, nil)
 		ui.Row(c).FillWidth().Gap(10).Padding(10, 12).Radius(kit.RadiusCard).
-			Background(p.Sunk).Border(1, p.Line).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconFilm).FontSize(16).TextColor(p.Ink3)
+			Background(p.Grouped).Border(1, p.Separator).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, iconFilm).FontSize(16).TextColor(p.Label3)
 			ui.Text(c, m.Name).FontSize(13).FontWeight(500).SingleLine().Grow(1).MinWidth(0)
 			facts := durationOrDash(m)
 			if m.Size > 0 {
 				facts += " · " + fmtSize(m.Size)
 			}
-			mono(ui.Text(c, facts)).FontSize(11.5).TextColor(p.Ink3)
+			mono(ui.Text(c, facts)).FontSize(11.5).TextColor(p.Label3)
 		})
 		if m.TranscriptStatus == "done" {
 			ui.Checkbox(c, &a.keepText, a.tr("Keep the transcript as a .txt file"))
@@ -194,7 +204,7 @@ func (a *App) exportDialog(c *ui.Context, t *ui.Theme) {
 		switch a.exportKind {
 		case 1:
 			if len(a.trans.Segments) == 0 {
-				ui.Text(c, a.tr("Translate the transcript first")).FontSize(13).TextColor(p.Ink3).
+				ui.Text(c, a.tr("Translate the transcript first")).FontSize(13).TextColor(p.Label3).
 					Padding(12, 0)
 			}
 			ui.Column(c).FillWidth().Gap(6).Children(func() {
@@ -205,7 +215,7 @@ func (a *App) exportDialog(c *ui.Context, t *ui.Theme) {
 			ext = strings.TrimPrefix(a.exportTransFormat, "bilingual_")
 		case 2:
 			if a.sum.ContentMarkdown == "" {
-				ui.Text(c, a.tr("Generate the summary first")).FontSize(13).TextColor(p.Ink3).Padding(12, 0)
+				ui.Text(c, a.tr("Generate the summary first")).FontSize(13).TextColor(p.Label3).Padding(12, 0)
 			}
 			md := "md"
 			a.formatOption(c, t, &md, "md", "Markdown", ".md · overview, chapters, key points")
@@ -236,8 +246,8 @@ func (a *App) exportDialog(c *ui.Context, t *ui.Theme) {
 		}
 		a.dialogFooter(c, t, func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
-				ui.Icon(c, iconFolderOpen).FontSize(14).TextColor(p.Ink3)
-				ui.Text(c, shortDir(filepath.Dir(m.Path))).FontSize(12).TextColor(p.Ink3).SingleLine().
+				ui.Icon(c, iconFolderOpen).FontSize(14).TextColor(p.Label3)
+				ui.Text(c, shortDir(filepath.Dir(m.Path))).FontSize(12).TextColor(p.Label3).SingleLine().
 					MinWidth(0).Tooltip(filepath.Dir(m.Path))
 			})
 		}, func() {
@@ -269,9 +279,9 @@ func (a *App) exportKinds(c *ui.Context, t *ui.Theme) {
 			seg := ui.ButtonBase(c.Key(i)).Label(a.tr(name)).Role(ui.RoleTab).Checked(a.exportKind == i).
 				Grow(1).Width(0).FillHeight().Radius(kit.RadiusControl).Center().Cursor(ui.CursorPointer)
 			if a.exportKind == i {
-				seg.Background(p.Sheet).Border(1, p.Line).TextColor(p.Ink)
+				seg.Background(p.Window).Border(1, p.Separator).TextColor(p.Label)
 			} else {
-				seg.TextColor(p.Ink2)
+				seg.TextColor(p.Label2)
 			}
 			seg.Children(func() { ui.Text(c, a.tr(name)).FontSize(13).FontWeight(500) })
 			if seg.Clicked() {
@@ -287,20 +297,20 @@ func (a *App) formatOption(c *ui.Context, t *ui.Theme, chosen *string, ext, name
 	on := *chosen == ext
 	card := ui.ButtonBase(c.Key(ext)).Label(a.tr(name)).Role(ui.RoleRadio).Checked(on).
 		FillWidth().Padding(10, 14).Gap(14).Radius(kit.RadiusCard).AlignItems(ui.Center).
-		Cursor(ui.CursorPointer).Background(p.Sheet)
+		Cursor(ui.CursorPointer).Background(p.Window)
 	if on {
-		card.Border(1, p.Ink).InsetShadow(0, 0, 0, 1, p.Ink)
+		card.Border(1, p.Accent).InsetShadow(0, 0, 0, 2, p.Accent)
 	} else {
-		card.Border(1, p.Line)
+		card.Border(1, p.Separator)
 		if card.Hovered() {
-			card.Background(p.Sunk)
+			card.Background(p.Grouped)
 		}
 	}
 	card.Children(func() {
 		radio(c, t, on)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, a.tr(name)).FontSize(13).FontWeight(500).TextColor(p.Ink)
-			mono(ui.Text(c, a.tr(detail))).FontSize(11).TextColor(p.Ink3).SingleLine()
+			ui.Text(c, a.tr(name)).FontSize(13).FontWeight(500).TextColor(p.Label)
+			mono(ui.Text(c, a.tr(detail))).FontSize(11).TextColor(p.Label3).SingleLine()
 		})
 	})
 	if card.Clicked() {
@@ -313,10 +323,10 @@ func radio(c *ui.Context, t *ui.Theme, on bool) {
 	p := pal(t)
 	mark := ui.Column(c).Size(16, 16).Radius(8).Center().Shrink(0)
 	if on {
-		mark.Background(p.Ink).Children(func() { ui.Box(c).Size(6, 6).Radius(3).Background(p.Sheet) })
+		mark.Background(p.Label).Children(func() { ui.Box(c).Size(6, 6).Radius(3).Background(p.Window) })
 		return
 	}
-	mark.Border(1, p.Line2).Background(p.Sheet)
+	mark.Border(1, p.Separator2).Background(p.Window)
 }
 
 // exportSwitch is one option row; why, when set, says why it is off.
@@ -324,10 +334,10 @@ func (a *App) exportSwitch(c *ui.Context, t *ui.Theme, label string, on *bool, w
 	p := pal(t)
 	label = a.tr(label)
 	ui.Row(c.Key(label)).FillWidth().Padding(6, 0).AlignItems(ui.Center).Children(func() {
-		text := ui.Text(c, label).FontSize(13).TextColor(p.Ink).Grow(1)
+		text := ui.Text(c, label).FontSize(13).TextColor(p.Label).Grow(1)
 		sw := kit.Switch(c, t, on, label)
 		if why != "" {
-			text.TextColor(p.Ink4)
+			text.TextColor(p.Label4)
 			sw.Disabled(true).Tooltip(why)
 		}
 	})
@@ -399,8 +409,8 @@ func (a *App) failedDialog(c *ui.Context, t *ui.Theme) {
 		}
 		dialogHead(c, t, iconAlertTriangle, true, a.tr("Transcription failed"), strings.Join(meta, " · "), nil)
 		if a.failedJob.Error != "" {
-			mono(ui.Text(c, a.failedJob.Error)).FontSize(11.5).TextColor(p.Ink).Selectable().
-				Padding(10, 12).Radius(kit.RadiusControl).Background(p.Sunk).Border(1, p.Line).FillWidth()
+			mono(ui.Text(c, a.failedJob.Error)).FontSize(11.5).TextColor(p.Label).Selectable().
+				Padding(10, 12).Radius(kit.RadiusControl).Background(p.Grouped).Border(1, p.Separator).FillWidth()
 		}
 		detail := a.trf("“%s” could not be transcribed. The video is safe — only the text is missing.", m.Name)
 		if at, ok := stoppedAt(a.failedJob, m); ok {
@@ -408,7 +418,7 @@ func (a *App) failedDialog(c *ui.Context, t *ui.Theme) {
 				m.Name, fmtDuration(at), fmtDuration(m.DurationMs))
 		}
 		ui.Text(c, detail+" "+a.tr("Check that system audio or the microphone was on while recording, or try another model in Settings › Transcription.")).
-			FontSize(12.5).TextColor(p.Ink2)
+			FontSize(12.5).TextColor(p.Label2)
 		a.dialogFooter(c, t, func() {
 			if kit.Button(c, t, kit.Ghost, nil, a.tr("Dismiss"), false).Clicked() {
 				a.failedOpen = false

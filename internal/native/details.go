@@ -74,10 +74,7 @@ func (a *App) dayGroup(now, at time.Time) string {
 
 // groupLabel is a list heading as it is shown: capitals in English.
 func (a *App) groupLabel(group string) string {
-	if a.language == "zh" {
-		return group
-	}
-	return strings.ToUpper(group)
+	return group
 }
 
 // failedNote is the red part of a failed recording's line: where its

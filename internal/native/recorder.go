@@ -10,61 +10,6 @@ import (
 	"ottr/internal/native/kit"
 )
 
-// livePanel is the capture panel while recording: the clock, what is heard,
-// Pause and Stop, and the live transcript with its translation under each
-// final line. full lays it out as the whole window (the narrow layout), with
-// the picture of what is recorded on top.
-func (a *App) livePanel(c *ui.Context, t *ui.Theme, full bool) {
-	p := pal(t)
-	ui.Column(c).Fill().MinHeight(0).Background(p.Sheet).Children(func() {
-		ui.Column(c).FillWidth().Shrink(0).Padding(18, 20, 16, 20).Gap(12).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.Line).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				label := a.tr("Recording")
-				if a.recordingPaused {
-					label = a.tr("Paused")
-				}
-				kit.Chip(c, t, kit.ChipRec, label)
-				ui.Text(c, a.liveSourceLine()).FontSize(12).TextColor(p.Ink3).SingleLine().MinWidth(0)
-				ui.Spacer(c)
-				if a.busy {
-					ui.Spinner(c).Label(a.tr("Finishing")).Size(14, 14)
-				}
-			})
-			ui.Row(c).AlignItems(ui.End).Gap(8).Children(func() {
-				mono(ui.Text(c, fmtClock(a.recordingElapsed().Milliseconds()))).FontSize(34).
-					FontWeight(500).LetterSpacing(-0.5).TextColor(p.Ink).Grow(1)
-				if a.previewW > 0 {
-					mono(ui.Text(c, a.trf("%dp", a.previewH))).FontSize(11.5).TextColor(p.Ink3).
-						Padding(0, 0, 6, 0)
-				}
-			})
-			if full {
-				a.recordingStage(c, t)
-			}
-			ui.Column(c).Gap(4).Children(func() {
-				a.liveSoundRow(c, t, iconSpeaker, iconSpeaker, "System audio", a.speaker)
-				a.liveSoundRow(c, t, iconMic, iconMicOff, "Microphone", a.microphone)
-			})
-			ui.Row(c).FillWidth().Gap(8).Children(func() {
-				pauseLabel, pauseIcon := a.tr("Pause"), iconPause
-				if a.recordingPaused {
-					pauseLabel, pauseIcon = a.tr("Resume"), iconPlay
-				}
-				if kit.Button(c, t, kit.Secondary, pauseIcon, pauseLabel, true).Grow(1).Basis(0).
-					Disabled(a.busy).Clicked() && !a.busy {
-					a.Rec.SetPaused(!a.recordingPaused)
-				}
-				if kit.Button(c, t, kit.Danger, iconStop, a.tr("Stop"), true).Grow(1).Basis(0).
-					Disabled(a.busy).Clicked() && !a.busy {
-					a.stopRecording(false)
-				}
-			})
-		})
-		a.liveTranscript(c, t)
-	})
-}
-
 // liveSourceLine is what is recorded, said briefly: "Display 1 · System audio".
 func (a *App) liveSourceLine() string {
 	parts := []string{a.sourceName()}
@@ -80,14 +25,14 @@ func (a *App) liveSourceLine() string {
 // liveSoundRow is one sound the recording takes, or Off.
 func (a *App) liveSoundRow(c *ui.Context, t *ui.Theme, icon, offIcon *ui.SVG, label string, device capture.AudioDevice) {
 	p := pal(t)
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		glyph, value := icon, device.Name
+	ui.Row(c).FillWidth().Height(40).Padding(0, 12).Gap(10).AlignItems(ui.Center).Children(func() {
+		glyph, value, ink := icon, device.Name, p.Label2
 		if device.ID == "" {
-			glyph, value = offIcon, a.tr("Off")
+			glyph, value, ink = offIcon, a.tr("Off"), p.Label4
 		}
-		ui.Icon(c, glyph).FontSize(14).TextColor(p.Ink3)
-		ui.Text(c, a.tr(label)).FontSize(11.5).TextColor(p.Ink3).Width(84).SingleLine()
-		ui.Text(c, value).FontSize(11.5).TextColor(p.Ink2).SingleLine().MinWidth(0)
+		ui.Icon(c, glyph).FontSize(16).TextColor(p.Accent)
+		ui.Text(c, a.tr(label)).FontSize(13).TextColor(p.Label).Grow(1).SingleLine()
+		ui.Text(c, value).FontSize(12.5).TextColor(ink).SingleLine().MinWidth(0).Shrink(1)
 	})
 }
 
@@ -117,8 +62,11 @@ func (a *App) recordingStage(c *ui.Context, t *ui.Theme) {
 func (a *App) liveTranscript(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
 	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Row(c).FillWidth().Padding(14, 20, 6, 20).Gap(6).AlignItems(ui.Center).Children(func() {
-			kit.Label(c, t, a.tr("Live transcript")).Grow(1)
+		ui.Row(c).FillWidth().Padding(12, 20).Gap(8).AlignItems(ui.Center).
+			BorderWidth(0, 0, 1, 0).BorderColor(p.Separator).Children(func() {
+			ui.Text(c, a.tr("Live Captions")).FontSize(15).FontWeight(700).LetterSpacing(-0.2).TextColor(p.Label)
+			kit.Chip(c, t, kit.ChipAccent, a.tr("Draft"))
+			ui.Spacer(c)
 			if a.canTranslateLive() {
 				a.liveTranslateChip(c, t)
 			}
@@ -138,23 +86,23 @@ func (a *App) liveTranscript(c *ui.Context, t *ui.Theme) {
 					a.liveLineRow(c.Key(line.utterance), t, line, a.liveTrans[line.utterance].translated)
 				}
 				if len(a.late) == 0 {
-					ui.Text(c, a.tr("Listening for audio…")).FontSize(13).TextColor(p.Ink3)
+					ui.Text(c, a.tr("Listening for audio…")).FontSize(13).TextColor(p.Label3)
 				} else if shown == 0 {
-					ui.Text(c, a.tr("Nothing matches that search.")).FontSize(13).TextColor(p.Ink3)
+					ui.Text(c, a.tr("Nothing matches that search.")).FontSize(13).TextColor(p.Label3)
 				}
 				if a.liveWarn != "" {
-					ui.Text(c, a.liveWarn).FontSize(11.5).TextColor(p.Ink3)
+					ui.Text(c, a.liveWarn).FontSize(11.5).TextColor(p.Label3)
 				}
 				if a.liveTransErr != "" {
-					ui.Text(c, a.liveTransErr).FontSize(11.5).TextColor(p.Ink3)
+					ui.Text(c, a.liveTransErr).FontSize(11.5).TextColor(p.Label3)
 				}
 			})
 		})
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 20).Gap(8).AlignItems(ui.Start).
-			BorderWidth(1, 0, 0, 0).BorderColor(p.Line).Children(func() {
-			ui.Icon(c, iconCPU).FontSize(14).TextColor(p.Ink3).Shrink(0)
+			BorderWidth(1, 0, 0, 0).BorderColor(p.Separator).Children(func() {
+			ui.Icon(c, iconCPU).FontSize(14).TextColor(p.Label3).Shrink(0)
 			ui.Text(c, a.tr("Provisional. When you stop, the full pass on this computer replaces it and adds speakers.")).
-				FontSize(11.5).TextColor(p.Ink3)
+				FontSize(11.5).TextColor(p.Label3)
 		})
 	})
 }
@@ -170,9 +118,9 @@ func (a *App) liveTranslateChip(c *ui.Context, t *ui.Theme) {
 	chip := ui.ButtonBase(c).Label(a.tr("Translate")).Tooltip(a.tr("Translate")).Role(ui.RoleSwitch).
 		Checked(a.liveTranslate).Height(22).Padding(0, 8).Radius(9999).Center().Cursor(ui.CursorPointer)
 	if a.liveTranslate {
-		chip.Background(p.AmberSoft).TextColor(p.AmberInk)
+		chip.Background(p.AccentSoft).TextColor(p.AccentInk)
 	} else {
-		chip.Background(p.Hover).TextColor(p.Ink2)
+		chip.Background(p.Hover).TextColor(p.Label2)
 	}
 	chip.Children(func() { ui.Text(c, label).FontSize(11).FontWeight(500).SingleLine() })
 	if chip.Clicked() {
@@ -186,20 +134,20 @@ func (a *App) liveTranslateChip(c *ui.Context, t *ui.Theme) {
 func (a *App) liveLineRow(c *ui.Context, t *ui.Theme, line liveLine, translated string) {
 	p := pal(t)
 	ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Start).Children(func() {
-		mono(ui.Text(c, fmtDuration(line.at))).FontSize(11.5).TextColor(p.Ink3).Width(36).Shrink(0).
+		mono(ui.Text(c, fmtDuration(line.at))).FontSize(11.5).TextColor(p.Label3).Width(36).Shrink(0).
 			Padding(2, 0, 0, 0)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.End).Wrap().Children(func() {
 				text := ui.Text(c, line.text).FontSize(a.subtitleSize() - 0.5).Selectable().MinWidth(0)
 				if line.final {
-					text.TextColor(p.Ink)
+					text.TextColor(p.Label)
 				} else {
-					text.TextColor(p.Ink3)
-					ui.Box(c).Size(2, 15).Background(p.Amber).Margin(0, 0, 2, 2)
+					text.TextColor(p.Label3)
+					ui.Box(c).Size(2, 15).Background(p.Accent).Margin(0, 0, 2, 2)
 				}
 			})
 			if translated != "" && line.final {
-				ui.Text(c, translated).FontSize(max(a.subtitleSize()-1.5, 10)).TextColor(p.Ink3).Selectable()
+				ui.Text(c, translated).FontSize(max(a.subtitleSize()-1.5, 10)).TextColor(p.Label3).Selectable()
 			}
 		})
 	})
@@ -239,7 +187,7 @@ func (a *App) canTranslateLive() bool {
 func (a *App) liveTranslationControls(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
 	ui.Row(c).Padding(0, 20, 4, 20).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, a.tr("Translate into")).FontSize(11.5).TextColor(p.Ink3)
+		ui.Text(c, a.tr("Translate into")).FontSize(11.5).TextColor(p.Label3)
 		name := langName(a.trLang)
 		options := make([]kit.SelectOption[string], len(langs))
 		for i, l := range langs {
@@ -325,4 +273,81 @@ func (a *App) translateLiveLine(utterance int64, text string) {
 			a.liveTrans[utterance] = liveTranslation{text: text, translated: out[0]}
 		})
 	}()
+}
+
+// livePage is the recorder while it records: the live transcript as the main
+// column, and beside it the picture, the clock, Pause and Stop, and the sounds
+// being recorded. The toolbar carries the recording island.
+func (a *App) livePage(c *ui.Context, t *ui.Theme, layout string) {
+	p := pal(t)
+	a.toolbar(c, t, func() {
+		if layout != "narrow" {
+			toolbarTitle(c, t, a.tr("Recording"), a.liveSourceLine())
+		}
+	}, nil)
+	transcript := func() {
+		ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Radius(kit.RadiusPanel).Border(1, p.Separator).
+			Background(p.Cell).Clip().Children(func() { a.liveTranscript(c, t) })
+	}
+	if layout == "narrow" {
+		ui.Column(c).Grow(1).MinHeight(0).Padding(16).Gap(14).Children(func() {
+			a.liveCard(c, t, true)
+			transcript()
+		})
+		return
+	}
+	ui.Row(c).Grow(1).MinHeight(0).Padding(20, 24, 24, 24).Gap(20).AlignItems(ui.Stretch).Children(func() {
+		transcript()
+		ui.Scroll(c).Width(captureWidth).Shrink(0).Children(func() {
+			ui.Column(c).FillWidth().Gap(14).Children(func() { a.liveCard(c, t, true) })
+		})
+	})
+}
+
+// liveCard is the side of the live page: the picture with a REC tag, the
+// clock, Pause and Stop, and the sounds the recording takes.
+func (a *App) liveCard(c *ui.Context, t *ui.Theme, picture bool) {
+	p := pal(t)
+	ui.Column(c).FillWidth().Padding(12).Gap(6).Radius(kit.RadiusPanel).Border(1, p.Separator).
+		Background(p.Cell).Children(func() {
+		if picture {
+			a.recordingStage(c, t)
+		}
+		ui.Row(c).FillWidth().AlignItems(ui.End).Gap(8).Padding(10, 2, 0, 2).Children(func() {
+			ui.Text(c, fmtClock(a.recordingElapsed().Milliseconds())).FontSize(38).FontWeight(600).
+				LetterSpacing(-1).FontFeatures("tnum").TextColor(p.Label).Grow(1)
+			if a.busy {
+				ui.Spinner(c).Label(a.tr("Finishing")).Size(14, 14)
+			}
+		})
+		label := a.sourceName()
+		if a.previewW > 0 {
+			label += " · " + a.trf("%d × %d", a.previewW, a.previewH)
+		}
+		if a.recordingPaused {
+			label = a.tr("Paused") + " · " + label
+		}
+		ui.Text(c, label).FontSize(12).TextColor(p.Label3).Padding(0, 2).SingleLine()
+		ui.Row(c).FillWidth().Gap(8).Padding(10, 0, 0, 0).Children(func() {
+			pauseLabel, pauseIcon := a.tr("Pause"), iconPause
+			if a.recordingPaused {
+				pauseLabel, pauseIcon = a.tr("Resume"), iconPlay
+			}
+			if kit.Button(c, t, kit.Secondary, pauseIcon, pauseLabel, true).Grow(1).Basis(0).
+				Disabled(a.busy).Clicked() && !a.busy {
+				a.Rec.SetPaused(!a.recordingPaused)
+			}
+			if kit.Button(c, t, kit.Danger, iconStop, a.tr("Stop"), true).Grow(1).Basis(0).
+				Disabled(a.busy).Clicked() && !a.busy {
+				a.stopRecording(false)
+			}
+		})
+	})
+	kit.Group(c, t, func() {
+		a.liveSoundRow(c, t, iconSpeaker, iconSpeaker, "System audio", a.speaker)
+		kit.GroupDivider(c, t, 38)
+		a.liveSoundRow(c, t, iconMic, iconMicOff, "Microphone", a.microphone)
+	})
+	ui.Text(c, a.tr("Stop saves the file and starts the full transcription. Ctrl Shift R stops too.")).
+		FontSize(11.5).TextColor(p.Label3).Padding(0, 4)
 }

@@ -70,8 +70,10 @@ func TestPreview(t *testing.T) {
 
 	// The recorder and its library.
 	a.closeDetail()
-	shoot("01-recorder", a.view, WideWidth, WideHeight, false)
-	shoot("02-recorder-dark", a.view, WideWidth, WideHeight, true)
+	shoot("01-library", a.view, WideWidth, WideHeight, false)
+	a.recorderOpen = true
+	shoot("02-new-recording", a.view, WideWidth, WideHeight, false)
+	shoot("03-new-recording-dark", a.view, WideWidth, WideHeight, true)
 
 	// A recording under way, with live text and a translated final line.
 	a.recording, a.startedAt = true, time.Now().Add(-12*time.Minute-48*time.Second)
@@ -87,9 +89,10 @@ func TestPreview(t *testing.T) {
 	}
 	// The recorder is not running, so the view must not mirror it.
 	still := func(c *ui.Context) { a.frame(c, a.applyTheme(c)) }
-	shoot("03-recording", still, WideWidth, WideHeight, false)
-	shoot("04-recording-dark", still, WideWidth, WideHeight, true)
+	shoot("04-recording", still, WideWidth, WideHeight, false)
+	shoot("05-recording-dark", still, WideWidth, WideHeight, true)
 	shoot("20b-recording-420", still, CompactWidth, CompactHeight, false)
+	a.recorderOpen = false
 	a.recording, a.late, a.liveTrans = false, nil, nil
 
 	// Transcribing after Stop: a job in recognition, the live lines kept.
@@ -169,8 +172,10 @@ func TestPreview(t *testing.T) {
 	a.libraryGridView = true
 	shoot("10-library-grid", a.view, WideWidth, WideHeight, false)
 	a.libraryGridView = false
-	shoot("19-recorder-900", a.view, 900, 620, false)
-	shoot("20-recorder-420", a.view, CompactWidth, CompactHeight, false)
+	a.recorderOpen = true
+	shoot("20-new-recording-900", a.view, 900, 620, false)
+	shoot("20c-recorder-420", a.view, CompactWidth, CompactHeight, false)
+	a.recorderOpen = false
 
 	// Settings, in the main window.
 	a.loadedProvider = true

@@ -3,8 +3,8 @@ package native
 import (
 	"context"
 	"fmt"
-	"slices"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,7 +38,7 @@ func themeBackground() string {
 var settingsSections = []struct {
 	label, detail string
 }{
-	{"Appearance", "The window redraws at once, and remembers the choice."},
+	{"General", "The window redraws at once, and remembers the choice."},
 	{"Transcription", "Transcription runs offline, with the model chosen here."},
 	{"Provider", "Used for translation and summaries. Audio and transcription never leave this computer."},
 	{"Speakers", "Voices Ottr has heard. A new name applies to every transcript."},
@@ -49,58 +49,53 @@ func (a *App) closeSettings() {
 	a.settingsOpen = false
 }
 
-// settingsPane is the Settings section where the window has no sidebar for it:
-// the way back and the section chosen on top, its page under it.
-func (a *App) settingsPane(c *ui.Context, t *ui.Theme) {
-	p := pal(t)
-	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Background(p.Sheet).Children(func() {
-		ui.Row(c).FillWidth().Shrink(0).Height(52).Padding(0, 16).Gap(8).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.Line).Children(func() {
-			if a.backButton(c, t, "") {
-				a.closeSettings()
-			}
-			tab := a.settingsTab
-			options := make([]kit.SelectOption[int], len(settingsSections))
-			for i, section := range settingsSections {
-				options[i] = kit.SelectOption[int]{Value: i, Label: a.tr(section.label)}
-			}
-			kit.SelectBox(c, t, &tab, options, a.tr("Settings"), 220, func(tab int) { a.settingsTab = tab })
-		})
-		a.settingsPage(c, t)
-	})
-}
-
-// settingsPage is the scrollable page chosen on the window's left: its title
-// and what it is for, then its groups.
+// settingsPage is Settings, macOS System Settings style: the sections in a
+// list on the left (General, Transcription, Provider), and the section chosen
+// beside it — its title, what it is for, then its groups — on the grouped
+// ground. Speakers is a page of its own, reached from the sidebar, drawn here
+// without the list.
 func (a *App) settingsPage(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
 	section := settingsSections[a.settingsTab]
-	ui.Scroll(c).Grow(1).Children(func() {
-		ui.Column(c).Padding(28, 32, 32, 32).Gap(18).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-					ui.Text(c, a.tr(section.label)).FontSize(20).FontWeight(600).LetterSpacing(-0.3).TextColor(p.Ink)
-					ui.Text(c, a.tr(section.detail)).FontSize(12.5).TextColor(p.Ink2)
-				})
-				if a.settingsTab == 3 && len(a.speakerLib) > 0 {
-					ui.Row(c).Width(200).Height(32).Padding(0, 10).Gap(8).AlignItems(ui.Center).
-						Radius(kit.RadiusControl).Border(1, p.Line2).Children(func() {
-						ui.Icon(c, iconSearch).FontSize(15).TextColor(p.Ink3)
-						ui.TextInputBase(c, &a.speakerQuery).Label(a.tr("Search speakers")).
-							Placeholder(a.tr("Search speakers")).PlaceholderColor(p.Ink3).Grow(1).MinWidth(0).FontSize(13)
-					})
-				}
-			})
-			switch a.settingsTab {
-			case 1:
-				a.transcriptionSettings(c, t)
-			case 2:
-				a.providerSettings(c, t)
-			case 3:
-				a.speakersSettings(c, t)
-			default:
-				a.appearanceSettings(c, t)
+	width, _ := c.Size()
+	narrow := layoutOf(width) == "narrow"
+	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Background(p.Grouped).Children(func() {
+		a.toolbar(c, t, func() {
+			if a.settingsTab == 3 {
+				toolbarTitle(c, t, a.tr("Speakers"), a.trf("%d voices heard in your recordings", len(a.speakerLib)))
+				return
 			}
+			toolbarTitle(c, t, a.tr("Settings"), "")
+		}, nil)
+		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+			if a.settingsTab != 3 && !narrow {
+				a.settingsTabs(c, t)
+			}
+			ui.Scroll(c).Grow(1).MinWidth(0).Children(func() {
+				ui.Row(c).FillWidth().Justify(ui.Center).Padding(22, 28, 32, 28).Children(func() {
+					ui.Column(c).Grow(1).MaxWidth(620).Gap(16).Children(func() {
+						if a.settingsTab != 3 && narrow {
+							a.settingsSectionSelect(c, t)
+						}
+						ui.Column(c).FillWidth().Gap(2).Children(func() {
+							if a.settingsTab != 3 {
+								ui.Text(c, a.tr(section.label)).FontSize(22).FontWeight(700).LetterSpacing(-0.4).TextColor(p.Label)
+							}
+							ui.Text(c, a.tr(section.detail)).FontSize(13).TextColor(p.Label2)
+						})
+						switch a.settingsTab {
+						case 1:
+							a.transcriptionSettings(c, t)
+						case 2:
+							a.providerSettings(c, t)
+						case 3:
+							a.speakersSettings(c, t)
+						default:
+							a.appearanceSettings(c, t)
+						}
+					})
+				})
+			})
 		})
 	})
 }
@@ -133,8 +128,8 @@ func (a *App) appearanceSettings(c *ui.Context, t *ui.Theme) {
 	kit.Group(c, t, func() {
 		ui.Column(c).FillWidth().Padding(14, 16, 16, 16).Gap(12).Children(func() {
 			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, a.tr("Theme")).FontSize(13).FontWeight(500).TextColor(p.Ink)
-				ui.Text(c, a.tr("Match the desktop, or pick a fixed look.")).FontSize(12).TextColor(p.Ink3)
+				ui.Text(c, a.tr("Theme")).FontSize(13).FontWeight(500).TextColor(p.Label)
+				ui.Text(c, a.tr("Match the desktop, or pick a fixed look.")).FontSize(12).TextColor(p.Label3)
 			})
 			ui.Row(c).FillWidth().Gap(12).Children(func() {
 				for _, choice := range []struct{ source, label string }{
@@ -172,12 +167,6 @@ func (a *App) appearanceSettings(c *ui.Context, t *ui.Theme) {
 				}
 			})
 		})
-		kit.GroupRow(c, t, false, a.tr("Accent"), a.tr("Highlights the line playing, search matches and selection."), func() {
-			ui.Row(c).Height(24).Padding(0, 8).Gap(6).Radius(9999).AlignItems(ui.Center).Background(p.AmberSoft).Children(func() {
-				ui.Box(c).Size(10, 10).Radius(3).Background(p.Amber)
-				ui.Text(c, a.tr("Highlighter")).FontSize(11.5).FontWeight(500).TextColor(p.AmberInk)
-			})
-		})
 	})
 }
 
@@ -186,18 +175,18 @@ func (a *App) themeCard(c *ui.Context, t *ui.Theme, source, label string) {
 	p := pal(t)
 	chosen := a.themeSource() == source
 	card := ui.ButtonBase(c.Key(source)).Label(label).Role(ui.RoleRadio).Checked(chosen).Grow(1).Width(0).
-		Padding(10).Gap(10).Radius(kit.RadiusCard).Cursor(ui.CursorPointer).Background(p.Sheet)
+		Padding(10).Gap(10).Radius(kit.RadiusCard).Cursor(ui.CursorPointer).Background(p.Window)
 	if chosen {
-		card.Border(1, p.Ink).InsetShadow(0, 0, 0, 1, p.Ink)
+		card.Border(1, p.Accent).InsetShadow(0, 0, 0, 2, p.Accent)
 	} else {
-		card.Border(1, p.Line2)
+		card.Border(1, p.Separator2)
 		if card.Hovered() {
-			card.Background(p.Sunk)
+			card.Background(p.Grouped)
 		}
 	}
 	card.Children(func() {
 		ui.Column(c).FillWidth().Gap(10).Children(func() {
-			ui.Row(c).FillWidth().Height(76).Radius(kit.RadiusControl).Clip().Border(1, p.Line).Children(func() {
+			ui.Row(c).FillWidth().Height(76).Radius(kit.RadiusControl).Clip().Border(1, p.Separator).Children(func() {
 				switch source {
 				case "system":
 					themeMock(c, false)
@@ -210,7 +199,7 @@ func (a *App) themeCard(c *ui.Context, t *ui.Theme, source, label string) {
 			})
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				radio(c, t, chosen)
-				ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(p.Ink)
+				ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(p.Label)
 			})
 		})
 	})
@@ -223,12 +212,12 @@ func (a *App) themeCard(c *ui.Context, t *ui.Theme, source, label string) {
 // ones — in the colours of one look.
 func themeMock(c *ui.Context, dark bool) {
 	q := kit.P(&ui.Theme{Dark: dark})
-	ui.Row(c).Grow(1).FillHeight().AlignItems(ui.Stretch).Background(q.Sheet).Children(func() {
-		ui.Box(c).Width(22).Shrink(0).FillHeight().Background(q.Paper).BorderWidth(0, 1, 0, 0).BorderColor(q.Line)
+	ui.Row(c).Grow(1).FillHeight().AlignItems(ui.Stretch).Background(q.Window).Children(func() {
+		ui.Box(c).Width(22).Shrink(0).FillHeight().Background(q.Sidebar).BorderWidth(0, 1, 0, 0).BorderColor(q.Separator)
 		ui.Column(c).Grow(1).Padding(10, 8).Gap(5).AlignItems(ui.Start).Children(func() {
-			ui.Box(c).Height(4).Width(30).Radius(2).Background(q.Amber)
-			ui.Box(c).Height(3).Width(46).Radius(2).Background(q.Line2)
-			ui.Box(c).Height(3).Width(34).Radius(2).Background(q.Line2)
+			ui.Box(c).Height(4).Width(30).Radius(2).Background(q.Accent)
+			ui.Box(c).Height(3).Width(46).Radius(2).Background(q.Separator2)
+			ui.Box(c).Height(3).Width(34).Radius(2).Background(q.Separator2)
 		})
 	})
 }
@@ -284,7 +273,7 @@ func (a *App) subtitleSettingsButton(c *ui.Context, t *ui.Theme, m *library.Medi
 func (a *App) transcriptionSettings(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
 	if a.MM == nil {
-		ui.Text(c, a.tr("No model manager is configured.")).FontSize(13).TextColor(p.Ink3)
+		ui.Text(c, a.tr("No model manager is configured.")).FontSize(13).TextColor(p.Label3)
 		return
 	}
 	if !a.modelLoaded {
@@ -292,11 +281,11 @@ func (a *App) transcriptionSettings(c *ui.Context, t *ui.Theme) {
 	}
 	if a.modelLoaded && !a.modelLoading && a.modelInUse == "" {
 		ui.Row(c).FillWidth().Padding(12, 14).Gap(10).AlignItems(ui.Start).
-			Radius(kit.RadiusCard).Border(1, p.AmberLine).Background(p.AmberSoft).Children(func() {
-			ui.Icon(c, iconDownload).FontSize(16).TextColor(p.AmberInk).Shrink(0)
+			Radius(kit.RadiusCard).Border(1, p.AccentLine).Background(p.AccentSoft).Children(func() {
+			ui.Icon(c, iconDownload).FontSize(16).TextColor(p.AccentInk).Shrink(0)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, a.tr("No speech recognition model yet")).FontSize(13).FontWeight(600).TextColor(p.Ink)
-				ui.Text(c, a.tr("Download one below to transcribe on this computer.")).FontSize(12.5).TextColor(p.Ink2)
+				ui.Text(c, a.tr("No speech recognition model yet")).FontSize(13).FontWeight(600).TextColor(p.Label)
+				ui.Text(c, a.tr("Download one below to transcribe on this computer.")).FontSize(12.5).TextColor(p.Label2)
 			})
 		})
 	}
@@ -306,16 +295,16 @@ func (a *App) transcriptionSettings(c *ui.Context, t *ui.Theme) {
 			if a.modelLoading {
 				ui.Row(c).Padding(14, 16).Gap(8).AlignItems(ui.Center).Children(func() {
 					ui.Spinner(c).Label(a.tr("Looking for models")).Size(14, 14)
-					ui.Text(c, a.tr("Looking for models…")).FontSize(12.5).TextColor(p.Ink3)
+					ui.Text(c, a.tr("Looking for models…")).FontSize(12.5).TextColor(p.Label3)
 				})
 			}
 			for i, offer := range a.modelList {
 				a.modelRow(c.Key(offer.ID), t, offer, i == 0 && !a.modelLoading)
 			}
-			ui.Row(c).FillWidth().Padding(10, 16).Gap(10).AlignItems(ui.Center).Background(p.Sunk).
-				BorderWidth(1, 0, 0, 0).BorderColor(p.Line).Children(func() {
-				ui.Icon(c, iconFolderOpen).FontSize(16).TextColor(p.Ink2)
-				mono(ui.Text(c, a.MM.ModelsDir())).FontSize(11.5).TextColor(p.Ink2).SingleLine().Grow(1).MinWidth(0).
+			ui.Row(c).FillWidth().Padding(10, 16).Gap(10).AlignItems(ui.Center).Background(p.Grouped).
+				BorderWidth(1, 0, 0, 0).BorderColor(p.Separator).Children(func() {
+				ui.Icon(c, iconFolderOpen).FontSize(16).TextColor(p.Label2)
+				mono(ui.Text(c, a.MM.ModelsDir())).FontSize(11.5).TextColor(p.Label2).SingleLine().Grow(1).MinWidth(0).
 					Tooltip(a.MM.ModelsDir())
 				if kit.Button(c, t, kit.Ghost, nil, a.tr("Open folder"), false).
 					Tooltip(a.tr("Open the folder models are installed in")).Clicked() {
@@ -353,16 +342,16 @@ func (a *App) modelRow(c *ui.Context, t *ui.Theme, offer models.Offer, first boo
 	p := pal(t)
 	row := ui.Row(c).FillWidth().MinHeight(58).Padding(10, 16).Gap(14).AlignItems(ui.Center)
 	if !first {
-		row.BorderWidth(1, 0, 0, 0).BorderColor(p.Line)
+		row.BorderWidth(1, 0, 0, 0).BorderColor(p.Separator)
 	}
 	detail := a.modelDetail(offer)
 	row.Children(func() {
 		ui.Column(c).Size(32, 32).Radius(kit.RadiusControl).Center().Background(p.Hover).Shrink(0).Children(func() {
-			ui.Icon(c, iconWaveform).FontSize(16).TextColor(p.Ink2)
+			ui.Icon(c, iconWaveform).FontSize(16).TextColor(p.Label2)
 		})
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, a.tr(offer.Name)).FontSize(13).FontWeight(500).TextColor(p.Ink).SingleLine()
-			mono(ui.Text(c, detail)).FontSize(11).TextColor(p.Ink3).SingleLine().Tooltip(detail)
+			ui.Text(c, a.tr(offer.Name)).FontSize(13).FontWeight(500).TextColor(p.Label).SingleLine()
+			mono(ui.Text(c, detail)).FontSize(11).TextColor(p.Label3).SingleLine().Tooltip(detail)
 		})
 		switch {
 		case offer.Installed && offer.Path == a.modelInUse:
@@ -377,7 +366,7 @@ func (a *App) modelRow(c *ui.Context, t *ui.Theme, offer models.Offer, first boo
 		case a.modelDLID == offer.ID:
 			meter(c, t, float32(a.modelDLProgress), 150)
 			mono(ui.Text(c, a.trf("%d%%", int(a.modelDLProgress*100)))).FontSize(11.5).
-				TextColor(p.Ink2).Width(36).TextAlign(ui.End)
+				TextColor(p.Label2).Width(36).TextAlign(ui.End)
 		case a.modelDLErrID == offer.ID:
 			kit.Chip(c, t, kit.ChipBad, a.tr("Download failed")).Tooltip(a.modelDLErr)
 			if kit.Button(c, t, kit.Secondary, nil, a.tr("Try again"), false).Clicked() {
@@ -527,12 +516,12 @@ var providerPresets = []struct {
 func (a *App) providerSettings(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
 	if a.Trans == nil || a.Sum == nil {
-		ui.Text(c, a.tr("No AI provider is configured.")).FontSize(13).TextColor(p.Ink3)
+		ui.Text(c, a.tr("No AI provider is configured.")).FontSize(13).TextColor(p.Label3)
 		return
 	}
 	if !a.loadedProvider {
 		a.loadProvider()
-		ui.Text(c, a.tr("Loading…")).FontSize(12.5).TextColor(p.Ink3)
+		ui.Text(c, a.tr("Loading…")).FontSize(12.5).TextColor(p.Label3)
 		return
 	}
 	ui.Row(c).FillWidth().Gap(8).Children(func() {
@@ -583,10 +572,10 @@ func (a *App) fieldRow(c *ui.Context, t *ui.Theme, first bool, label string, fie
 	p := pal(t)
 	row := ui.Row(c).FillWidth().Padding(10, 16).Gap(12).AlignItems(ui.Center)
 	if !first {
-		row.BorderWidth(1, 0, 0, 0).BorderColor(p.Line)
+		row.BorderWidth(1, 0, 0, 0).BorderColor(p.Separator)
 	}
 	row.Children(func() {
-		ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(p.Ink).Width(120).Shrink(0)
+		ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(p.Label).Width(120).Shrink(0)
 		field()
 	})
 }
@@ -598,13 +587,13 @@ func (a *App) providerCard(c *ui.Context, t *ui.Theme, label, host, baseURL stri
 	chosen := a.providerMatches(baseURL)
 	card := ui.ButtonBase(c.Key(label)).Label(label).Role(ui.RoleRadio).Checked(chosen).Grow(1).Width(0).
 		MinWidth(0).Padding(12).Gap(10).Radius(kit.RadiusCard).AlignItems(ui.Start).Cursor(ui.CursorPointer).
-		Background(p.Sheet)
+		Background(p.Window)
 	if chosen {
-		card.Border(1, p.Ink).InsetShadow(0, 0, 0, 1, p.Ink)
+		card.Border(1, p.Accent).InsetShadow(0, 0, 0, 2, p.Accent)
 	} else {
-		card.Border(1, p.Line2)
+		card.Border(1, p.Separator2)
 		if card.Hovered() {
-			card.Background(p.Sunk)
+			card.Background(p.Grouped)
 		}
 	}
 	card.Children(func() {
@@ -612,11 +601,11 @@ func (a *App) providerCard(c *ui.Context, t *ui.Theme, label, host, baseURL stri
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				if icon != nil {
-					ui.Icon(c, icon).FontSize(14).TextColor(p.Ink).Shrink(0)
+					ui.Icon(c, icon).FontSize(14).TextColor(p.Label).Shrink(0)
 				}
-				ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(p.Ink).SingleLine()
+				ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(p.Label).SingleLine()
 			})
-			ui.Text(c, host).FontSize(11.5).TextColor(p.Ink3).SingleLine()
+			ui.Text(c, host).FontSize(11.5).TextColor(p.Label3).SingleLine()
 		})
 	})
 	// A click chooses the endpoint: a preset fills its URL in, Custom clears
@@ -648,13 +637,13 @@ func (a *App) promptCard(c *ui.Context, t *ui.Theme, title string, value *string
 	p := pal(t)
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, a.tr(title)).FontSize(12.5).FontWeight(500).TextColor(p.Ink).Grow(1)
+			ui.Text(c, a.tr(title)).FontSize(12.5).FontWeight(500).TextColor(p.Label).Grow(1)
 			if kit.Button(c, t, kit.Ghost, nil, a.tr("Reset to default"), false).Clicked() {
 				*value = fallback
 			}
 		})
 		mono(ui.TextArea(c, value).Height(72).Label(a.tr(title))).FontSize(12)
-		mono(ui.Text(c, a.trf("Variables: %s", variables))).FontSize(10.5).TextColor(p.Ink3)
+		mono(ui.Text(c, a.trf("Variables: %s", variables))).FontSize(10.5).TextColor(p.Label3)
 	})
 }
 
@@ -704,12 +693,12 @@ func (a *App) saveProvider() {
 func (a *App) speakersSettings(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
 	if a.ASR == nil {
-		ui.Text(c, a.tr("No speaker library is configured.")).FontSize(13).TextColor(p.Ink3)
+		ui.Text(c, a.tr("No speaker library is configured.")).FontSize(13).TextColor(p.Label3)
 		return
 	}
 	if !a.loadedSpeakers {
 		a.loadSpeakers()
-		ui.Text(c, a.tr("Loading…")).FontSize(12.5).TextColor(p.Ink3)
+		ui.Text(c, a.tr("Loading…")).FontSize(12.5).TextColor(p.Label3)
 		return
 	}
 	if len(a.speakerLib) == 0 {
@@ -729,13 +718,13 @@ func (a *App) speakersSettings(c *ui.Context, t *ui.Theme) {
 			shown++
 		}
 		if shown == 0 {
-			ui.Text(c, a.tr("Nothing matches that search.")).FontSize(12.5).TextColor(p.Ink3).Padding(14, 16)
+			ui.Text(c, a.tr("Nothing matches that search.")).FontSize(12.5).TextColor(p.Label3).Padding(14, 16)
 		}
 	})
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, iconCPU).FontSize(14).TextColor(p.Ink3)
+		ui.Icon(c, iconCPU).FontSize(14).TextColor(p.Label3)
 		ui.Text(c, a.tr("Voices are matched on this computer. Forgetting a voice keeps its lines as Speaker N.")).
-			FontSize(12).TextColor(p.Ink3)
+			FontSize(12).TextColor(p.Label3)
 	})
 }
 
@@ -745,7 +734,7 @@ func (a *App) speakerLibraryRow(c *ui.Context, t *ui.Theme, sp asr.Speaker, firs
 	p := pal(t)
 	row := ui.Row(c).FillWidth().MinHeight(58).Padding(10, 16).Gap(14).AlignItems(ui.Center)
 	if !first {
-		row.BorderWidth(1, 0, 0, 0).BorderColor(p.Line)
+		row.BorderWidth(1, 0, 0, 0).BorderColor(p.Separator)
 	}
 	unnamed := strings.HasPrefix(sp.Name, "Speaker ")
 	row.Children(func() {
@@ -762,12 +751,12 @@ func (a *App) speakerLibraryRow(c *ui.Context, t *ui.Theme, sp asr.Speaker, firs
 		}
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, sp.Name).FontSize(13).FontWeight(500).TextColor(p.Ink).SingleLine()
+				ui.Text(c, sp.Name).FontSize(13).FontWeight(500).TextColor(p.Label).SingleLine()
 				if unnamed {
 					kit.Chip(c, t, kit.ChipNeutral, a.tr("Unnamed"))
 				}
 			})
-			ui.Text(c, a.speakerMeta(sp)).FontSize(12).TextColor(p.Ink3).SingleLine()
+			ui.Text(c, a.speakerMeta(sp)).FontSize(12).TextColor(p.Label3).SingleLine()
 		})
 		var rename ui.Element
 		if unnamed {
@@ -910,4 +899,63 @@ func (a *App) saveTransSettings() {
 			a.loadedTrans = false
 		})
 	}()
+}
+
+// settingsTabs is the Settings list: a 220px column of rows, each a white icon
+// on a coloured tile and its name, the chosen one filled with the accent.
+func (a *App) settingsTabs(c *ui.Context, t *ui.Theme) {
+	p := pal(t)
+	ui.Column(c).Width(220).Shrink(0).FillHeight().Padding(14, 10).Gap(2).Role(ui.RoleTabList).
+		Background(p.Window).BorderWidth(0, 1, 0, 0).BorderColor(p.Separator).Children(func() {
+		ui.Row(c).Padding(2, 8, 6, 8).Children(func() { kit.SidebarLabel(c, t, a.tr("Settings")) })
+		for i, pane := range settingsPanes {
+			on := a.settingsTab == i
+			row := ui.ButtonBase(c.Key(pane.label)).Label(a.tr(pane.label)).Role(ui.RoleTab).Checked(on).
+				FillWidth().Height(32).Padding(0, 8).Gap(10).Radius(kit.RadiusControl).AlignItems(ui.Center).
+				Justify(ui.Start).Cursor(ui.CursorPointer)
+			ink := p.Label
+			switch {
+			case on:
+				row.Background(p.Accent)
+				ink = onMedia()
+			case row.Hovered():
+				row.Background(p.Hover)
+			}
+			row.Children(func() {
+				ui.Column(c).Size(22, 22).Radius(6).Center().Shrink(0).Background(pane.tile).Children(func() {
+					ui.Icon(c, pane.icon).FontSize(14).TextColor(onMedia())
+				})
+				text := ui.Text(c, a.tr(pane.label)).FontSize(13).TextColor(ink).SingleLine()
+				if on {
+					text.FontWeight(600)
+				}
+			})
+			if row.Clicked() {
+				a.settingsTab = i
+			}
+		}
+	})
+}
+
+// settingsPanes are the sections of the Settings list, each with the colour
+// of its icon tile.
+var settingsPanes = []struct {
+	label string
+	icon  *ui.SVG
+	tile  ui.Color
+}{
+	{"General", iconSliders, ui.Hex("#8E8E93")},
+	{"Transcription", iconCaptions, ui.Hex("#007AFF")},
+	{"Provider", iconProvider, ui.Hex("#AF52DE")},
+}
+
+// settingsSectionSelect chooses the section where the window is too narrow for
+// the list beside the page.
+func (a *App) settingsSectionSelect(c *ui.Context, t *ui.Theme) {
+	tab := a.settingsTab
+	options := make([]kit.SelectOption[int], len(settingsPanes))
+	for i, pane := range settingsPanes {
+		options[i] = kit.SelectOption[int]{Value: i, Label: a.tr(pane.label)}
+	}
+	kit.SelectBox(c, t, &tab, options, a.tr("Settings"), 0, func(tab int) { a.settingsTab = tab })
 }
