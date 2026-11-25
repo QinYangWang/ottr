@@ -10,7 +10,7 @@ which must be able to draw everything the canvas shows. Do the canvas first, fin
 then port. The doop-canvas skill covers frame mechanics (pushing HTML, prototype wiring,
 `build.js`); this skill is the order of work and the decisions around it.
 
-The current system is **"studio console + highlighter"** (docs/design/README.md). Read it
+The current system is **"Desk app"** (Apple-esque; docs/design/README.md). Read it
 before proposing another; a redesign must earn its departure from it.
 
 ## 1. Audit (read-only)
@@ -36,7 +36,7 @@ is mute-only; no editing features.
 1. Try `search_inspiration` for an exemplar; if it is not configured, say so and derive the
    brief from the audit.
 2. List four or five mood candidates as physical metaphors (maritime chart, darkroom,
-   newsroom, field recorder, studio console + highlighter). Reject the first instinct if
+   newsroom, field recorder, studio console, desk app). Reject the first instinct if
    it is the generic one ("blue tech").
 3. Pick one and justify it by mapping every colour to an object. For Ottr: paper = desk
    paper, ink = graphite pen, amber = the highlighter you mark a transcript with, red =
@@ -153,7 +153,7 @@ Lay each PNG beside its screen (a few lines of PIL) and fix layout breaks at 128
 - **Narrow panels overflow quietly.** At 900 the 344px document panel cannot hold tabs,
   a status chip and three tools; drop the chip there rather than clip the tools. Give
   mono time columns a fixed width with `Shrink(0)` so "11:31" never wraps.
-- **Section labels are uppercased by the kit.** Tests must look for "CHAPTERS", not
+- **Group headers are written as they read.** kit.Label no longer uppercases (the Desk app uses 13px semibold sentence or title case); tests look for "Chapters", not "CHAPTERS".
   "Chapters"; `upper` leaves CJK untouched.
 - **Every new string gets a zh entry in the same commit.** Grep `a.tr(`/`a.trf(` and the
   string tables passed into them (labels in struct literals) for keys missing from `zhCN`.

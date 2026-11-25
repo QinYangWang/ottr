@@ -16,7 +16,7 @@ SQLite stores everything; FFmpeg decodes and probes media; sherpa-onnx (cgo) doe
 | [docs/README.md](docs/README.md) | Documentation contents and current status |
 | [docs/architecture.md](docs/architecture.md) | Layer boundaries, data flow, threading rules |
 | [docs/development.md](docs/development.md) | Prerequisites, run commands, tests, adding a page or migration |
-| [docs/design/README.md](docs/design/README.md) | Screens, breakpoints, "studio console" tokens, Go file mapping |
+| [docs/design/README.md](docs/design/README.md) | Screens, breakpoints, "Desk app" tokens, Go file mapping |
 | [docs/recording.md](docs/recording.md) | Capture pipeline, sources, lifecycle |
 | [docs/native-capture.md](docs/native-capture.md) | Native cgo capture, preview, encoding plan |
 | [docs/native-playback.md](docs/native-playback.md) | In-window video/audio playback |

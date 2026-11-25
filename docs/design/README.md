@@ -5,84 +5,85 @@ are drawn with. These pages are **design references only**: the shipped app is n
 in [`internal/native`](../../internal/native) and never renders HTML. Use this folder to check
 spacing, colour and state behaviour, then mirror the change in Go.
 
-The system is **"studio console + highlighter"**: graphite ink on cool paper-grey, one amber
-accent for what is current (the playing line, the playhead, a search hit, a focused field),
-red only for recording and destruction, green only for "done" and level meters.
+The system is **"Desk app"** (Nov 2026), an Apple-esque look: a full-height light sidebar with
+blue-tinted icons, a unified 52px toolbar per page that also holds the window controls,
+capsule buttons, segmented controls, inset grouped forms, system blue as the only accent (what
+is current: the playing line, the playhead, selection, switches, focus), red only for
+recording and destruction, green for done, purple for online AI work (summaries,
+translation) and Find yellow for search hits. Geist with tabular figures throughout; Geist
+Mono only for keys and paths. The full brief is the canvas guideline `ottr-app-style`.
 
 ## Screens
 
-Open any file in `pages/` in a browser. Each one is the frame's own HTML, self-contained.
+Open any file in `pages/` in a browser. Each one is the frame's own HTML, self-contained
+(the icons are hotlinked Lucide masks and only appear when served over http; the PNGs in
+`screens/` are Doop's own renders).
 
 | Screenshot / page | Size | What it shows |
 | --- | --- | --- |
-| `01-recorder` | 1280×800 | Sidebar, library list and the New capture panel |
-| `02-recorder-dark` | 1280×800 | Same, dark |
-| `03-recording` | 1280×800 | The capture panel as the live panel: clock, meters, Pause/Stop, live transcript; REC pill in the title bar |
-| `04-recording-dark` | 1280×800 | Same, dark |
-| `05-transcribing` | 1280×800 | Item page after Stop: the pipeline card (transcribe → translate → summarize) |
-| `06-playback` | 1280×800 | Item page: way back, stage, chapter-segmented seek bar, facts strip, document panel |
-| `07-playback-dark` | 1280×800 | Same, dark |
-| `08-summary` | 1280×800 | Document panel on the Summary tab |
-| `09-search` | 1280×800 | Transcript search with hit ticks on the seek bar |
-| `10-library-grid` | 1280×800 | Library as a grid |
-| `11-library-empty` | 1280×800 | First run: record or import, three steps |
-| `12-settings-appearance` | 1280×800 | Settings in the main window: language, font, theme, highlighter |
-| `13-settings-transcription` | 1280×800 | Speech recognition models and the spoken language |
-| `14-settings-provider` | 1280×800 | Provider tiles, bordered fields, import chain, prompts |
-| `15-settings-speakers` | 1280×800 | Speaker library with search and rename |
-| `23-settings-transcription-download` | 1280×800 | The Qwen3 download in progress: model row with a progress bar |
-| `24-settings-transcription-first-run` | 1280×800 | First run without a model: the download callout and three Download buttons |
-| `16-dialog-delete` | 440×252 | Delete recording |
-| `17-dialog-export` | 460×452 | Export: transcript / translation / summary, formats |
-| `18-dialog-failed` | 460×256 | Transcription failed |
-| `19-recorder-900` | 900×620 | Rail + recorder, last recording under the audio rows |
-| `20-recorder-420` | 420×800 | Narrow recorder, library button in the header |
-| `21-playback-900` | 900×620 | Rail + item page, 344px document panel |
-| `22-playback-420` | 420×800 | Narrow item page, document under the player |
+| `01-library` | 1280×800 | Home: sidebar, toolbar (list/grid, search, Import, Record), day sections, rows |
+| `02-new-recording` | 1280×800 | Preview with the floating source bar, inset form, red Start Recording |
+| `03-new-recording-dark` | 1280×800 | Same, dark |
+| `04-recording` | 1280×800 | The island in the toolbar; live captions as the main column; clock, Pause/Stop |
+| `05-recording-dark` | 1280×800 | Same, dark |
+| `06-transcribing` | 1280×800 | Item page after Stop: the pipeline card and the dimmed live lines |
+| `07-playback` | 1280×800 | Item page: video, chapter-segmented scrubber, chapters, document panel |
+| `08-playback-dark` | 1280×800 | Same, dark |
+| `09-summary` | 1280×800 | Document panel on Summary |
+| `10-search` | 1280×800 | Transcript search: Find-yellow hits and scrubber ticks, "2 of 5" |
+| `11-library-grid` | 1280×800 | Library as a grid |
+| `12-library-empty` | 1280×800 | First run: Record Your First Screen, three feature rows |
+| `13-speakers` | 1280×800 | Speaker library with inline rename |
+| `14-settings-general` | 1280×800 | Settings section list beside the page; theme tiles, language, font |
+| `15-settings-transcription` | 1280×800 | Models: In Use, Use This Model, a download in progress |
+| `16-settings-provider` | 1280×800 | Provider tiles, connection fields, imports and prompts |
+| `17-dialog-delete` | 400×318 | Alert: delete a recording |
+| `18-dialog-export` | 460×520 | Sheet: export transcript / translation / summary |
+| `19-dialog-failed` | 420×344 | Alert: transcription failed |
+| `20-new-recording-900` | 900×620 | Sidebar behind the toolbar toggle; 300px form |
+| `21-playback-900` | 900×620 | Item page with a 320px document panel |
+| `22-library-420` | 420×800 | One column, large title, bottom tab bar |
+| `23-playback-420` | 420×800 | Item page stacked, tab bar kept |
+
+The prototype starts on `01-library` (`/c/<canvas>/proto`): Record → New Recording → Start →
+Recording → Stop → Transcribing → Playback, with Summary, Search, Export and Delete overlays,
+Settings tabs and the narrow flow wired.
 
 ### Breakpoints
 
-The main window opens at **1280×800** with a **40px** title bar the view draws itself.
-
 | Width | Layout (`layoutOf` in `app.go`) |
 | --- | --- |
-| ≥ 1100 | `wide`: 232px sidebar, library, 360px capture panel; item pages use a 56px rail and a 440px document panel |
-| 560 – 1099 | `mid`: 56px rail and one page (recorder or library); item pages use a 344px document panel |
-| < 560 | `narrow`: one column; the recorder header has a Library button, item pages stack the document under the player |
+| ≥ 1100 | `wide`: 240px sidebar (hide it with its toggle), one page beside it; item pages use a 380px document panel |
+| 560 – 1099 | `mid`: the sidebar hidden behind the toolbar toggle; the recorder has a Library button; item pages use a 320px panel |
+| < 560 | `narrow`: one column and a bottom tab bar (Library, Record, Speakers, Settings) |
 
 ## Tokens
 
-[`tokens.css`](tokens.css) carries the palette for light and dark; the Go mirror is
-[`kit/palette.go`](../../internal/native/kit/palette.go).
+[`tokens.css`](tokens.css) carries the canvas tokens (`--color-*`) for light and dark; the Go
+mirror is [`kit/palette.go`](../../internal/native/kit/palette.go), with the same names.
 
 | Token | Light | Dark | Use |
 | --- | --- | --- | --- |
-| paper | `#F3F4F5` | `#0E0F11` | Window chrome, sidebar, rail |
-| sheet | `#FFFFFF` | `#16181B` | Content, cards, fields |
-| sunk / hover | `#F7F8F9` / `#EEF0F2` | `#1B1E22` / `#22262B` | Inset wells / hover fills |
-| ink · ink2 · ink3 · ink4 | `#121417` `#4A5058` `#7C838C` `#A6ACB3` | `#EDEEF0` `#A9AFB7` `#737A83` `#555B62` | Text: primary, secondary, meta (≥11px only), disabled |
-| line / line2 | `#E4E6E9` / `#CDD1D6` | `#2A2E33` / `#3A3F46` | Dividers and card borders / control borders |
-| amber | `#FFB020` | `#FFB020` | The highlighter: current line, playhead, focus |
-| amber-soft / amber-ink | `#FFF4DB` / `#8A5600` | `#33270F` / `#FFC453` | Active-line fill / text on it (amber itself is never text) |
-| red / red-soft | `#E5383B` / `#FDECEC` | `#E5383B` / `#3A1516` | Recording and destructive only |
-| green / green-soft | `#1F9D61` / `#E4F5EC` | `#3DD68C` / `#12301F` | Done chips, level meters |
-| btn | `#121417` | `#EDEEF0` | Primary button fill |
-| media | `#1B1E22` | `#0A0B0D` | Stage and thumbnails |
+| window / sidebar | `#FFFFFF` / `#F4F4F6` | `#1C1C1E` / `#252527` | Content / sidebar and tab bar |
+| grouped / cell | `#F5F5F7` / `#FFFFFF` | `#1C1C1E` / `#2C2C2E` | Ground under inset groups / the group |
+| fill · hover · selected | `#EEEEF0` `#E8E8EC` `#E2E2E7` | `#323235` `#36363A` `#3A3A3E` | Fields, tracks, pop-ups · hover · sidebar selection |
+| label 1–4 | `#1D1D1F` `#6E6E73` `#86868B` `#C7C7CC` | `#F5F5F7` `#A1A1A6` `#8D8D93` `#545458` | Text: primary, secondary, meta (≥11px), disabled |
+| separator / separator2 | `#E5E5EA` / `#D1D1D6` | `#38383A` / `#48484A` | Hairlines / outlines, switch off |
+| accent (soft, ink) | `#007AFF` (`#E8F1FE`, `#0062CC`) | `#0A84FF` (`#0D2A4A`, `#64AEFF`) | The one accent; text on its tint uses ink |
+| red (soft, ink) | `#FF3B30` | `#FF453A` | Recording, Stop, destruction only |
+| green / purple | `#34C759` / `#AF52DE` | `#30D158` / `#BF5AF2` | Done / online AI work (chips use soft + ink) |
+| find / find-soft | `#FFD60A` / `#FFF3B8` | `#FFD60A` / `#4A3F0B` | The current search hit / other hits |
+| media | `#0B0B0C` | `#000000` | Video stage and thumbnails |
 
-Radii: controls **6**, cards **10**, panels and groups **12**, pills full. Controls are **32px**
-tall. One shadow (`--shadow`) for dialogs and popovers; cards use 1px borders, never shadows.
-A selected tile is a 2px ink stroke.
-
-Type: **Geist** 400/500/600 for the UI and **Geist Mono** (tabular figures) for every number,
-timecode, size, path and key, and for the 10.5px capital section labels. Both are embedded
-from `internal/native/fonts` (SIL OFL 1.1, `fonts/OFL.txt`); CJK falls back to the system
-(Microsoft YaHei UI, Noto Sans SC). Scale: 20 / 18 / 16 titles, 13 body, 12.5 中文 and
-secondary, 11.5–12 meta, 10.5 mono labels.
+Radii: fields and pop-ups **8**, rows **10**, groups, cards and video **12**, dialogs **16**,
+buttons and chips are capsules. Controls are **30px** tall (40 large); the toolbar is **52**.
+Two shadows: *raised* for the selected segment and switch knob, *pop* for dialogs, menus, the
+source bar and the recording island. Groups are cells with a hairline, never shadowed.
 
 ## Native constraints
 
 The canvas is drawn only with what MyGo can paint: flat fills, 1px borders, rounded rects,
-one shadow, Lucide icons at stroke 1.75. No gradients, blur, backdrop filters or images as
+two shadows, Lucide icons at stroke 1.75. No gradients, blur, backdrop filters or images as
 chrome. Hover, on and focus states are fills and borders only.
 
 ## Regenerating pages and screenshots
@@ -92,7 +93,8 @@ DOOP_CLIENT="python3 <path-to>/doop.py" node .agents/skills/doop-canvas/scripts/
 ```
 
 `DOOP_CLIENT` is a Doop MCP client that takes `call <tool> -` with JSON arguments on stdin.
-Without it the pages are rebuilt from the gitignored `.doop/frames/` cache. Screenshots come
+Without it the pages are rebuilt from the gitignored `.doop/frames/` cache. Set
+`DOOP_IMAGES=https://<doop host>/i` to download the screenshots Doop renders itself. Screenshots come
 from a local Chromium/Edge (`DOOP_BROWSER`), or from Doop's `get_frame_screenshot` when none
 is found. The frame → page table is at the top of `build.js`.
 

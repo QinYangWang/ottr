@@ -1,0 +1,107 @@
+<!doctype html><html data-doop-theme="dark"><head><link rel="stylesheet" data-doop-webfonts href="https://fonts.googleapis.com/css2?family=Geist:wght@100..900&amp;display=swap"><style data-doop-tokens>:root{--color-window:#FFFFFF;--color-sidebar:#F4F4F6;--color-grouped:#F5F5F7;--color-cell:#FFFFFF;--color-fill:#EEEEF0;--color-label:#1D1D1F;--color-label2:#6E6E73;--color-label3:#86868B;--color-label4:#C7C7CC;--color-separator:#E5E5EA;--color-accent:#007AFF;--color-accent-soft:#E8F1FE;--color-accent-ink:#0062CC;--color-red:#FF3B30;--color-red-soft:#FFEBEA;--color-red-ink:#D70015;--color-media:#0B0B0C}
+:root[data-doop-theme="dark"],[data-doop-theme="dark"]{--color-window:#1C1C1E;--color-sidebar:#252527;--color-grouped:#1C1C1E;--color-cell:#2C2C2E;--color-fill:#323235;--color-label:#F5F5F7;--color-label2:#A1A1A6;--color-label3:#8D8D93;--color-label4:#545458;--color-separator:#38383A;--color-accent:#0A84FF;--color-accent-soft:#0D2A4A;--color-accent-ink:#64AEFF;--color-red:#FF453A;--color-red-soft:#3B1715;--color-red-ink:#FF6961;--color-media:#000000}</style><meta charset="utf-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%}
+body{font:13px/1.45 Geist,"Noto Sans SC",sans-serif;color:var(--color-label);background:var(--color-window);-webkit-font-smoothing:antialiased;overflow:hidden;font-variant-numeric:tabular-nums}
+.ic{display:inline-block;width:16px;height:16px;flex:none;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+.win{display:flex;height:100vh}.grow{flex:1;min-width:0}.row{display:flex;align-items:center}
+.sb{width:240px;flex:none;display:flex;flex-direction:column;background:var(--color-sidebar);border-right:1px solid var(--color-separator);padding:0 10px 10px}
+.sbh{height:52px;display:flex;align-items:center;padding:0 6px 0 10px}
+.wm{font-size:17px;font-weight:700;letter-spacing:-.5px}.wm:after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--color-accent);margin-left:2px}
+.sbh .ib{margin-left:auto}
+.sec{font-size:11px;font-weight:600;color:var(--color-label3);padding:16px 10px 4px}
+.ni{height:30px;display:flex;align-items:center;gap:9px;padding:0 10px;border-radius:8px;font-size:13px;margin-bottom:1px}
+.ni .ic{width:17px;height:17px;color:var(--color-accent)}.ni b{margin-left:auto;font-weight:400;font-size:12px;color:var(--color-label3)}
+.ni.live{background:var(--color-red-soft);color:var(--color-red-ink);font-weight:600}.ni.live b{color:var(--color-red-ink);font-weight:600}
+.rd{width:12px;height:12px;margin:0 2px 0 3px;border-radius:50%;background:var(--color-red);box-shadow:0 0 0 2.5px var(--color-red-soft);flex:none}
+.store{margin:6px 0 4px;padding:10px;border-radius:10px;background:var(--color-cell);box-shadow:0 0 0 .5px var(--color-separator);font-size:11.5px;color:var(--color-label2)}
+.store .row{justify-content:space-between}.store strong{font-weight:600;color:var(--color-label)}
+.bar{height:4px;border-radius:2px;background:var(--color-fill);overflow:hidden;margin-top:7px}.bar i{display:block;height:100%;background:var(--color-accent);border-radius:2px}
+.main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--color-grouped)}
+.tb{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding-left:20px;border-bottom:1px solid var(--color-separator);background:var(--color-window);position:relative}
+.tt{font-size:15px;font-weight:700;letter-spacing:-.2px;line-height:1.25}.ts{font-size:11.5px;color:var(--color-label3)}
+.wc{display:flex;align-self:stretch;margin-left:4px}.wc span{width:46px;display:grid;place-items:center;color:var(--color-label2)}.wc .ic{width:14px;height:14px}
+.ib{width:30px;height:30px;display:inline-grid;place-items:center;border-radius:8px;color:var(--color-label2);flex:none}
+.isl{position:absolute;left:50%;top:9px;transform:translateX(-50%);height:34px;display:flex;align-items:center;gap:10px;padding:0 5px 0 14px;border-radius:999px;background:#000;color:#fff;box-shadow:0 0 0 1px #3A3A3C,0 18px 44px rgba(0,0,0,.5)}
+.isl .d{width:9px;height:9px;border-radius:50%;background:#FF453A;box-shadow:0 0 0 3px rgba(255,69,58,.28)}.isl .tm{font-size:14px;font-weight:600;letter-spacing:.2px}
+.isl .x{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#2C2C2E}.isl .x.st{background:#FF453A}.isl .x .ic{width:13px;height:13px}.isl .sq{width:9px;height:9px;border-radius:2px;background:#fff}
+.btn{height:30px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 14px;border-radius:999px;font-weight:500;font-size:13px;background:var(--color-fill);color:var(--color-label);white-space:nowrap}
+.btn.rec{background:var(--color-red);color:#fff}.btn.lg{height:40px;padding:0 20px;font-size:14px;font-weight:600}.btn .sq{width:10px;height:10px;border-radius:2px;background:#fff}
+.chip{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:500;white-space:nowrap;background:var(--color-accent-soft);color:var(--color-accent-ink)}
+.body{flex:1;min-height:0;display:flex;gap:20px;padding:20px 24px 24px}
+.doc{flex:1;min-width:0;background:var(--color-cell);border-radius:12px;box-shadow:0 0 0 .5px var(--color-separator);display:flex;flex-direction:column;overflow:hidden}
+.dh{display:flex;align-items:center;gap:8px;padding:14px 20px;border-bottom:1px solid var(--color-separator)}
+.dh .t{font-size:15px;font-weight:700;letter-spacing:-.2px}.dh .m{font-size:12px;color:var(--color-label3)}
+.lines{flex:1;padding:8px 20px 0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+.ln{display:flex;gap:16px;padding:9px 0}.ln time{width:44px;flex:none;font-size:12px;color:var(--color-label3);padding-top:3px}
+.ln p{font-size:15px;line-height:1.55;letter-spacing:-.1px}.ln.old p{color:var(--color-label2)}
+.ln.prov p{color:var(--color-label3)}.ln.prov p:after{content:"";display:inline-block;width:2px;height:17px;margin-left:3px;vertical-align:-3px;border-radius:1px;background:var(--color-accent)}
+.df{display:flex;align-items:center;gap:8px;padding:12px 20px;border-top:1px solid var(--color-separator);font-size:12px;color:var(--color-label3)}.df .ic{width:14px;height:14px}
+.side{width:340px;flex:none;display:flex;flex-direction:column;gap:14px}
+.card{background:var(--color-cell);border-radius:12px;box-shadow:0 0 0 .5px var(--color-separator);padding:12px}
+.pv{aspect-ratio:16/9;border-radius:8px;background:var(--color-media);position:relative;overflow:hidden}
+.pv .w{position:absolute;inset:10% 8% 14%;border-radius:4px;background:#F7F7F9}.pv .w:before{content:"";position:absolute;left:0;top:0;bottom:0;width:20%;background:#EBEBEE}
+.pv .w i{position:absolute;left:27%;height:6px;border-radius:2px;background:#D9D9DE}
+.pv .tag{position:absolute;left:8px;top:8px;display:flex;align-items:center;gap:5px;font-size:10.5px;font-weight:700;letter-spacing:.4px;color:#fff;background:rgba(0,0,0,.62);padding:3px 7px;border-radius:6px}.pv .tag i{width:6px;height:6px;border-radius:50%;background:#FF453A}
+.clk{font-size:38px;font-weight:600;letter-spacing:-1px;line-height:1;margin:16px 2px 6px}.cm{font-size:12px;color:var(--color-label3);margin:0 2px}
+.acts{display:flex;gap:8px;margin-top:16px}.acts .btn{flex:1}
+.gr{display:flex;align-items:center;gap:10px;min-height:40px;padding:0 2px}.gr+.gr{border-top:1px solid var(--color-separator)}
+.gr>.ic{color:var(--color-accent)}.gr .v{font-size:12.5px;color:var(--color-label2)}.gr .off{color:var(--color-label4)}
+.note{font-size:11.5px;color:var(--color-label3);line-height:1.4;padding:0 4px}
+.i-side{--i:url(https://api.iconify.design/lucide/panel-left.svg)}.i-lib{--i:url(https://api.iconify.design/lucide/library.svg)}.i-vid{--i:url(https://api.iconify.design/lucide/video.svg)}.i-imp{--i:url(https://api.iconify.design/lucide/import.svg)}.i-spk{--i:url(https://api.iconify.design/lucide/sparkles.svg)}.i-warn{--i:url(https://api.iconify.design/lucide/triangle-alert.svg)}.i-users{--i:url(https://api.iconify.design/lucide/users.svg)}.i-set{--i:url(https://api.iconify.design/lucide/settings.svg)}.i-min{--i:url(https://api.iconify.design/lucide/minus.svg)}.i-max{--i:url(https://api.iconify.design/lucide/square.svg)}.i-x{--i:url(https://api.iconify.design/lucide/x.svg)}.i-pause{--i:url(https://api.iconify.design/lucide/pause.svg)}.i-vol{--i:url(https://api.iconify.design/lucide/volume-2.svg)}.i-mic{--i:url(https://api.iconify.design/lucide/mic-off.svg)}.i-cc{--i:url(https://api.iconify.design/lucide/captions.svg)}.i-cpu{--i:url(https://api.iconify.design/lucide/cpu.svg)}
+</style></head><body>
+<div class="win">
+<aside class="sb">
+ <div class="sbh"><span class="wm">ottr</span><span class="ib"><i class="ic i-side"></i></span></div>
+ <div class="ni live" data-doop-id="nav-record"><span class="rd"></span>Recording<b>12:41</b></div>
+ <div class="sec">Library</div>
+ <div class="ni" data-doop-id="nav-all"><i class="ic i-lib"></i>All Media<b>35</b></div>
+ <div class="ni"><i class="ic i-vid"></i>Recordings<b>29</b></div>
+ <div class="ni"><i class="ic i-imp"></i>Imports<b>6</b></div>
+ <div class="sec">Collections</div>
+ <div class="ni"><i class="ic i-spk"></i>Summaries<b>18</b></div>
+ <div class="ni"><i class="ic i-warn"></i>Needs Attention<b>1</b></div>
+ <div class="sec">People</div>
+ <div class="ni" data-doop-id="nav-speakers"><i class="ic i-users"></i>Speakers<b>12</b></div>
+ <div class="grow"></div>
+ <div class="store"><div class="row"><span>Storage</span><span><strong>181 GB</strong> available</span></div><div class="bar"><i style="width:64%"></i></div></div>
+ <div class="ni" data-doop-id="nav-settings"><i class="ic i-set"></i>Settings</div>
+</aside>
+<main class="main">
+ <header class="tb">
+  <div class="grow"><div class="tt">Recording</div><div class="ts">Display 1 · System audio</div></div>
+  <div class="isl" data-doop-id="island"><span class="d"></span><span class="tm">00:12:41</span><span class="x"><i class="ic i-pause"></i></span><span class="x st" data-doop-id="island-stop"><span class="sq"></span></span></div>
+  <div class="wc"><span><i class="ic i-min"></i></span><span><i class="ic i-max" style="width:12px;height:12px"></i></span><span><i class="ic i-x"></i></span></div>
+ </header>
+ <div class="body">
+  <section class="doc">
+   <div class="dh"><span class="t">Live Captions</span><span class="chip">Draft</span><span class="grow"></span><span class="m">English · SenseVoice</span></div>
+   <div class="lines">
+    <div class="ln old"><time>10:56</time><p>Before the recorder, a quick one: the settings page now remembers the theme, so the flash on start is gone.</p></div>
+    <div class="ln old"><time>11:20</time><p>And the model download resumes if the connection drops. Qwen3 ASR took two tries on the office network.</p></div>
+    <div class="ln old"><time>11:31</time><p>Nice. Then the recorder: covered windows are captured now, and the pointer is drawn in when it is switched on.</p></div>
+    <div class="ln old"><time>11:48</time><p>Okay, so that covers the recorder. Next on the list is the library, and the orphan files banner that showed up twice last week.</p></div>
+    <div class="ln old"><time>12:02</time><p>That one is fixed. It shows once now, under the list, with an Add Back button next to it.</p></div>
+    <div class="ln"><time>12:09</time><p>Good. Then the export dialog is the last thing blocking the release, and I think we can drop the Word option for now.</p></div>
+    <div class="ln"><time>12:24</time><p>Agreed. Keep SRT and plain text, and the Chinese lines under each subtitle when they exist.</p></div>
+    <div class="ln prov"><time>12:38</time><p>So who takes the export dialog, I can pair with you tomorrow morning if</p></div>
+   </div>
+   <div class="df"><i class="ic i-cpu"></i>Recognized on this computer. Speakers are told apart after you stop, when Ottr transcribes the whole file.</div>
+  </section>
+  <aside class="side">
+   <div class="card">
+    <div class="pv"><div class="w"><i style="top:16%;width:30%;background:#1D1D1F"></i><i style="top:32%;width:22%;background:#007AFF"></i><i style="top:46%;width:58%"></i><i style="top:58%;width:46%"></i></div><span class="tag"><i></i>REC</span></div>
+    <div class="clk" data-doop-id="clock">00:12:41</div>
+    <div class="cm">Display 1 · 2560 × 1440</div>
+    <div class="acts"><span class="btn lg"><i class="ic i-pause"></i>Pause</span><span class="btn rec lg" data-doop-id="stop"><span class="sq"></span>Stop</span></div>
+   </div>
+   <div class="card" style="padding:4px 12px">
+    <div class="gr"><i class="ic i-vol"></i><span class="grow">System audio</span><span class="v">Speakers (Realtek Audio)</span></div>
+    <div class="gr"><i class="ic i-mic"></i><span class="grow">Microphone</span><span class="v off">Off</span></div>
+    <div class="gr"><i class="ic i-cc"></i><span class="grow">Live captions</span><span class="v">On</span></div>
+   </div>
+   <p class="note">Stop saves the file to Videos › Ottr and starts the full transcription. Ctrl Shift R stops too.</p>
+  </aside>
+ </div>
+</main>
+</div>
+</body></html>
