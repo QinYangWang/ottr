@@ -102,7 +102,14 @@ embedding against the library (cosine, `> 0.65`) and inserts a new
 one in Settings ▸ Speakers (or from a transcript row) changes every recording.
 
 Without the diarization models every segment keeps speaker `0`, and the
-transcript shows a single `Speaker 1`.
+transcript shows a single `Speaker 1`. That speaker is no library voice, so
+renaming it from the transcript (`RenameSpeakerIn`) names it in
+`speaker_label`, for that recording only — the same holds for a voice since
+forgotten. Before, the rename updated no `speaker` row and reported success,
+so the name was lost when the transcript was read again. Settings ▸ Speakers
+lists these names beside the voices (`Speaker.Named`), one row per name, so a
+name given on several recordings is renamed or forgotten on all of them at
+once; it has no voiceprint, so a new recording is never matched to it.
 
 ## Language
 

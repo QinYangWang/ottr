@@ -33,27 +33,31 @@ func (a *App) ensureThumbnails() {
 		}
 		a.thumbLoading[m.ID] = true
 		go func(m library.Media) {
-			var img image.Image
-			if m.Source == "screenshot" {
-				img = decodeStill(m.Path)
-			} else {
-				// A recording wrote its first frame beside the file; only an
-				// import has to be decoded for one.
-				img = decodeStill(library.PosterPath(m.Path))
-				if img == nil {
-					img, _ = decodeVideoPoster(m)
-				}
-			}
+			img := stillOf(m)
 			a.update(func() {
 				delete(a.thumbLoading, m.ID)
 				if img != nil {
-					a.thumbs[m.ID] = ui.NewBitmap(scaleThumbnail(img))
+					a.thumbs[m.ID] = ui.NewBitmap(scaleToWidth(img, thumbnailWidth))
 				} else {
 					a.thumbs[m.ID] = nil // do not retry a missing/corrupt file every reload
 				}
 			})
 		}(m)
 	}
+}
+
+// stillOf is a media's still at its own size: a screenshot itself, the
+// first frame a recording wrote beside its file, or an import's first
+// picture decoded for it. Nil when there is none.
+func stillOf(m library.Media) image.Image {
+	if m.Source == "screenshot" {
+		return decodeStill(m.Path)
+	}
+	if img := decodeStill(library.PosterPath(m.Path)); img != nil {
+		return img
+	}
+	img, _ := decodeVideoPoster(m)
+	return img
 }
 
 func decodeStill(path string) image.Image {
@@ -75,13 +79,15 @@ func decodeVideoPoster(m library.Media) (image.Image, error) {
 	return media.Poster(m.Path)
 }
 
-func scaleThumbnail(src image.Image) image.Image {
+// scaleToWidth shrinks src to width, keeping its shape; a narrower picture
+// is kept as it is.
+func scaleToWidth(src image.Image, width int) image.Image {
 	bounds := src.Bounds()
-	if bounds.Dx() <= thumbnailWidth {
+	if bounds.Dx() <= width {
 		return src
 	}
-	height := bounds.Dy() * thumbnailWidth / bounds.Dx()
-	dst := image.NewRGBA(image.Rect(0, 0, thumbnailWidth, height))
+	height := bounds.Dy() * width / bounds.Dx()
+	dst := image.NewRGBA(image.Rect(0, 0, width, height))
 	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, bounds, draw.Over, nil)
 	return dst
 }

@@ -3,6 +3,7 @@ package native
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -46,30 +47,6 @@ func TestTranscribeSteps(t *testing.T) {
 	}
 }
 
-// The time left is extrapolated from how fast recognition moved since it was
-// first seen, and only once it has moved.
-func TestSpeechClock(t *testing.T) {
-	var clock speechClock
-	start := time.Unix(1000, 0)
-	job := jobs.Job{ID: 7, State: jobs.StateRunning, Progress: 0.2}
-	clock.observe(job, start)
-	if _, ok := clock.left(job, start.Add(10*time.Second)); ok {
-		t.Fatal("an estimate before recognition moved")
-	}
-	job.Progress = 0.3 // 0.1 in 10 s, 0.4 to go
-	left, ok := clock.left(job, start.Add(10*time.Second))
-	if !ok || left != 40*time.Second {
-		t.Fatalf("left = %v, %v; want 40s", left, ok)
-	}
-	clock.observe(job, start.Add(10*time.Second)) // the same job is not re-anchored
-	if clock.at != start {
-		t.Error("the clock moved its anchor")
-	}
-	if _, ok := clock.left(jobs.Job{ID: 8, Progress: 0.3}, start); ok {
-		t.Error("an estimate for another job")
-	}
-}
-
 func TestDayGroupAndShortDir(t *testing.T) {
 	a := &App{}
 	now := time.Date(2026, 11, 5, 13, 0, 0, 0, time.Local)
@@ -88,8 +65,24 @@ func TestDayGroupAndShortDir(t *testing.T) {
 	if got := a.groupLabel("Today"); got != "Today" {
 		t.Errorf("groupLabel = %q", got)
 	}
-	if got := shortDir(filepath.Join("a", "Videos", "Ottr")); got != "Videos › Ottr" {
-		t.Errorf("shortDir = %q", got)
+}
+
+// A path is written as its system writes it: whole, with backslashes, on
+// Windows; with the home folder as ~ on macOS and Linux.
+func TestDisplayPath(t *testing.T) {
+	for _, tc := range []struct{ goos, home, path, want string }{
+		{"windows", `C:\Users\me`, `C:\Users\me\Videos\Ottr`, `C:\Users\me\Videos\Ottr`},
+		{"windows", `C:\Users\me`, `D:/Media/Ottr`, `D:\Media\Ottr`},
+		{"darwin", "/Users/me", "/Users/me/Movies/Ottr", "~/Movies/Ottr"},
+		{"darwin", "/Users/me/", "/Users/me", "~"},
+		{"linux", "/home/me", "/home/meg/Videos", "/home/meg/Videos"},
+		{"linux", "/home/me", "/mnt/data/ottr.db", "/mnt/data/ottr.db"},
+		{"linux", "", "/home/me/x", "/home/me/x"},
+		{"windows", `C:\Users\me`, "", "—"},
+	} {
+		if got := displayPathFor(tc.goos, tc.home, tc.path); got != tc.want {
+			t.Errorf("displayPathFor(%s, %q, %q) = %q, want %q", tc.goos, tc.home, tc.path, got, tc.want)
+		}
 	}
 }
 
@@ -123,12 +116,24 @@ func TestTranscribingPanel(t *testing.T) {
 	a.reload()
 	a.openDetail(id)
 	tt := ui.NewTester(a.view, 1280, 800)
-	waitFor(t, tt, "Transcribing your recording")
-	waitFor(t, tt, "0:30 of 1:01 processed")
-	for _, want := range []string{"Saved to disk", "Speech to text", "50%", "queued"} {
+	waitFor(t, tt, "Transcription progress")
+	// The step it is in, the share done in all on the right, and the bar.
+	percent := fmt.Sprintf("%d%%", int(half*100))
+	for _, want := range []string{"Transcribing", percent} {
 		if !tt.HasText(want) {
 			t.Errorf("the panel lacks %q: %q", want, tt.Texts())
 		}
+	}
+	for _, gone := range []string{"Processing on this computer", "Saved to disk", "queued", "Summarize"} {
+		if tt.HasText(gone) {
+			t.Errorf("the panel still shows %q", gone)
+		}
+	}
+	// Stop is an x to the right of the whole indicator, not under it.
+	progress, _ := tt.Find("Transcription progress")
+	stop, ok := tt.Find("Stop this job")
+	if !ok || stop.X < progress.X+progress.W || stop.Y > progress.Y+progress.H || stop.Y+stop.H < progress.Y {
+		t.Errorf("Stop is not right of the progress: %+v %+v", stop, progress)
 	}
 	if err := tt.Click("Stop this job"); err != nil {
 		t.Fatal(err)
@@ -165,7 +170,7 @@ func TestFailedTranscriptionDialog(t *testing.T) {
 	a.reload()
 	a.openDetail(id)
 	tt := ui.NewTester(a.view, 1280, 800)
-	waitFor(t, tt, "Transcribing your recording")
+	waitFor(t, tt, "Transcription progress")
 	close(release)
 	waitFor(t, tt, "Transcription failed")
 	if !tt.HasText("the model ran out of memory") {
@@ -311,19 +316,26 @@ func TestEmptyLibraryOffersRecordAndImport(t *testing.T) {
 	}
 }
 
-// Picking a library view leaves Settings for the library.
-func TestSettingsBackToLibrary(t *testing.T) {
-	a, _ := newTestApp(t)
-	tt := settingsTester(a, 0, WideWidth, WideHeight)
-	tt.Frame()
-	if !tt.HasText("General") {
-		t.Fatalf("Settings is not open: %q", tt.Texts())
+// The stage label follows the transcription through its steps.
+func TestTranscribeStageFollowsTheSteps(t *testing.T) {
+	a := &App{}
+	a.details.loaded = true // no models folder to read in this test
+	for _, tc := range []struct {
+		p    float64
+		want string
+	}{
+		{0, "Extracting audio"},
+		{asr.PhaseRecognizing, "Transcribing"},
+		{asr.PhaseSpeakers, "Matching speakers"},
+		{asr.PhaseSaving, "Saving the transcript"},
+		{1, "Saving the transcript"},
+	} {
+		if got := a.transcribeStage(jobs.Job{Progress: tc.p}); got != tc.want {
+			t.Errorf("p=%v: stage %q, want %q", tc.p, got, tc.want)
+		}
 	}
-	if err := tt.Click("All Media"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.settingsOpen {
-		t.Error("the sidebar kept Settings open over the library")
+	a.details.model = "SenseVoice Small"
+	if got := a.transcribeStage(jobs.Job{Progress: asr.PhaseRecognizing}); got != "Transcribing with SenseVoice" {
+		t.Errorf("the recognizing stage says %q", got)
 	}
 }

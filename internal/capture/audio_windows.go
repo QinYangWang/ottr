@@ -114,7 +114,7 @@ func startAudioStream(loopback bool, deviceID string, sink *liveFeed,
 				return
 			default:
 			}
-			if sink.paused.Load() {
+			if sink != nil && sink.paused.Load() {
 				time.Sleep(20 * time.Millisecond)
 				continue
 			}
@@ -150,7 +150,9 @@ func startAudioStream(loopback bool, deviceID string, sink *liveFeed,
 				}
 				if len(samples) > 0 {
 					emit(as.name, samples, as.rate, as.channels)
-					sink.writeFloat(samples, as.rate, as.channels)
+					if sink != nil {
+						sink.writeFloat(samples, as.rate, as.channels)
+					}
 				}
 			}
 			if err := acc.ReleaseBuffer(frames); err != nil {

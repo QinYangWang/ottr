@@ -14,16 +14,24 @@ the model call fails, `Generate` returns the error, sets
 
 ## Configuration
 
-Stored in `settings` under `llm_base_url`, `llm_api_key`, `llm_model` and
-`llm_prompt`, and edited on Settings ▸ Provider, which shares the endpoint with
-translation.
+Summaries are written by one of the AI providers translation also uses
+([Translation](translation.md#ai-providers)): `llm_provider` holds its ID, chosen in the
+Summaries group of Settings ▸ Translate (**Summarize with**, or None), and
+`llm_prompt` the instruction, in the AI prompts group. `Service.InUse` is the
+provider, and whether there is one; with none chosen, or the one chosen removed,
+`Generate` returns `ErrNoProvider` before anything is marked pending, and the
+Summary tab offers **Choose an AI provider** (it opens Settings ▸ Translate) in place
+of Generate.
 
-Defaults: `https://api.deepseek.com/v1`, model `deepseek-chat`.
+The endpoint summaries kept before the AI providers (`llm_base_url`,
+`llm_api_key`, `llm_model`) became one of them; while `llm_provider` has never been
+written, summaries use the provider that endpoint became.
 
-`BaseURL` is normalized to end with `/v1`. If no API key is set and the host is
-not `localhost`/`127.0.0.1`, `GenerateSummary` fails immediately with:
+The provider's address is normalized to end with `/v1`; a provider without a model
+asks for `deepseek-chat` at DeepSeek and `gpt-4o-mini` elsewhere. If it has no API key
+and its host is not `localhost`/`127.0.0.1`, the summary fails at once with:
 
-> API Key not configured. Please set your AI API key in Settings ▸ Provider
+> this AI provider has no API key; add it in Settings › Translate
 
 ## Prompt and parsing
 
@@ -110,8 +118,9 @@ Summary tab:
   with chapters and highlights clickable to jump the player
 - **Copy** copies `contentMarkdown` to the clipboard
 - **Export** writes `contentMarkdown` to a `.md` file chosen in a native dialog
-- Settings ▸ Provider edits the base URL / API key / model and the instruction
-template (`llm_prompt`, with `{transcript}` and `{language}`, reset by
+- with no AI provider for summaries → "Choose an AI provider"
+- Settings ▸ Translate chooses the AI provider (Summaries) and edits the instruction
+template (AI prompts: `llm_prompt`, with `{transcript}` and `{language}`, reset by
 `summary.DefaultPrompt`)
 
 ## Timeouts and cancellation

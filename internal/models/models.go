@@ -45,6 +45,9 @@ type ASRModel struct {
 	Size           int64
 }
 
+// errNotReady is a choice made before the database is open.
+var errNotReady = errors.New("models are not ready")
+
 // Manager finds and validates models in configured directories.
 type Manager struct {
 	mu        sync.Mutex
@@ -59,8 +62,8 @@ func NewManager(modelsDir, binDir string) *Manager {
 	return &Manager{modelsDir: modelsDir, binDir: binDir}
 }
 
-// Open connects the manager to the database, where the chosen model is
-// remembered across launches.
+// Open connects the manager to the database, where the chosen model and a
+// models folder the user chose (MoveTo) are remembered across launches.
 func (m *Manager) Open(db *sql.DB) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -68,6 +71,10 @@ func (m *Manager) Open(db *sql.DB) {
 	var selected string
 	if err := db.QueryRow(`SELECT value FROM settings WHERE key = 'asr_model_dir'`).Scan(&selected); err == nil {
 		m.selected = selected
+	}
+	var dir string
+	if err := db.QueryRow(`SELECT value FROM settings WHERE key = ?`, modelsDirKey).Scan(&dir); err == nil && dir != "" {
+		m.modelsDir = dir
 	}
 }
 
@@ -78,7 +85,7 @@ func (m *Manager) Select(dir string) error {
 	db := m.db
 	m.mu.Unlock()
 	if db == nil {
-		return errors.New("models are not ready")
+		return errNotReady
 	}
 	if _, err := db.Exec(`INSERT INTO settings (key, value) VALUES ('asr_model_dir', ?)
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, dir); err != nil {
@@ -251,12 +258,18 @@ func fileSizes(paths ...string) int64 {
 	return total
 }
 
+// findTokenizer finds the Qwen3 tokenizer folder sherpa-onnx is given:
+// Qwen3-0.6B/ in FunASR Nano's archive, tokenizer/ (vocab.json and
+// merges.txt, no tokenizer.json) in Qwen3 ASR's, or the model folder itself.
 func findTokenizer(dir string) string {
 	candidate := filepath.Join(dir, "Qwen3-0.6B")
 	if st, err := os.Stat(candidate); err == nil && st.IsDir() {
 		return candidate
 	}
-	if fileNonEmpty(filepath.Join(dir, "tokenizer.json")) {
+	if sub := filepath.Join(dir, "tokenizer"); fileNonEmpty(filepath.Join(sub, "vocab.json")) {
+		return sub
+	}
+	if fileNonEmpty(filepath.Join(dir, "tokenizer.json")) || fileNonEmpty(filepath.Join(dir, "vocab.json")) {
 		return dir
 	}
 	return ""
@@ -289,6 +302,15 @@ func findOnnx(dir, prefix string) (string, error) {
 	return "", fmt.Errorf("missing %s ONNX model in %s", prefix, dir)
 }
 
+// displayName is a model as the window names it: the pinned entry its folder
+// is, or else its family.
+func displayName(mdl *ASRModel) string {
+	if s, ok := supportedByID(filepath.Base(mdl.Dir)); ok && s.Kind == mdl.Kind {
+		return s.Name
+	}
+	return modelDisplayName(mdl.Kind)
+}
+
 func modelDisplayName(kind string) string {
 	switch kind {
 	case KindSenseVoice:
@@ -309,7 +331,7 @@ func (m *Manager) CurrentName() string {
 	if err != nil {
 		return ""
 	}
-	return modelDisplayName(mdl.Kind)
+	return displayName(mdl)
 }
 
 // ListModels enumerates all known models in the models directory.
@@ -340,7 +362,7 @@ func (m *Manager) ListModels() ([]Info, error) {
 		if mdl, err := inspectASRDir(sub); err == nil {
 			info.Installed = true
 			info.Kind = mdl.Kind
-			info.Name = modelDisplayName(mdl.Kind)
+			info.Name = displayName(mdl)
 			info.SizeBytes = mdl.Size
 		} else {
 			info.Error = err.Error()

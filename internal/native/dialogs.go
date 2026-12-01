@@ -51,8 +51,7 @@ func dialogHead(c *ui.Context, t *ui.Theme, icon *ui.SVG, danger bool, title, de
 			}
 		})
 		if close != nil {
-			btn := ui.ButtonBase(c).Label("Close").Tooltip("Close").Size(26, 26).Radius(13).Center().Shrink(0).
-				Background(p.Fill).TextColor(p.Label2).Cursor(ui.CursorPointer)
+			btn := kit.ButtonShell(c, "Close").Size(26, 26).Background(p.Fill).TextColor(p.Label2)
 			btn.Children(func() { ui.Icon(c, iconClose).FontSize(13) })
 			if btn.Clicked() {
 				*close = false
@@ -247,7 +246,7 @@ func (a *App) exportDialog(c *ui.Context, t *ui.Theme) {
 		a.dialogFooter(c, t, func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
 				ui.Icon(c, iconFolderOpen).FontSize(14).TextColor(p.Label3)
-				ui.Text(c, shortDir(filepath.Dir(m.Path))).FontSize(12).TextColor(p.Label3).SingleLine().
+				ui.Text(c, displayPath(filepath.Dir(m.Path))).FontSize(12).TextColor(p.Label3).SingleLine().
 					MinWidth(0).Tooltip(filepath.Dir(m.Path))
 			})
 		}, func() {

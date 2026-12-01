@@ -1,0 +1,356 @@
+package translate
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"ottr/internal/providers"
+)
+
+// heard is what a fake server was asked: the requests' paths with their
+// queries, their headers and bodies, the last one last.
+type heard struct {
+	mu       sync.Mutex
+	urls     []string
+	headers  []http.Header
+	bodies   []string
+	requests int
+}
+
+func (h *heard) add(r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.urls = append(h.urls, r.URL.String())
+	h.headers = append(h.headers, r.Header.Clone())
+	h.bodies = append(h.bodies, string(body))
+	h.requests++
+}
+
+func (h *heard) last() (url string, header http.Header, body string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.requests == 0 {
+		return "", nil, ""
+	}
+	return h.urls[h.requests-1], h.headers[h.requests-1], h.bodies[h.requests-1]
+}
+
+// fakeServer answers every request with answer(request body), and remembers
+// what it was asked.
+func fakeServer(t *testing.T, answer func(body string) string) (string, *heard) {
+	t.Helper()
+	h := &heard{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.add(r)
+		_, _, body := h.last()
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(answer(body)))
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL, h
+}
+
+func chatAnswer(string) string {
+	return `{"choices":[{"message":{"role":"assistant","content":"1. Hello"}}]}`
+}
+
+// userPrompt is the user message of a chat completions request.
+func userPrompt(t *testing.T, body string) string {
+	t.Helper()
+	var req chatRequest
+	if err := json.Unmarshal([]byte(body), &req); err != nil {
+		t.Fatalf("not a chat request: %s", body)
+	}
+	for _, m := range req.Messages {
+		if m.Role == "user" {
+			return m.Content
+		}
+	}
+	return ""
+}
+
+// An AI provider translates with its key and model, starting from the prompt;
+// Index-Translate, the default, takes Ottr's own instruction and no prompt.
+func TestOnlyAIProvidersTakeThePrompt(t *testing.T) {
+	aiURL, ai := fakeServer(t, chatAnswer)
+	indexURL, index := fakeServer(t, chatAnswer)
+	old := IndexBaseURL
+	IndexBaseURL = indexURL + "/v1"
+	defer func() { IndexBaseURL = old }()
+
+	trSvc, _, _ := setupTestTranslate(t)
+	if _, err := trSvc.SetPrompt("CUSTOM {source} to {target}."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := trSvc.TranslateTexts(context.Background(), []string{"你好"}, "zh", "en"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, body := index.last(); strings.Contains(userPrompt(t, body), "CUSTOM") || !strings.HasPrefix(userPrompt(t, body), "Translate the following subtitles from zh to en.") {
+		t.Errorf("Index-Translate was asked: %q", userPrompt(t, body))
+	}
+
+	p, err := trSvc.AI().Save(providers.AI{Name: "Mine", BaseURL: aiURL + "/v1", APIKey: "sk-mine", Model: "my-model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := trSvc.UseProvider(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := trSvc.TranslateTexts(context.Background(), []string{"你好"}, "zh", "en"); err != nil {
+		t.Fatal(err)
+	}
+	url, header, body := ai.last()
+	if url != "/v1/chat/completions" || header.Get("Authorization") != "Bearer sk-mine" || !strings.HasPrefix(userPrompt(t, body), "CUSTOM zh to en.") {
+		t.Errorf("the AI provider was asked at %s with %q: %q", url, header.Get("Authorization"), userPrompt(t, body))
+	}
+	if !strings.Contains(body, `"model":"my-model"`) {
+		t.Errorf("the AI provider was not asked for its model: %s", body)
+	}
+
+	// Removed, it no longer translates: Index-Translate does.
+	if err := trSvc.AI().Remove(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := trSvc.InUse(); got != ProviderIndex {
+		t.Errorf("a removed provider is still in use: %q", got)
+	}
+	before := index.requests
+	if _, err := trSvc.TranslateTexts(context.Background(), []string{"你好"}, "zh", "en"); err != nil {
+		t.Fatal(err)
+	}
+	if index.requests != before+1 {
+		t.Error("Index-Translate did not take over from the removed provider")
+	}
+	if _, err := trSvc.UseProvider("nope"); err == nil {
+		t.Error("an AI provider never added was chosen")
+	}
+}
+
+// Without a key Google translates line by line through its free endpoint,
+// blank lines left blank; its sentences are joined.
+func TestGoogleFree(t *testing.T) {
+	offerKeyed(t)
+	url, h := fakeServer(t, func(string) string {
+		return `[[["Hello world. ","你好世界。",null,null,10],["Today is good.","今天很好。",null,null,3]],null,"zh-CN"]`
+	})
+	old := GoogleFreeURL
+	GoogleFreeURL = url + "/translate_a/single"
+	defer func() { GoogleFreeURL = old }()
+
+	trSvc, _, _ := setupTestTranslate(t)
+	if _, err := trSvc.UseProvider(ProviderGoogle); err != nil {
+		t.Fatal(err)
+	}
+	out, err := trSvc.TranslateTexts(context.Background(), []string{"你好世界。今天很好。", " "}, "zh", "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 2 || out[0] != "Hello world. Today is good." || out[1] != "" {
+		t.Errorf("translated %q", out)
+	}
+	asked, _, _ := h.last()
+	if h.requests != 1 || !strings.Contains(asked, "client=gtx") || !strings.Contains(asked, "sl=zh-CN") || !strings.Contains(asked, "tl=en") {
+		t.Errorf("%d requests, the last %s", h.requests, asked)
+	}
+}
+
+// With a key Google translates with the Cloud Translation API, all lines in
+// one request, the source detected when it is not known.
+func TestGoogleCloudWithKey(t *testing.T) {
+	offerKeyed(t)
+	url, h := fakeServer(t, func(string) string {
+		return `{"data":{"translations":[{"translatedText":"Hello"},{"translatedText":"World"}]}}`
+	})
+	old := GoogleCloudURL
+	GoogleCloudURL = url + "/language/translate/v2"
+	defer func() { GoogleCloudURL = old }()
+
+	trSvc, _, _ := setupTestTranslate(t)
+	if _, err := trSvc.SetKeys(" gk-1 ", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := trSvc.UseProvider(ProviderGoogle); err != nil {
+		t.Fatal(err)
+	}
+	out, err := trSvc.TranslateTexts(context.Background(), []string{"你好", "世界"}, "auto", "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked, _, body := h.last()
+	if len(out) != 2 || out[0] != "Hello" || out[1] != "World" {
+		t.Errorf("translated %q", out)
+	}
+	if !strings.Contains(asked, "key=gk-1") || !strings.Contains(body, `"q":["你好","世界"]`) || !strings.Contains(body, `"target":"en"`) || strings.Contains(body, `"source"`) {
+		t.Errorf("asked %s with %s", asked, body)
+	}
+}
+
+// Bing takes a Microsoft Translator key before it can be chosen; with one it
+// sends the key and region, a hundred lines a request. Without the key again,
+// translation goes back to Index-Translate.
+func TestBingNeedsAKey(t *testing.T) {
+	offerKeyed(t)
+	url, h := fakeServer(t, func(body string) string {
+		var lines []struct{ Text string }
+		json.Unmarshal([]byte(body), &lines)
+		out := make([]string, len(lines))
+		for i, l := range lines {
+			out[i] = `{"translations":[{"text":"EN ` + l.Text + `","to":"en"}]}`
+		}
+		return "[" + strings.Join(out, ",") + "]"
+	})
+	old := BingURL
+	BingURL = url + "/translate"
+	defer func() { BingURL = old }()
+
+	trSvc, _, _ := setupTestTranslate(t)
+	if _, err := trSvc.UseProvider(ProviderBing); !errors.Is(err, ErrBingKey) {
+		t.Fatalf("Bing was chosen without a key: %v", err)
+	}
+	if _, err := trSvc.SetKeys("", "bk-1", "eastasia"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := trSvc.UseProvider(ProviderBing); err != nil {
+		t.Fatal(err)
+	}
+	texts := make([]string, 250)
+	for i := range texts {
+		texts[i] = "行"
+	}
+	out, err := trSvc.TranslateTexts(context.Background(), texts, "zh", "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked, header, _ := h.last()
+	if len(out) != 250 || out[249] != "EN 行" || h.requests != 3 {
+		t.Errorf("%d lines in %d requests, the last %q", len(out), h.requests, out[len(out)-1])
+	}
+	if header.Get("Ocp-Apim-Subscription-Key") != "bk-1" || header.Get("Ocp-Apim-Subscription-Region") != "eastasia" ||
+		!strings.Contains(asked, "from=zh-Hans") || !strings.Contains(asked, "to=en") || !strings.Contains(asked, "api-version=3.0") {
+		t.Errorf("asked %s with key %q region %q", asked, header.Get("Ocp-Apim-Subscription-Key"), header.Get("Ocp-Apim-Subscription-Region"))
+	}
+	cfg, err := trSvc.SetKeys("", "", "")
+	if err != nil || cfg.Provider != ProviderIndex {
+		t.Errorf("without its key Bing stays chosen: %+v, %v", cfg, err)
+	}
+}
+
+// A service's error message is what the error says.
+func TestMachineTranslationErrors(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		w.Write([]byte(`{"error":{"code":401000,"message":"The request is not authorized."}}`))
+	}))
+	defer srv.Close()
+	old := BingURL
+	BingURL = srv.URL
+	defer func() { BingURL = old }()
+	_, err := NewBingTranslator("bad", "").Translate(context.Background(), []string{"x"}, "auto", "en")
+	if err == nil || err.Error() != "bing: The request is not authorized." {
+		t.Errorf("the error is %v", err)
+	}
+}
+
+// What was saved before: MyMemory reads as Index-Translate, and the custom
+// endpoint, chosen as "custom", is the AI provider in use.
+func TestLegacyChoices(t *testing.T) {
+	trSvc, _, _ := setupTestTranslate(t)
+	db, _ := trSvc.store()
+	if _, err := db.Exec(`INSERT INTO settings (key, value) VALUES ('trans_provider', 'mymemory')`); err != nil {
+		t.Fatal(err)
+	}
+	reopened := NewService(nil, nil, nil)
+	reopened.Open(db)
+	if got := reopened.InUse(); got != ProviderIndex {
+		t.Errorf("MyMemory reads as %q", got)
+	}
+	for k, v := range map[string]string{"trans_provider": "custom", "trans_base_url": "https://api.deepseek.com/v1", "trans_api_key": "sk", "trans_model": "deepseek-chat"} {
+		if _, err := db.Exec(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	again := NewService(nil, nil, nil)
+	again.Open(db)
+	if got := again.InUse(); got != "custom" {
+		t.Errorf("the custom endpoint reads as %q", got)
+	}
+}
+
+// Google's free endpoint turning a request away says how to get through: a
+// Cloud Translation key.
+func TestGoogleFreeRefusedSaysAddAKey(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		w.Write([]byte("<html><title>Sorry...</title></html>"))
+	}))
+	defer srv.Close()
+	old := GoogleFreeURL
+	GoogleFreeURL = srv.URL
+	defer func() { GoogleFreeURL = old }()
+	if _, err := NewGoogleTranslator("").Translate(context.Background(), []string{"你好"}, "zh", "en"); !errors.Is(err, ErrGoogleRefused) {
+		t.Errorf("the refusal reads %v", err)
+	}
+}
+
+// offerKeyed offers Google and Bing for one test: they are not offered for
+// now, but their translators are kept and tested for when they come back.
+func offerKeyed(t *testing.T) {
+	t.Helper()
+	KeyedTranslators = true
+	t.Cleanup(func() { KeyedTranslators = false })
+}
+
+// With Google and Bing not offered, choosing either is refused and a choice
+// of one saved before translates with Index-Translate.
+func TestOnlyIndexTranslateIsOffered(t *testing.T) {
+	url, h := fakeServer(t, func(string) string {
+		return `{"choices":[{"message":{"content":"1. Hello"}}]}`
+	})
+	old := IndexBaseURL
+	IndexBaseURL = url + "/v1"
+	defer func() { IndexBaseURL = old }()
+
+	trSvc, _, _ := setupTestTranslate(t)
+	for _, id := range []string{ProviderGoogle, ProviderBing} {
+		if _, err := trSvc.UseProvider(id); err == nil {
+			t.Errorf("%s was chosen", id)
+		}
+	}
+	if err := trSvc.SaveSettings(Settings{Provider: ProviderGoogle}); err != nil {
+		t.Fatal(err)
+	}
+	if got := trSvc.InUse(); got != ProviderIndex {
+		t.Errorf("a saved choice of Google reads as %q", got)
+	}
+	out, err := trSvc.TranslateTexts(context.Background(), []string{"你好"}, "zh", "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked, _, _ := h.last()
+	if len(out) != 1 || out[0] != "Hello" || !strings.Contains(asked, "/v1/chat/completions") {
+		t.Errorf("translated %q, asking %s", out, asked)
+	}
+}
+
+// An AI provider at an address whose path names its version, as Zhipu's
+// /api/paas/v4, is asked there, not under /v4/v1.
+func TestAIProviderAtAVersionedAddress(t *testing.T) {
+	url, h := fakeServer(t, chatAnswer)
+	out, err := NewOpenAICompatibleTranslator(url+"/api/paas/v4", "k", "glm-4-flash", "").
+		Translate(context.Background(), []string{"你好"}, "zh", "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked, _, _ := h.last()
+	if len(out) != 1 || out[0] != "Hello" || !strings.Contains(asked, "/api/paas/v4/chat/completions") {
+		t.Errorf("translated %q, asking %s", out, asked)
+	}
+}

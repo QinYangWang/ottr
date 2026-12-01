@@ -16,7 +16,7 @@ func (a *App) onboardingPage(c *ui.Context, t *ui.Theme) {
 		a.loadModels()
 	}
 	ui.Column(c).Grow(1).FillWidth().FillHeight().Background(p.Window).Center().Padding(24, 24).Children(func() {
-		ui.Column(c).Width(560).Gap(16).Padding(24, 28).Radius(kit.RadiusCard).Background(p.Cell).
+		ui.Column(c).Width(560).Gap(16).Padding(24, 28).Radius(kit.RadiusCard).Background(pal(t).Cell).
 			Border(1, p.Separator).Children(func() {
 			ui.Column(c).Gap(6).Children(func() {
 				ui.Text(c, a.tr("Set up transcription")).FontSize(20).FontWeight(600).
@@ -27,7 +27,7 @@ func (a *App) onboardingPage(c *ui.Context, t *ui.Theme) {
 			kit.Group(c, t, func() {
 				if a.modelLoading {
 					ui.Row(c).Padding(14, 16).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Spinner(c).Label(a.tr("Looking for models")).Size(14, 14)
+						spinner(c, t, a.tr("Looking for models"), 14)
 						ui.Text(c, a.tr("Looking for models…")).FontSize(12.5).TextColor(p.Label3)
 					})
 					return

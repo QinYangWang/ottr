@@ -93,8 +93,9 @@ Test suites and what they touch:
 | `internal/media` | real encoders write a real clip, and the prober reads it back |
 | `internal/capture` | real screen/audio recording (Windows) |
 | `internal/asr` | real sherpa-onnx library run on a real WAV (skips without it) |
-| `internal/translate` | real HTTP call to MyMemory |
+| `internal/translate` | real HTTP call to the default translator, Index-Translate |
 | `internal/summary` | local `httptest` server exercising the production HTTP path |
+| `internal/providers` | the AI providers' list in a temp database |
 | `internal/native` | the view in `ui.NewTester`, over a real SQLite database |
 
 Tests that need an external dependency call `t.Skip` (never `t.Fatal` or a

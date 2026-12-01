@@ -18,6 +18,7 @@ import (
 	"ottr/internal/library"
 	"ottr/internal/models"
 	"ottr/internal/native/kit"
+	"ottr/internal/providers"
 	"ottr/internal/settings"
 	"ottr/internal/summary"
 	"ottr/internal/translate"
@@ -25,11 +26,13 @@ import (
 
 // App is the app's state, which the view reads, and the window it draws.
 type App struct {
-	Lib     *library.Service
-	Rec     *capture.Recorder
+	Lib *library.Service
+	Rec *capture.Recorder
 	// Listen streams system audio to live recognition with nothing recorded:
 	// Live Subtitles. emit is called off the UI thread.
 	Listen func(deviceID string, emit func(asr.LiveSubtitle)) (stop func(), err error)
+	// Monitor reports an endpoint's live RMS without recording its audio.
+	Monitor func(loopback bool, deviceID string, emit func(float32)) (stop func(), err error)
 	ASR     *asr.Service
 	Trans   *translate.Service
 	Sum     *summary.Service
@@ -37,6 +40,10 @@ type App struct {
 	MM      *models.Manager
 	Preview *capture.Previewer // the picture of the source, before recording
 	Prefs   *settings.Service  // what the window itself remembers
+	// DataPath is the database file in use, and MoveData copies it into a
+	// folder that the next start uses (storage.MoveData), returning its path.
+	DataPath string
+	MoveData func(dir string) (string, error)
 
 	win *mygo.Window
 	// sidebarToggled flips the sidebar from what the layout shows by default:
@@ -52,8 +59,33 @@ type App struct {
 	subHideOriginal bool
 	subLocked       bool
 	overlay         *mygo.Window
-	settingsOpen   bool
-	settingsTab    int
+	ov              overlayState // the overlay: where its lines are, and the pointer over them
+	// The overlay's text, saved in Prefs: its size, and the original's and
+	// the translation's colours as #RRGGBB, with their hex fields as typed.
+	// subStyleReady says they hold the saved values or the defaults.
+	subStyleReady       bool
+	subSize             float32
+	subOriginalColor    string
+	subTranslationColor string
+	subOriginalHex      string
+	subTranslationHex   string
+	// subPrefPending holds the style values not written yet; subPrefWrite
+	// lets one write run at a time (saveSubtitlePref).
+	subPrefMu      sync.Mutex
+	subPrefWrite   sync.Mutex
+	subPrefPending map[string]string
+	// Storage (Settings ▸ General and ▸ Transcription): the folder being
+	// moved and how far, where the database was moved to (a restart away),
+	// whether subtitles are saved with their video, and the model whose
+	// Delete awaits its confirm.
+	storageBusy     string // "recordings", "models" or "data" while one moves
+	storageProgress float64
+	dataMovedTo     string
+	subtitlesOff    bool // finished subtitles are not saved beside their video
+	subtitlesLoaded bool
+	modelDelete     string
+	settingsOpen    bool
+	settingsTab     int
 
 	theme    string // system | light | dark
 	language string // en | zh
@@ -62,6 +94,9 @@ type App struct {
 	// of the library, which is the home page.
 	recorderOpen    bool
 	libraryGridView bool
+	// captionsOpen shows the recorder's live captions panel beside the
+	// picture; the captions button in the recorder bar flips it.
+	captionsOpen bool
 	// filter is the library view the sidebar or a filter chip chose.
 	filter string
 	// rowFacts are what a library row says beyond its record: the first
@@ -76,15 +111,17 @@ type App struct {
 	thumbLoading map[int64]bool
 
 	// The library.
-	media             []library.Media
-	query             string
-	sel               int64
-	tab               int
-	err               string
-	renameID          int64
-	renameText        string
-	renameSpeakerID   int
-	renameSpeakerText string
+	media []library.Media
+	query string
+	sel   int64
+	tab   int
+	err   string
+	// editKey names the text being edited in place (editable): editText
+	// holds it, and editFocused says the field has had the focus, so that
+	// losing it saves.
+	editKey     string
+	editText    string
+	editFocused bool
 
 	// The recording pane.
 	sources     []capture.Source
@@ -94,6 +131,8 @@ type App struct {
 	microphones []capture.AudioDevice
 	speaker     capture.AudioDevice // zero ID records no system audio
 	microphone  capture.AudioDevice // zero ID records no microphone
+	speakerWave audioMonitor
+	micWave     audioMonitor
 	busy        bool
 	previewErr  string
 
@@ -134,30 +173,35 @@ type App struct {
 	playback    playback
 	playbackGen int64
 	muted       bool
+	// volume is the player's level, 0 to 1, once the slider has set it
+	// (volumeSet); muting keeps it for Unmute.
+	volume    float64
+	volumeSet bool
+	// videoFull shows the open media's player alone, filling the screen.
+	videoFull bool
+	// poster is the open media's still at its own size, for the player
+	// before it plays; posterID is the media it belongs to.
+	poster   *ui.Bitmap
+	posterID int64
 
 	// The session shown, and its three tabs.
-	transcript            asr.Transcript
-	segs                  []asr.Segment
-	trLoaded              bool
-	lang                  string // the language the transcript says it is in
-	trLang                string
-	trans                 translate.Translation
-	transLang             string
-	transLoading          bool
-	showTranslation       bool
-	segSearchOpen         bool
-	subtitleSettingsOpen  bool
-	languageMenuOpen      bool
-	transcriptionMenuOpen bool
-	translationMenuOpen   bool
-	styleMenuOpen         bool
-	defaultLanguage       string
-	subtitleFontSize      float32
-	sum                   summary.Summary
-	sumLoaded             bool
-	segQuery              string
-	segHit                int  // the search match shown, of those the query finds
-	sumLoading            bool // a read of the summary is in flight
+	transcript       asr.Transcript
+	segs             []asr.Segment
+	trLoaded         bool
+	lang             string // the language the transcript says it is in
+	trLang           string
+	trans            translate.Translation
+	transLang        string
+	transLoading     bool
+	showTranslation  bool
+	segSearchOpen    bool
+	defaultLanguage  string
+	subtitleFontSize float32
+	sum              summary.Summary
+	sumLoaded        bool
+	segQuery         string
+	segHit           int  // the search match shown, of those the query finds
+	sumLoading       bool // a read of the summary is in flight
 
 	// job is background work over the media shown: what it does, how far it
 	// has come, and what became of it.
@@ -185,21 +229,36 @@ type App struct {
 	onboarding   bool
 	onboardLater bool
 
-	// Provider settings, read when the Settings window opens them. The page
-	// edits what translation and summaries share; the transcript menu still
-	// picks between the free and the AI translator.
+	// Translate settings, read when Settings or the Translation dropdown opens
+	// them: the translator (transCfg), the AI providers and the one summaries
+	// use, which the page and the dropdown both choose from, and the
+	// keys and prompts the page saves (provider).
 	transCfg       translate.Settings
+	aiList         []providers.AI   // the AI providers, read with transCfg
+	sumCfg         summary.Settings // the AI provider summaries use, and their prompt
 	loadedTrans    bool
 	provider       providerSettings
+	providerSaved  providerSettings // the prompts as last read or saved
 	loadedProvider bool
 	promptsOpen    bool // the prompt templates are unfolded
+	// providerForm is the AI provider being added (no ID) or
+	// edited, while providerFormOpen shows its dialog. providerModels is the
+	// list its endpoint returned, providerModelsErr why it could not be
+	// listed, providerModelsBusy while it is being fetched. providerCustom is
+	// a provider added by its address, which the dialog asks the address of.
+	providerForm       providers.AI
+	providerCustom     bool
+	providerFormOpen   bool
+	providerModels     []string
+	providerModelsErr  string
+	providerModelsBusy bool
 
 	// The speaker library: voices heard across recordings, and the row being
 	// renamed.
 	speakerLib      []asr.Speaker
 	speakerQuery    string
 	loadedSpeakers  bool
-	speakerEditID   int
+	speakerEditKey  string // speakerKey of the row being renamed
 	speakerEditText string
 
 	confirmDel bool
@@ -222,8 +281,6 @@ type App struct {
 
 	// trErr is why the transcription that follows a recording did not start.
 	trErr string
-	// speech times recognition, for the estimate of the time left.
-	speech speechClock
 	// details is what the card under the recorder says.
 	details recorderDetails
 	// lastJobs is the latest job of each media whose transcript failed.
@@ -261,9 +318,12 @@ func View(a *App) *ui.Content { return ui.View(a.view) }
 // Begin loads what the window shows.
 func (a *App) Begin(win *mygo.Window) {
 	a.win = win
+	if win != nil {
+		// The system can end full screen itself (a gesture, another app):
+		// the page comes back with it.
+		win.OnLeaveFullScreen(func() { a.update(func() { a.videoFull = false }) })
+	}
 	a.trLang = "en"
-	a.renameSpeakerID = -1
-	a.speakerEditID = -1
 	if a.Prefs != nil {
 		if source := a.Prefs.Get(settings.Theme); source != "" {
 			a.theme = source
@@ -276,6 +336,8 @@ func (a *App) Begin(win *mygo.Window) {
 		}
 	}
 	a.lang = a.defaultLanguage
+	a.loadSubtitleStyle()
+	a.libraryGridView = true // the library opens as the thumbnail grid
 	a.reload()
 	a.loadAudioDevices()
 	a.guideToModels()
@@ -311,10 +373,10 @@ const (
 	narrowMaxWidth = 560
 
 	sidebarWidth = 240
-	railWidth    = 56
+	railWidth    = 60
 	captureWidth = 360
 	docWidth     = 380 // the document panel of an item page
-	docWidthMid  = 320 // the same at 900 wide
+	docWidthMid  = 350 // the same at 900 wide: room for both tabs and four tools
 )
 
 // layoutOf names the layout a width gets.
@@ -340,10 +402,9 @@ func (a *App) toggleLibrary(float32) {
 
 // ---------------------------------------------------------------- the view
 
-// TitleBarHeight is the strip the window controls sit in. The window is created
-// with a hidden title bar of this height (mygo.WindowOptions); every page draws
-// its own 52px toolbar there, and the sidebar its wordmark.
-const TitleBarHeight = kit.ToolbarHeight
+// TitleBarHeight is the desktop window's full-width brand and window-control
+// strip. The window is created with a hidden native title bar of this height.
+const TitleBarHeight = 40
 
 func (a *App) view(c *ui.Context) {
 	t := a.applyTheme(c)
@@ -356,38 +417,82 @@ func (a *App) view(c *ui.Context) {
 	}
 }
 
-// frame lays the window out for the state the view mirrored: the sidebar, if
-// the layout shows it, and the page chosen, with the tab bar under it in the
-// narrow window.
+// frame lays out QQ's desktop shell: a full-width title strip in the frame's
+// colour, then one inset white section holding the icon rail, an optional
+// mode list, and the page.
+// The narrow window keeps one pane and its bottom tab bar.
 func (a *App) frame(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
 	width, _ := c.Size()
 	layout := layoutOf(width)
-	ui.Row(c).Fill().Background(p.Window).AlignItems(ui.Stretch).Children(func() {
-		if a.sidebarVisible(layout) {
-			a.navSidebar(c, t)
+	a.syncAudioMonitors()
+	if m, detail := a.current(); a.videoFull && detail {
+		a.fullScreenPlayer(c, t, m)
+		a.dialogs(c, t)
+		return
+	} else if a.videoFull {
+		a.exitFullScreen() // the media it showed is gone
+	}
+	ui.Column(c).Fill().Background(kit.Chrome(t)).Children(func() {
+		if layout != "narrow" {
+			a.appTopBar(c, t)
 		}
-		ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
-			m, detail := a.current()
-			switch {
-			case a.recording:
-				a.recorderPage(c, t)
-			case a.onboarding:
-				a.onboardingPage(c, t)
-			case a.settingsOpen:
-				a.settingsPage(c, t)
-			case detail && !a.recording:
-				a.sessionPage(c, t, m)
-			case a.subtitlesOpen:
-				a.subtitlesPage(c, t)
-			case !a.recorderOpen:
-				a.libraryPage(c, t)
-			default:
-				a.recorderPage(c, t)
-			}
+		// Below the top bar the rail and the page share one white section,
+		// inset from the window's edges, rounded, and floating over the frame.
+		// The inset is the frame's padding: a margin beside a full width would
+		// push the section past the window's right edge.
+		inset := ui.Column(c).FillWidth().Grow(1).MinHeight(0)
+		lower := func(children func()) {
 			if layout == "narrow" {
-				a.tabBar(c, t)
+				ui.Row(c).Fill().AlignItems(ui.Stretch).Children(children)
+				return
 			}
+			kit.Floating(ui.Row(c).Fill().MinWidth(0).MinHeight(0).AlignItems(ui.Stretch).
+				Radius(kit.RadiusPane).Clip().Background(p.Window), t).Children(children)
+		}
+		if layout != "narrow" {
+			inset.Padding(0, 8, 8, 8)
+		}
+		inset.Children(func() {
+			lower(func() {
+				if layout != "narrow" {
+					a.railSidebar(c, t)
+					_, detail := a.current()
+					switch {
+					case a.settingsOpen && a.settingsTab != 3:
+						a.settingsSidebar(c, t)
+					case a.recording, a.onboarding, a.settingsOpen, a.subtitlesOpen:
+					case detail && a.sidebarVisible(layout):
+						a.mediaColumn(c, t)
+					}
+				}
+				pane := ui.Column(c).Grow(1).MinWidth(0).Clip().Background(p.Window)
+				if layout == "narrow" {
+					pane.Margin(8).Radius(kit.RadiusPane).Border(1, p.Separator)
+				}
+				pane.Children(func() {
+					m, detail := a.current()
+					switch {
+					case a.recording:
+						a.recorderPage(c, t)
+					case a.onboarding:
+						a.onboardingPage(c, t)
+					case a.settingsOpen:
+						a.settingsPage(c, t)
+					case detail && !a.recording:
+						a.sessionPage(c, t, m)
+					case a.subtitlesOpen:
+						a.subtitlesPage(c, t)
+					case !a.recorderOpen:
+						a.libraryPage(c, t)
+					default:
+						a.recorderPage(c, t)
+					}
+					if layout == "narrow" {
+						a.tabBar(c, t)
+					}
+				})
+			})
 		})
 	})
 	a.recordShortcut(c)
@@ -407,32 +512,6 @@ func wordmark(c *ui.Context, t *ui.Theme) {
 		ui.Text(c, "ottr").FontSize(17).FontWeight(700).LetterSpacing(-0.5).TextColor(p.Label)
 		ui.Box(c).Size(6, 6).Radius(3).Background(p.Accent).Margin(5, 0, 0, 0)
 	})
-}
-
-// backButton is the way out of an inner page: the chevron alone when label is
-// empty, else the chevron and the page it goes to, in the accent.
-func (a *App) backButton(c *ui.Context, t *ui.Theme, label string) bool {
-	p := pal(t)
-	name := a.tr("Back to library")
-	if label != "" {
-		name = a.tr("Back to ") + a.tr(label)
-	}
-	btn := ui.ButtonBase(c).Label(name).Tooltip(name).Height(30).MinWidth(30).Center().Shrink(0).
-		Radius(kit.RadiusControl).TextColor(p.Label2).Cursor(ui.CursorPointer)
-	if btn.Hovered() {
-		btn.Background(p.Hover).TextColor(p.Label)
-	}
-	btn.Children(func() {
-		if label == "" {
-			ui.Icon(c, iconBack).FontSize(20)
-			return
-		}
-		ui.Row(c).Gap(2).Padding(0, 6, 0, 2).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconBack).FontSize(20).TextColor(p.Accent)
-			ui.Text(c, a.tr(label)).FontSize(14).TextColor(p.Accent)
-		})
-	})
-	return btn.Clicked()
 }
 
 // fmtClock is a running clock, always with hours: 00:12:48.
@@ -719,17 +798,14 @@ func (a *App) openDetail(id int64) {
 func (a *App) forget() {
 	a.closePlayback()
 	a.sel = 0
-	a.renameID, a.renameText = 0, ""
-	a.renameSpeakerID, a.renameSpeakerText = -1, ""
+	a.editKey, a.editText, a.editFocused = "", "", false
+	a.poster, a.posterID = nil, 0
 	a.transcript, a.segs = asr.Transcript{}, nil
 	a.trLoaded, a.sumLoaded = false, false
 	a.trans, a.sum = translate.Translation{}, summary.Summary{}
 	a.transLang, a.segQuery, a.segSearchOpen, a.segHit = "", "", false, 0
 	a.sumLoading = false
 	a.showTranslation = false
-	a.subtitleSettingsOpen = false
-	a.languageMenuOpen, a.transcriptionMenuOpen = false, false
-	a.translationMenuOpen, a.styleMenuOpen = false, false
 	a.lang = a.defaultLanguage
 	a.exportOpen, a.failedOpen, a.trErr = false, false, ""
 }
@@ -790,6 +866,7 @@ func (a *App) dialogs(c *ui.Context, t *ui.Theme) {
 	a.deleteDialog(c, t)
 	a.exportDialog(c, t)
 	a.failedDialog(c, t)
+	a.providerDialog(c, t)
 }
 
 func (a *App) banner(c *ui.Context, t *ui.Theme) {
@@ -800,7 +877,7 @@ func (a *App) banner(c *ui.Context, t *ui.Theme) {
 	ui.Overlay(c, func() {
 		row := ui.Row(c).Attach(ui.AnchorTop, ui.AnchorTop).Top(top).MaxWidth(680).
 			Padding(8, 8, 8, 14).Radius(kit.RadiusCard).Gap(12).AlignItems(ui.Center).
-			Background(p.Window).Border(1, p.Separator).TextColor(p.Label)
+			Background(p.Menu).Border(1, p.Separator).TextColor(p.Label)
 		popoverShadow(row, t)
 		row.Children(func() {
 			ui.Icon(c, iconAlert).FontSize(16).TextColor(p.Red).Shrink(0)

@@ -113,10 +113,22 @@ picked, with one sentence: convert the file to MP4 first.
 ## Audio
 
 `Recorder.AudioDevices()` enumerates active render and capture endpoints,
-putting each default first. Two full-row dropdowns choose a speaker and
-microphone by endpoint ID, or `Off`; choosing one does not change the system
-default. Enumeration runs off the UI thread, and an unreadable endpoint is
+putting each default first. The recorder bar's system audio and microphone
+menus choose a speaker and microphone by endpoint ID, or `Disabled`; choosing
+one does not change the system default, and neither can change while a
+recording runs. Enumeration runs off the UI thread, and an unreadable endpoint is
 skipped rather than hiding the working devices.
+
+While New Recording is visible, `MonitorAudio` opens the selected endpoints in shared mode and
+reports RMS at most 20 times a second for the two level histories under the preview. It retains
+no PCM; the window keeps only 8 levels per endpoint, and its meter shows their newest peak. Disabled endpoints are not opened, a
+selection change restarts only that endpoint, and leaving the page stops both monitors.
+
+Starting a recording closes the monitors and hands the histories to the recording: with
+`Config.Levels` set, `levelTap` reports the RMS of each stream the recording captures
+(`system`, `mic`) at most 20 times a second before its PCM goes on to the mixer, so the
+histories keep moving while it records without a second stream on the endpoints. When the
+recording stops or fails to start, the monitors take them back.
 `startAudioStream(loopback, deviceID, sink)` opens that endpoint in shared mode:
 
 1. `CoInitializeEx` on a locked OS thread.

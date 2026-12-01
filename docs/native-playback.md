@@ -27,7 +27,28 @@ spawned as a fallback. MKV/WebM and arbitrary codec compatibility are separate
 demux/decoder work, not a promise of the player UI.
 
 No playlists, playback-speed control, editing timeline, filters, subtitles burn-
-in, casting, streaming, DRM or fullscreen mode in the first implementation.
+in, casting, streaming or DRM in the first implementation.
+
+What the player does now:
+
+- **Volume.** The speaker mutes and unmutes; the slider beside it sets the level,
+  0 to 1, and turning it up unmutes. Both are handed to the open player itself
+  (`applyVolume`: `VideoPlayer.SetVolume`/`SetMuted`, `audio.Player.SetVolume`),
+  because engine video plays its sound outside the audio mixer; the mixer's
+  global volume is never touched. The level and the mute hold for the next media.
+- **Full screen** is the video alone: the window becomes the screen
+  (`Window.SetFullScreen`) and the frame draws only the player, filling it, with
+  the same controls over it on hover. Exit full screen or Escape brings the page
+  back, and so does the system leaving full screen (`OnLeaveFullScreen`). Making
+  the application window full screen with the page still in it is not full-screen
+  playback.
+- **The still before playing** is the media's poster at its own size, up to
+  1920 px wide (`ensurePoster`, decoded once in the background when the page
+  opens), not the library's 320 px card thumbnail, which blurs stretched over the
+  player. The thumbnail shows until the poster has decoded.
+- **The transport fits the picture.** Over a player narrower than 440 px it
+  keeps play, the position, mute, the volume and full screen, and leaves the ten-
+  second skips, the duration and the translation switch out.
 
 ## Current integration points
 

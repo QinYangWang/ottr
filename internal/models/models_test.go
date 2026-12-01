@@ -147,16 +147,24 @@ func TestInstallDownloadsAndUnpacks(t *testing.T) {
 	dir := t.TempDir()
 	m := NewManager(dir, dir)
 
-	var last float64
+	var reports []float64
 	err = m.Install(context.Background(), Supported{
 		ID: "tiny-model", Kind: KindSenseVoice, Name: "Tiny", Size: int64(len(archive)),
 		URL: srv.URL, SHA256: hex.EncodeToString(sum[:]),
-	}, func(p float64) { last = p })
+	}, func(p float64) {
+		if len(reports) > 0 && p < reports[len(reports)-1] {
+			t.Errorf("progress went back from %v to %v", reports[len(reports)-1], p)
+		}
+		reports = append(reports, p)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if last != 1 {
-		t.Errorf("progress ended at %v", last)
+	if len(reports) == 0 || reports[len(reports)-1] != 1 {
+		t.Fatalf("progress ended at %v", reports)
+	}
+	if len(reports) < 2 || reports[len(reports)-2] <= InstallUnpacksAt {
+		t.Error("nothing was reported while the archive was checked and unpacked")
 	}
 	mdl, err := m.FindASRModel()
 	if err != nil {
@@ -168,6 +176,36 @@ func TestInstallDownloadsAndUnpacks(t *testing.T) {
 	offers := m.Available()
 	if len(offers) == 0 || !offers[0].Installed || offers[0].Path != mdl.Dir {
 		t.Errorf("the installed model is not offered: %+v", offers)
+	}
+}
+
+// An archive with bytes the decompressor never touches still reports the
+// whole install done: the unpack's fraction stays under 1, so the last report
+// is what lands on it.
+func TestInstallReportsDoneWithUnreadTail(t *testing.T) {
+	archive, err := os.ReadFile("testdata/tiny.tar.bz2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	padded := append(append([]byte{}, archive...), make([]byte, 64<<10)...)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(padded)
+	}))
+	defer srv.Close()
+	sum := sha256.Sum256(padded)
+	dir := t.TempDir()
+	m := NewManager(dir, dir)
+
+	var last float64
+	err = m.Install(context.Background(), Supported{
+		ID: "tiny-model", Kind: KindSenseVoice, Name: "Tiny", Size: int64(len(padded)),
+		URL: srv.URL, SHA256: hex.EncodeToString(sum[:]),
+	}, func(p float64) { last = p })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last != 1 {
+		t.Errorf("progress ended at %v", last)
 	}
 }
 
@@ -192,5 +230,46 @@ func TestInstallRefusesAnotherArchive(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Errorf("a failed install left files: %v", entries)
+	}
+}
+
+// writeFiles creates files under dir, each with a little content.
+func writeFiles(t *testing.T, dir string, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("dummy-data"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// The pinned Qwen3 ASR archive keeps its tokenizer in tokenizer/ (vocab.json
+// and merges.txt, no tokenizer.json), as sherpa-onnx's qwen3_asr.tokenizer
+// takes it: that layout is Qwen3 ASR, and the tokenizer is the folder.
+func TestQwen3ASRArchiveLayout(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, "tokenizer/vocab.json", "tokenizer/merges.txt", "tokenizer/tokenizer_config.json",
+		"conv_frontend.onnx", "encoder.int8.onnx", "decoder.int8.onnx")
+	mdl, err := inspectASRDir(dir)
+	if err != nil {
+		t.Fatalf("the Qwen3 ASR archive layout is refused: %v", err)
+	}
+	if mdl.Kind != KindQwen3ASR || mdl.Tokenizer != filepath.Join(dir, "tokenizer") {
+		t.Errorf("read as %s with tokenizer %q", mdl.Kind, mdl.Tokenizer)
+	}
+}
+
+// FunASR Nano's archive keeps its tokenizer in Qwen3-0.6B/.
+func TestFunASRNanoArchiveLayout(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, "Qwen3-0.6B/tokenizer.json", "Qwen3-0.6B/vocab.json", "Qwen3-0.6B/merges.txt",
+		"embedding.int8.onnx", "encoder_adaptor.int8.onnx", "llm.int8.onnx")
+	mdl, err := inspectASRDir(dir)
+	if err != nil || mdl.Kind != KindFunASRNano || mdl.Tokenizer != filepath.Join(dir, "Qwen3-0.6B") {
+		t.Fatalf("read as %+v, %v", mdl, err)
 	}
 }
