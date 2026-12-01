@@ -82,7 +82,6 @@ fi
 # --- not run -----------------------------------------------------------------
 section "not run by this script"
 not_run "recording and ASR on real hardware (needs a Windows desktop, a device and a model; run the app)"
-not_run "the Doop canvas sync (needs a Doop MCP client: node .agents/skills/doop-canvas/scripts/build.js --shots)"
 not_run "CI (runs go test ./... on windows-latest at the pushed head)"
 
 section "summary"

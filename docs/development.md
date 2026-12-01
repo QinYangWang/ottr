@@ -47,9 +47,8 @@ without a window, for tests (see below).
 cmd/studio/main.go      entry point
 internal/               services (see architecture.md) and the window (internal/native)
 migrations/*.sql        embedded migrations
-docs/                   documentation; docs/design holds the UI reference
-docs/design/            tokens.css, component examples, page HTML and screenshots
-.agents/skills/             project skills, including the Doop canvas workflow
+docs/                   documentation; docs/design describes the UI system
+.agents/skills/             project skills
 ```
 
 ## Data locations
@@ -147,9 +146,6 @@ where a `SenseVoice`-sized model's 250 MB and a `FunASR Nano`'s gigabyte go. A
 
 ## Adding a page
 
-0. Draw the page on the Doop canvas first and sync it into `docs/design` with
-   `node .agents/skills/doop-canvas/scripts/build.js --shots`; see
-   [AGENTS.md](../AGENTS.md).
 1. Add the state it shows to `internal/native.App`, and a `func (a *App) page(c
    *ui.Context)` that draws it.
 2. Wire it into `App.view`, beside the recording and session pages.

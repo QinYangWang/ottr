@@ -77,16 +77,6 @@ corners.**
   draw over them.
 - Seen 1× (2026-11-10).
 
-## Design sync
-
-**Regenerated artifacts ship in the same change as the frame they come from.**
-- `e759d87` said the committed `docs/design/pages` and `screens` were not
-  regenerated while the canvas was being redesigned; `0028232` then had to
-  regenerate them.
-- Fix: run `node .agents/skills/doop-canvas/scripts/build.js --shots` before the
-  commit, and say in the body which frames changed.
-- Seen 1× (2026-11-06).
-
 ## Done right
 
 - `8f9eddb` reads the samples once, decodes 30-second chunks and diarizes them in

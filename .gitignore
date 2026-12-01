@@ -13,4 +13,3 @@ examples/
 # A measurement tool, built on demand
 /perfprobe.exe
 /*.pprof
-.doop/

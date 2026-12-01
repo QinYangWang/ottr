@@ -49,7 +49,14 @@ func main() {
 		})
 	}
 
+	listen := func(deviceID string, emit func(asr.LiveSubtitle)) (func(), error) {
+		return capture.ListenSystem(deviceID, func(rate, channels int) (capture.LiveWriter, error) {
+			return asrSvc.StartLive(rate, channels, emit)
+		})
+	}
+
 	app := &native.App{
+		Listen: listen,
 		Lib: lib, Rec: rec, ASR: asrSvc, Trans: trSvc, Sum: sumSvc, Jobs: js, MM: mm,
 		Preview: capture.NewPreviewer(backend), // the picture of a source, before recording
 		Prefs:   prefs,

@@ -71,6 +71,9 @@ func TestPreview(t *testing.T) {
 	// The recorder and its library.
 	a.closeDetail()
 	shoot("01-library", a.view, WideWidth, WideHeight, false)
+	a.subtitlesOpen = true
+	shoot("24-live-subtitles", a.view, WideWidth, WideHeight, false)
+	a.subtitlesOpen = false
 	a.recorderOpen = true
 	shoot("02-new-recording", a.view, WideWidth, WideHeight, false)
 	shoot("03-new-recording-dark", a.view, WideWidth, WideHeight, true)

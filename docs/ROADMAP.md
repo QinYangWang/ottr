@@ -286,9 +286,9 @@ What it still does not do:
 
 ---
 
-## 16. Canvas items the code does not do yet — `open`
+## 16. Things the design shows that the code does not do yet — `open`
 
-The Doop frames of 2026-11-06 show two things with no code behind them:
+Two things were designed with no code behind them:
 
 - **A global recording shortcut.** Ctrl + Shift + R starts and stops a
   recording while the Ottr window has focus, and the capture panel shows it;
@@ -320,6 +320,28 @@ have no code behind them yet:
 
 When one of these is built, change the frame first if the code differs from it, then remove
 the line here.
+
+---
+
+## 18. Modes — `partial`
+
+The sidebar starts with four modes (frames 24–27 in [docs/design](design/README.md)):
+
+- **Record** — built: recording, transcription, translation and summaries.
+- **Live Subtitles** — built: system audio is recognized on this computer with nothing
+  recorded (`capture.ListenSystem`), lines are translated with the live-caption
+  translator, and a frameless always-on-top overlay shows them, kept out of screen
+  recordings; Lock in place makes clicks pass through. Not built yet: the overlay's hover
+  controls (move, text size, pause, settings, stop) drawn in frame 25 — it is moved by
+  dragging and stopped from the page — per-app audio, translate-ahead, and remembering the
+  overlay's position.
+- **Practice** (AI conversation + phoneme-level correction) — not built; the sidebar entry
+  is disabled with SOON.
+- **Virtual Mic** (voiceprint + virtual microphone + real-time transcript) — not built; the
+  sidebar entry is disabled with SOON. Needs a virtual audio driver.
+
+The frames older than 24 still draw the previous sidebar (New Recording on top); the window
+uses the Modes sidebar everywhere.
 
 ---
 
