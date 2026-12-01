@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/Eyevinn/mp4ff/aac"
@@ -42,6 +43,10 @@ type Config struct {
 // with a zero duration seeks badly — hence the patch at Close rather than a
 // second header at the end.
 type MP4 struct {
+	// mu guards everything below: video frames and AAC audio arrive on
+	// different goroutines (the capture thread and the encoder callback).
+	mu sync.Mutex
+
 	file    *os.File
 	path    string
 	init    *mp4.InitSegment
@@ -100,6 +105,8 @@ func NewMP4(path string, cfg Config) (*MP4, error) {
 // Video adds one encoded picture. key starts a new fragment, so that a file cut
 // short loses at most the group it was in.
 func (m *MP4) Video(data []byte, dur time.Duration, key bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if key && m.frag != nil {
 		if err := m.flush(); err != nil {
 			return err
@@ -128,6 +135,8 @@ func (m *MP4) Video(data []byte, dur time.Duration, key bool) error {
 // Audio adds one encoded AAC frame. It is held until the fragment closes:
 // interleaving the two tracks would put each sample in a trun of its own.
 func (m *MP4) Audio(data []byte, dur time.Duration) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.file == nil {
 		return errors.New("media: the file is closed")
 	}
@@ -178,6 +187,8 @@ func (m *MP4) flush() error {
 // Close writes the last fragment, the real durations and the file size, and
 // leaves a playable file behind.
 func (m *MP4) Close() (Info, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.file == nil {
 		return Info{}, errors.New("media: the file is closed")
 	}
@@ -221,6 +232,8 @@ func (m *MP4) Close() (Info, error) {
 
 // Abort closes the file and removes it: nothing was recorded.
 func (m *MP4) Abort() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.file == nil {
 		return nil
 	}
