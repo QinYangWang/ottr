@@ -56,9 +56,6 @@ func (a *App) navMode(c *ui.Context, t *ui.Theme, icon *ui.SVG, tile ui.Color, l
 		}
 	}
 	row.Children(func() {
-		if on && kit.Fluent() {
-			fluentPill(c, p)
-		}
 		ui.Icon(c, icon).FontSize(16).TextColor(tint).Shrink(0)
 		text := ui.Text(c, label).FontSize(13).TextColor(p.Label).SingleLine().Grow(1).MinWidth(0)
 		if on {
@@ -69,7 +66,7 @@ func (a *App) navMode(c *ui.Context, t *ui.Theme, icon *ui.SVG, tile ui.Color, l
 		}
 		if soon {
 			ui.Row(c).Height(16).Padding(0, 6).Radius(kit.RadiusPill).Border(1, p.Separator2).Center().Children(func() {
-				ui.Text(c, a.tr("SOON")).FontSize(9.5).FontWeight(600).LetterSpacing(0.3).TextColor(p.Label3)
+				ui.Text(c, a.tr("SOON")).FontSize(10).FontWeight(600).LetterSpacing(0.3).TextColor(p.Label3)
 			})
 		}
 	})
@@ -313,7 +310,7 @@ func (a *App) subtitleSection(c *ui.Context, t *ui.Theme, layout, title string, 
 		section.Grow(1).Basis(0)
 	}
 	section.Children(func() {
-		ui.Text(c, a.tr(title)).FontSize(13).FontWeight(700).TextColor(pal(t).Label).Padding(0, 2)
+		ui.Text(c, a.tr(title)).FontSize(13).FontWeight(600).TextColor(pal(t).Label).Padding(0, 2)
 		group()
 	})
 }

@@ -43,7 +43,7 @@ func TestGeneralStorage(t *testing.T) {
 	if _, err := db.Exec(`UPDATE media SET path = ? WHERE id = ?`, filepath.Join(a.Rec.Dir, filepath.Base(m.Path)), id); err != nil {
 		t.Fatal(err)
 	}
-	tt := settingsTester(a, 0, WideWidth, 1100)
+	tt := settingsTester(a, tabGeneral, WideWidth, 1100)
 	tt.Frame()
 	for _, text := range []string{"Storage", "Recordings", "Save subtitles with the video", "App data"} {
 		if !tt.HasText(text) {
@@ -92,7 +92,7 @@ func TestModelDeleteAndFolder(t *testing.T) {
 	a, _ := newTestApp(t)
 	model := filepath.Join(a.MM.ModelsDir(), "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17")
 	writeModel(t, model)
-	tt := settingsTester(a, 1, WideWidth, 1100)
+	tt := settingsTester(a, tabSpeech, WideWidth, 1100)
 	waitUntil(t, tt, "the model is not listed", func() bool { return tt.HasText("In use") })
 	if err := tt.Click("Delete SenseVoice Small"); err != nil {
 		t.Fatal(err)
@@ -139,5 +139,5 @@ func TestModelDeleteAndFolder(t *testing.T) {
 	if _, err := os.Stat(moved); !os.IsNotExist(err) {
 		t.Errorf("the confirmed Delete left the model: %v", err)
 	}
-	waitUntil(t, tt, "the deleted model is still offered as installed", func() bool { return !tt.HasText("In use") })
+	waitUntil(t, tt, "the deleted model is still offered as installed", func() bool { _, ok := tt.Find("Delete SenseVoice Small"); return !ok })
 }

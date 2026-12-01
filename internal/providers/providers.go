@@ -16,13 +16,16 @@ import (
 )
 
 // AI is one AI provider: where it is, the key it takes (none for a local
-// one) and the model to ask.
+// one), the model to ask and how hard it thinks.
 type AI struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	BaseURL string `json:"baseUrl"`
 	APIKey  string `json:"apiKey"`
 	Model   string `json:"model"`
+	// Thinking is the level its model is asked to think at: one of
+	// ThinkingStops, sent as the provider asks for it (ThinkingFields).
+	Thinking string `json:"thinking,omitempty"`
 }
 
 // ErrIncomplete is a provider without an address or a model.
@@ -163,6 +166,9 @@ func (s *Store) Save(p AI) (AI, error) {
 	p.APIKey, p.Model = strings.TrimSpace(p.APIKey), strings.TrimSpace(p.Model)
 	if p.BaseURL == "" || p.Model == "" {
 		return AI{}, ErrIncomplete
+	}
+	if !slices.Contains(ThinkingStops(p.BaseURL), p.Thinking) {
+		p.Thinking = ""
 	}
 	if p.Name == "" {
 		p.Name = HostOf(p.BaseURL)

@@ -12,9 +12,36 @@ type Preset struct {
 	ID      string
 	Name    string
 	Note    string // one line under the name
-	BaseURL string // its OpenAI-compatible base, as Endpoint takes it
+	BaseURL string // its OpenAI-compatible base, as Endpoint takes it; its first region's
 	KeysURL string // where an API key is got; "" for a local server
 	NoKey   bool   // a local server: no key needed
+	// Regions are the vendor's stations, its global one first, for a
+	// vendor whose China station is a service of its own, with its own
+	// address and keys. Its dialog chooses between them.
+	Regions []Region
+}
+
+// Region is one of a vendor's stations: its name (as the window labels it),
+// address and key page.
+type Region struct {
+	Name, BaseURL, KeysURL string
+}
+
+// RegionOf is the region of the preset whose address baseURL is, and
+// whether it is one.
+func (p Preset) RegionOf(baseURL string) (Region, bool) {
+	for _, r := range p.Regions {
+		if sameBase(r.BaseURL, baseURL) {
+			return r, true
+		}
+	}
+	return Region{}, false
+}
+
+// regions makes a preset's stations, the first its default address and keys.
+func regions(p Preset, rs ...Region) Preset {
+	p.Regions, p.BaseURL, p.KeysURL = rs, rs[0].BaseURL, rs[0].KeysURL
+	return p
 }
 
 // Catalog lists the providers the Translate page offers, in its order. The
@@ -29,27 +56,25 @@ var Catalog = []Preset{
 	{ID: "openrouter", Name: "OpenRouter", BaseURL: "https://openrouter.ai/api/v1", KeysURL: "https://openrouter.ai/keys"},
 	{ID: "opencode-go", Name: "OpenCode Go", Note: "open coding models",
 		BaseURL: "https://opencode.ai/inference/go/openai/v1", KeysURL: "https://opencode.ai/auth"},
-	{ID: "moonshot", Name: "Kimi", BaseURL: "https://api.moonshot.ai/v1", KeysURL: "https://platform.kimi.ai/console/api-keys"},
-	{ID: "moonshot-cn", Name: "Kimi (China)", BaseURL: "https://api.moonshot.cn/v1", KeysURL: "https://platform.kimi.com/console/api-keys"},
+	regions(Preset{ID: "moonshot", Name: "Kimi"},
+		Region{"Global", "https://api.moonshot.ai/v1", "https://platform.kimi.ai/console/api-keys"},
+		Region{"China", "https://api.moonshot.cn/v1", "https://platform.kimi.com/console/api-keys"}),
 	{ID: "zhipu", Name: "Zhipu GLM", BaseURL: "https://open.bigmodel.cn/api/paas/v4", KeysURL: "https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys"},
-	{ID: "qwen", Name: "Qwen", Note: "DashScope · intl",
-		BaseURL: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", KeysURL: "https://modelstudio.console.alibabacloud.com/?tab=playground#/api-key"},
-	{ID: "qwen-cn", Name: "Qwen (China)", Note: "DashScope · China",
-		BaseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1", KeysURL: "https://bailian.console.aliyun.com/?tab=model#/api-key"},
+	regions(Preset{ID: "qwen", Name: "Qwen", Note: "DashScope"},
+		Region{"Global", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "https://modelstudio.console.alibabacloud.com/?tab=playground#/api-key"},
+		Region{"China", "https://dashscope.aliyuncs.com/compatible-mode/v1", "https://bailian.console.aliyun.com/?tab=model#/api-key"}),
 	{ID: "xiaomi", Name: "Xiaomi MiMo", Note: "pay as you go", BaseURL: "https://api.xiaomimimo.com/v1", KeysURL: "https://platform.xiaomimimo.com"},
-	{ID: "siliconflow", Name: "SiliconFlow", BaseURL: "https://api.siliconflow.cn/v1", KeysURL: "https://cloud.siliconflow.cn/account/ak"},
 	{ID: "xai", Name: "xAI", BaseURL: "https://api.x.ai/v1", KeysURL: "https://console.x.ai"},
 	{ID: "mistral", Name: "Mistral", BaseURL: "https://api.mistral.ai/v1", KeysURL: "https://console.mistral.ai/api-keys"},
 	{ID: "groq", Name: "Groq", BaseURL: "https://api.groq.com/openai/v1", KeysURL: "https://console.groq.com/keys"},
 	{ID: "ollama", Name: "Ollama", Note: "your local models", BaseURL: "http://localhost:11434/v1", NoKey: true},
-	{ID: "lmstudio", Name: "LM Studio", Note: "local server, port 1234 by default", BaseURL: "http://localhost:1234/v1", NoKey: true},
 }
 
-// PresetOf is the catalog entry a provider's address is, and whether it is
-// one.
+// PresetOf is the catalog entry a provider's address is, any of its regions',
+// and whether it is one.
 func PresetOf(baseURL string) (Preset, bool) {
 	for _, p := range Catalog {
-		if sameBase(p.BaseURL, baseURL) {
+		if _, ok := p.RegionOf(baseURL); ok || sameBase(p.BaseURL, baseURL) {
 			return p, true
 		}
 	}

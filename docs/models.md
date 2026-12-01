@@ -1,7 +1,7 @@
 # Models
 
 Ottr **discovers and validates** the model files on disk, and can fetch the
-supported ones itself: Settings ▸ Transcription lists every model Ottr accepts,
+supported ones itself: Settings ▸ Speech & translation lists every model Ottr accepts,
 with the archive each download comes from pinned by URL and SHA-256. A model
 placed on disk by hand is found the same way, so provenance stays under the
 user's control.
@@ -109,7 +109,10 @@ libraries: those are simply files.
 
 The app icon is `internal/native/icon.png` — one file, named by `icon` in
 `mygo.json` for the built executable and embedded (`native.AppIcon`) so a
-`go run` window sets it too.
+`go run` window sets it too. It is rendered from `internal/native/icon.svg`, its
+source, with `OTTR_ICON=1 go test ./internal/native -run TestRenderAppIcon`: a
+1024px tile of the Hairline shell's greys on a hairline, the wordmark's "o" and
+its blue dot, see-through round the tile (`TestAppIconIsSeeThrough`).
 
 ### Fetching the libraries: `cmd/setup`
 
@@ -243,7 +246,7 @@ asking the user to check a checksum.
 
 ## Deleting a model and moving the models folder
 
-Each downloaded model's row in **Settings ▸ Transcription** has a trash button; it
+Each downloaded model's row in **Settings ▸ Speech & translation** has a trash button; it
 asks in the row (Delete this model? Cancel / Delete) before `Manager.Delete` removes
 the folder. Only a supported model's folder directly in the models folder is
 deleted; a deleted chosen model is chosen no more, so the first one left is used.
@@ -260,7 +263,7 @@ refused; Change… is disabled while a model downloads.
 
 ## Choosing a model
 
-The user chooses in **Settings ▸ Transcription**, in the main window's sidebar.
+The user chooses in **Settings ▸ Speech & translation**, in the main window's sidebar.
 The list shows every supported model with its languages and size, `In use`,
 `Use this model`, or `Download`; a running download shows its progress in the
 row and `Try again` if it failed. A first launch with no model opens that

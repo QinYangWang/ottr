@@ -497,7 +497,7 @@ func (a *App) overlayDock(c *ui.Context, t *ui.Theme, shown bool) {
 		if !a.canTranslateLive() {
 			return
 		}
-		target := a.tr("Source language")
+		target := a.tr("Off")
 		if a.liveTranslate {
 			target = langName(a.trLang)
 		}
@@ -506,7 +506,7 @@ func (a *App) overlayDock(c *ui.Context, t *ui.Theme, shown bool) {
 		overlayButton(c, iconLanguages, a.tr("Translate into"), a.ov.targetMenu, nil).
 			Tooltip(a.tr("Translate into")+" · "+target).
 			PopoverMenuButton(func(m *ui.Menu) {
-				if kit.MenuChoice(m, t, a.tr("Source language"), !a.liveTranslate).Chosen() {
+				if kit.MenuChoice(m, t, a.tr("Off"), !a.liveTranslate).Chosen() {
 					a.setLiveTarget("")
 					a.redrawMain()
 				}

@@ -18,6 +18,7 @@ import (
 	"ottr/internal/library"
 	"ottr/internal/models"
 	"ottr/internal/native/kit"
+	"ottr/internal/native/kit/effort"
 	"ottr/internal/providers"
 	"ottr/internal/settings"
 	"ottr/internal/summary"
@@ -158,16 +159,17 @@ type App struct {
 	// Translation of the provisional transcript: what each finalized line
 	// became in trLang, the requests in flight, and a generation that drops
 	// results a switch or a language change made stale.
-	liveTranslate  bool
-	liveTrans      map[int64]liveTranslation
-	liveTransBusy  map[int64]bool
-	liveTransErr   string
-	liveTransGen   int64
-	liveTranslator func(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error)
-	preview        *ui.Bitmap
-	previewW       int
-	previewH       int
-	previewAt      time.Time
+	liveTranslate   bool
+	liveTrans       map[int64]liveTranslation
+	liveTransBusy   map[int64]bool
+	liveTransErr    string
+	liveTransGen    int64
+	liveTransPaused bool // the translator asked to slow down; final lines wait
+	liveTranslator  func(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error)
+	preview         *ui.Bitmap
+	previewW        int
+	previewH        int
+	previewAt       time.Time
 
 	// Playback belongs to the selected media and is closed before switching.
 	playback    playback
@@ -252,6 +254,7 @@ type App struct {
 	providerModels     []string
 	providerModelsErr  string
 	providerModelsBusy bool
+	thinking           effort.Slider // providerForm's thinking level
 
 	// The speaker library: voices heard across recordings, and the row being
 	// renamed.
@@ -312,8 +315,12 @@ type liveTranslation struct {
 	translated string
 }
 
-// View returns the window's content.
-func View(a *App) *ui.Content { return ui.View(a.view) }
+// View returns the window's content. It runs before the window opens, which
+// is when the thinking levels' letters can be rasterized.
+func View(a *App) *ui.Content {
+	effort.Prepare(thinkingWords()...)
+	return ui.View(a.view)
+}
 
 // Begin loads what the window shows.
 func (a *App) Begin(win *mygo.Window) {
@@ -459,7 +466,7 @@ func (a *App) frame(c *ui.Context, t *ui.Theme) {
 					a.railSidebar(c, t)
 					_, detail := a.current()
 					switch {
-					case a.settingsOpen && a.settingsTab != 3:
+					case a.settingsOpen && a.settingsTab != tabSpeakers:
 						a.settingsSidebar(c, t)
 					case a.recording, a.onboarding, a.settingsOpen, a.subtitlesOpen:
 					case detail && a.sidebarVisible(layout):
@@ -509,7 +516,7 @@ func (a *App) frame(c *ui.Context, t *ui.Theme) {
 func wordmark(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
 	ui.Row(c).Label("Ottr").Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Text(c, "ottr").FontSize(17).FontWeight(700).LetterSpacing(-0.5).TextColor(p.Label)
+		ui.Text(c, "ottr").FontSize(18).FontWeight(700).LetterSpacing(-0.5).TextColor(p.Label)
 		ui.Box(c).Size(6, 6).Radius(3).Background(p.Accent).Margin(5, 0, 0, 0)
 	})
 }

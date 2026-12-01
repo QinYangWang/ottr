@@ -177,7 +177,7 @@ func (a *App) titleInset(c *ui.Context) float32 {
 // toolbarTitle is the single title in a toolbar.
 func toolbarTitle(c *ui.Context, t *ui.Theme, title string) {
 	p := pal(t)
-	ui.Text(c, title).FontSize(15).FontWeight(700).LetterSpacing(-0.2).
+	ui.Text(c, title).FontSize(15).FontWeight(600).LetterSpacing(-0.2).
 		TextColor(p.Label).SingleLine().MinWidth(0).Shrink(1)
 }
 
@@ -212,15 +212,15 @@ func (a *App) navSidebar(c *ui.Context, t *ui.Theme) {
 		a.navFilter(c, t, iconSparkles, "Summaries", filterSummary)
 		a.navFilter(c, t, iconAlertTriangle, "Needs Attention", filterAttention)
 		navLabel(c, t, a.tr("People"))
-		if a.navRow(c, t, iconSpeakers, "Speakers", strconv.Itoa(len(a.speakerLib)), a.settingsOpen && a.settingsTab == 3, false) {
+		if a.navRow(c, t, iconSpeakers, "Speakers", strconv.Itoa(len(a.speakerLib)), a.settingsOpen && a.settingsTab == tabSpeakers, false) {
 			a.showSpeakers()
 		}
 		ui.Spacer(c)
 		a.statusCard(c, t)
 		ui.Box(c).Height(4)
-		if a.navRow(c, t, iconSettings, "Settings", "", a.settingsOpen && a.settingsTab != 3, false) {
-			if a.settingsTab == 3 {
-				a.settingsTab = 0
+		if a.navRow(c, t, iconSettings, "Settings", "", a.settingsOpen && a.settingsTab != tabSpeakers, false) {
+			if a.settingsTab == tabSpeakers {
+				a.settingsTab = tabGeneral
 			}
 			a.openSettings()
 			a.closeDetail()
@@ -230,7 +230,7 @@ func (a *App) navSidebar(c *ui.Context, t *ui.Theme) {
 
 func navLabel(c *ui.Context, t *ui.Theme, text string) {
 	ui.Row(c).Padding(14, 8, 4, 8).Children(func() {
-		ui.Text(c, text).FontSize(11.5).FontWeight(500).TextColor(pal(t).Label3).SingleLine()
+		ui.Text(c, text).FontSize(12).FontWeight(500).TextColor(pal(t).Label3).SingleLine()
 	})
 }
 
@@ -269,9 +269,6 @@ func (a *App) navRow(c *ui.Context, t *ui.Theme, icon *ui.SVG, label, count stri
 		row.Background(p.Hover)
 	}
 	row.Children(func() {
-		if on && kit.Fluent() {
-			fluentPill(c, p)
-		}
 		if icon == nil {
 			ui.Box(c).Size(10, 10).Radius(5).Shrink(0).Margin(0, 3, 0, 3).Background(p.Red)
 		} else {
@@ -302,7 +299,7 @@ func (a *App) showRecorder() {
 
 // showSpeakers opens the speaker library.
 func (a *App) showSpeakers() {
-	a.settingsTab = 3
+	a.settingsTab = tabSpeakers
 	a.openSettings()
 	a.closeDetail()
 }
@@ -332,7 +329,7 @@ func (a *App) statusCard(c *ui.Context, t *ui.Theme) {
 	ui.Column(c).FillWidth().Padding(10).Gap(7).Radius(kit.RadiusCard).Border(1, p.Separator).
 		Background(pal(t).Cell).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, a.tr("Storage")).FontSize(11.5).TextColor(p.Label2).Grow(1)
+			ui.Text(c, a.tr("Storage")).FontSize(12).TextColor(p.Label2).Grow(1)
 			text := "—"
 			switch {
 			case d.freeErr != "":
@@ -340,7 +337,7 @@ func (a *App) statusCard(c *ui.Context, t *ui.Theme) {
 			case d.free > 0:
 				text = a.trf("%s available", fmtSize(int64(d.free)))
 			}
-			label := ui.Text(c, text).FontSize(11.5).FontFeatures("tnum").TextColor(p.Label2)
+			label := ui.Text(c, text).FontSize(12).FontFeatures("tnum").TextColor(p.Label2)
 			if d.freeErr != "" {
 				label.Tooltip(d.freeErr)
 			}
@@ -377,7 +374,7 @@ func (a *App) tabBar(c *ui.Context, t *ui.Theme) {
 					} else {
 						ui.Icon(c, icon).FontSize(21).TextColor(ink)
 					}
-					ui.Text(c, a.tr(label)).FontSize(10.5).FontWeight(500).TextColor(ink).SingleLine()
+					ui.Text(c, a.tr(label)).FontSize(11).FontWeight(500).TextColor(ink).SingleLine()
 				})
 			})
 			if btn.Clicked() {
@@ -392,10 +389,10 @@ func (a *App) tabBar(c *ui.Context, t *ui.Theme) {
 			a.reload()
 		})
 		tab(nil, "Record", recorder, a.showRecorder)
-		tab(iconSpeakers, "Speakers", a.settingsOpen && a.settingsTab == 3, a.showSpeakers)
-		tab(iconSettings, "Settings", a.settingsOpen && a.settingsTab != 3, func() {
-			if a.settingsTab == 3 {
-				a.settingsTab = 0
+		tab(iconSpeakers, "Speakers", a.settingsOpen && a.settingsTab == tabSpeakers, a.showSpeakers)
+		tab(iconSettings, "Settings", a.settingsOpen && a.settingsTab != tabSpeakers, func() {
+			if a.settingsTab == tabSpeakers {
+				a.settingsTab = tabGeneral
 			}
 			a.openSettings()
 			a.closeDetail()
@@ -453,13 +450,6 @@ func (a *App) sidebarSearch(c *ui.Context, t *ui.Theme) {
 	})
 }
 
-// fluentPill is the 3px accent bar Fluent draws on the left of the selected
-// navigation item.
-func fluentPill(c *ui.Context, p kit.Palette) {
-	ui.Box(c).Attach(ui.AnchorTopLeft, ui.AnchorTopLeft).Top(7).Left(0).Size(3, 14).Radius(1.5).
-		Background(p.Accent)
-}
-
 // windowButtons are the window controls Ottr draws itself on Windows and
 // Linux: minimize, maximize and close as 30px buttons, the height of Record,
 // at the end of the toolbar. macOS keeps its traffic lights.
@@ -513,13 +503,13 @@ func (a *App) railSidebar(c *ui.Context, t *ui.Theme) {
 			a.filter = filterAll
 			a.reload()
 		}
-		if a.railButton(c, t, railSpeakers, "Speakers", false, a.settingsOpen && a.settingsTab == 3) {
+		if a.railButton(c, t, railSpeakers, "Speakers", false, a.settingsOpen && a.settingsTab == tabSpeakers) {
 			a.showSpeakers()
 		}
 		ui.Spacer(c)
-		if a.railButton(c, t, railSettings, "Settings", false, a.settingsOpen && a.settingsTab != 3) {
-			if a.settingsTab == 3 {
-				a.settingsTab = 0
+		if a.railButton(c, t, railSettings, "Settings", false, a.settingsOpen && a.settingsTab != tabSpeakers) {
+			if a.settingsTab == tabSpeakers {
+				a.settingsTab = tabGeneral
 			}
 			a.openSettings()
 			a.closeDetail()
@@ -562,15 +552,16 @@ func (a *App) railButton(c *ui.Context, t *ui.Theme, icon iconPair, label string
 // tinted, the page beside it shows it.
 func (a *App) mediaColumn(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
-	ui.Column(c).Width(mediaColumnWidth).Shrink(0).Padding(0, 8, 8, 8).
+	ui.Column(c).Width(mediaColumnWidth).Shrink(0).Padding(0, 0, 8, 8).
 		Background(p.Window).BorderWidth(0, 1, 0, 0).BorderColor(p.Separator).Children(func() {
-		ui.Row(c).FillWidth().Height(kit.ToolbarHeight).Shrink(0).AlignItems(ui.Center).DragWindow().
+		ui.Row(c).FillWidth().Height(kit.ToolbarHeight).Shrink(0).Padding(0, 8, 0, 0).AlignItems(ui.Center).DragWindow().
 			Children(func() { a.sidebarSearch(c, t) })
 		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).FillWidth().Gap(2).Children(func() {
+			// The rows keep clear of the scroll bar, in the column's right gutter.
+			ui.Column(c).FillWidth().Padding(0, kit.ScrollGutter, 0, 0).Gap(2).Children(func() {
 				items := a.visibleMedia()
 				if len(items) == 0 {
-					ui.Text(c, a.tr("Nothing recorded yet.")).FontSize(12.5).TextColor(p.Label3).Padding(12, 8)
+					ui.Text(c, a.tr("Nothing recorded yet.")).FontSize(13).TextColor(p.Label3).Padding(12, 8)
 				}
 				for _, m := range items {
 					a.mediaListRow(c, t, m)
@@ -610,7 +601,7 @@ func (a *App) mediaListRow(c *ui.Context, t *ui.Theme, m library.Media) {
 		})
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, m.Name).FontSize(13.5).FontWeight(600).TextColor(p.Label).SingleLine().Grow(1).MinWidth(0)
+				ui.Text(c, m.Name).FontSize(13).FontWeight(600).TextColor(p.Label).SingleLine().Grow(1).MinWidth(0)
 				ui.Text(c, a.shortDate(m.CreatedAt)).FontSize(11).TextColor(p.Label3).Shrink(0)
 			})
 			meta := fmtDuration(m.DurationMs)

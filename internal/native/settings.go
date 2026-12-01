@@ -15,6 +15,7 @@ import (
 	"ottr/internal/asr"
 	"ottr/internal/models"
 	"ottr/internal/native/kit"
+	"ottr/internal/native/kit/effort"
 	"ottr/internal/providers"
 	"ottr/internal/settings"
 	"ottr/internal/summary"
@@ -26,13 +27,23 @@ func (a *App) openSettings() {
 	a.settingsOpen = true
 }
 
-// themeBackground is the window background of the look chosen.
+// themeBackground is the window background of the look chosen: the shell
+// (kit.Palette.Shell), which the frame paints first.
 func themeBackground() string {
 	if mygo.Theme.IsDark() {
-		return "#1B1B1D"
+		return "#000000"
 	}
-	return "#FFFFFF"
+	return "#F6F6F6"
 }
+
+// The pages of Settings, by settingsTab: General and Speech & translation are
+// listed beside the page, and About; Speakers is reached from the sidebar.
+const (
+	tabGeneral  = 0
+	tabSpeech   = 1
+	tabSpeakers = 2
+	tabAbout    = 3
+)
 
 // settingsSections are the pages Settings offers, in the order they are shown,
 // with the line under each page's title.
@@ -40,9 +51,9 @@ var settingsSections = []struct {
 	label, detail string
 }{
 	{"General", "The window redraws at once, and remembers the choice."},
-	{"Transcription", "Transcription runs offline, with the model chosen here."},
-	{"Translate", "Used for translation and summaries. Audio and transcription never leave this computer."},
+	{"Speech & translation", "Speech is recognized on this computer, with the model chosen here. Only text is sent to translate and summarize."},
 	{"Speakers", "Voices Ottr has heard. A new name applies to every transcript."},
+	{"About", "The app, its version, and what it is made with."},
 	{"Recording", "What Record captures, and what its live captions do."},
 	{"Live Subtitles", "How the subtitle overlay looks and behaves."},
 }
@@ -60,7 +71,7 @@ func (a *App) closeSettings() {
 // without the list.
 func (a *App) settingsPage(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
-	if a.settingsTab != 2 {
+	if a.settingsTab != tabSpeech {
 		a.flushPrompts() // the Translate page was left with a prompt changed
 	}
 	section := settingsSections[a.settingsTab]
@@ -69,7 +80,7 @@ func (a *App) settingsPage(c *ui.Context, t *ui.Theme) {
 	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Background(p.Window).Children(func() {
 		a.toolbar(c, t, func() {
 			// The title is the page open: a section, or Speakers.
-			if a.settingsTab == 3 {
+			if a.settingsTab == tabSpeakers {
 				toolbarTitle(c, t, a.tr("Speakers"))
 				return
 			}
@@ -83,15 +94,18 @@ func (a *App) settingsPage(c *ui.Context, t *ui.Theme) {
 				// its right edge is the Close icon's, not the button's.
 				ui.Row(c).FillWidth().Padding(docPanelTop, toolbarRightIcon(c), 32, a.titleInset(c)).Children(func() {
 					ui.Column(c).Grow(1).MinWidth(0).Gap(16).Children(func() {
-						if a.settingsTab != 3 && narrow {
+						if a.settingsTab != tabSpeakers && narrow {
 							a.settingsSectionSelect(c, t)
 						}
 						switch a.settingsTab {
-						case 1:
+						case tabSpeech:
+							// Speech recognition first, then what translates and
+							// summarizes the text it makes.
 							a.transcriptionSettings(c, t)
-						case 2:
 							a.providerSettings(c, t)
-						case 3:
+						case tabAbout:
+							a.aboutSettings(c, t)
+						case tabSpeakers:
 							a.speakersSettings(c, t)
 						default:
 							a.appearanceSettings(c, t)
@@ -251,7 +265,7 @@ func (a *App) transcriptionSettings(c *ui.Context, t *ui.Theme) {
 			ui.Icon(c, iconDownload).FontSize(16).TextColor(p.AccentInk).Shrink(0)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 				ui.Text(c, a.tr("No speech recognition model yet")).FontSize(13).FontWeight(600).TextColor(p.Label)
-				ui.Text(c, a.tr("Download one below to transcribe on this computer.")).FontSize(12.5).TextColor(p.Label2)
+				ui.Text(c, a.tr("Download one below to transcribe on this computer.")).FontSize(13).TextColor(p.Label2)
 			})
 		})
 	}
@@ -261,7 +275,7 @@ func (a *App) transcriptionSettings(c *ui.Context, t *ui.Theme) {
 			if a.modelLoading {
 				ui.Row(c).Padding(14, 16).Gap(8).AlignItems(ui.Center).Children(func() {
 					spinner(c, t, a.tr("Looking for models"), 14)
-					ui.Text(c, a.tr("Looking for models…")).FontSize(12.5).TextColor(p.Label3)
+					ui.Text(c, a.tr("Looking for models…")).FontSize(13).TextColor(p.Label3)
 				})
 			}
 			for i, offer := range a.modelList {
@@ -270,14 +284,14 @@ func (a *App) transcriptionSettings(c *ui.Context, t *ui.Theme) {
 			ui.Row(c).FillWidth().Padding(10, 16).Gap(10).AlignItems(ui.Center).Background(p.Grouped).
 				BorderWidth(1, 0, 0, 0).BorderColor(p.Separator).Children(func() {
 				ui.Icon(c, iconFolderOpen).FontSize(16).TextColor(p.Label2)
-				mono(ui.Text(c, displayPath(a.MM.ModelsDir()))).FontSize(11.5).TextColor(p.Label2).SingleLine().Grow(1).MinWidth(0).
+				mono(ui.Text(c, displayPath(a.MM.ModelsDir()))).FontSize(12).TextColor(p.Label2).SingleLine().Grow(1).MinWidth(0).
 					Tooltip(a.MM.ModelsDir())
 				if kit.Button(c, t, kit.Ghost, nil, a.tr("Open folder"), false).
 					Tooltip(a.tr("Open the folder models are installed in")).Clicked() {
 					mygo.Shell.OpenPath(a.MM.ModelsDir())
 				}
-				if kit.Button(c, t, kit.Secondary, iconRefresh, a.tr("Look for models again"), false).
-					Label(a.tr("Re-check")).Clicked() {
+				if kit.Button(c, t, kit.Secondary, iconRefresh, a.tr("Rescan"), false).
+					Tooltip(a.tr("Look for models again")).Clicked() {
 					a.loadModels()
 				}
 				change := kit.Button(c, t, kit.Secondary, nil, a.tr("Change…"), false).Label(a.tr("Change the models folder"))
@@ -327,9 +341,6 @@ func (a *App) modelRow(c *ui.Context, t *ui.Theme, offer models.Offer, first boo
 	}
 	detail := a.modelDetail(offer)
 	row.Children(func() {
-		ui.Column(c).Size(32, 32).Radius(kit.RadiusControl).Center().Background(p.Hover).Shrink(0).Children(func() {
-			ui.Icon(c, iconWaveform).FontSize(16).TextColor(p.Label2)
-		})
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 			ui.Text(c, a.tr(offer.Name)).FontSize(13).FontWeight(500).TextColor(p.Label).SingleLine()
 			mono(ui.Text(c, detail)).FontSize(11).TextColor(p.Label3).SingleLine().Tooltip(detail)
@@ -337,7 +348,7 @@ func (a *App) modelRow(c *ui.Context, t *ui.Theme, offer models.Offer, first boo
 		switch {
 		case offer.Installed && a.modelDelete == offer.Path:
 			// Deleting a downloaded model asks first, in its row.
-			ui.Text(c, a.tr("Delete this model?")).FontSize(12.5).TextColor(p.Label2)
+			ui.Text(c, a.tr("Delete this model?")).FontSize(13).TextColor(p.Label2)
 			if kit.Button(c, t, kit.Secondary, nil, a.tr("Cancel"), false).Clicked() {
 				a.modelDelete = ""
 			}
@@ -347,17 +358,17 @@ func (a *App) modelRow(c *ui.Context, t *ui.Theme, offer models.Offer, first boo
 		case offer.Installed && offer.Path == a.modelInUse:
 			ui.Row(c).Height(22).Padding(0, 8).Gap(4).Radius(9999).AlignItems(ui.Center).Background(p.GreenSoft).Children(func() {
 				ui.Icon(c, iconCheck).FontSize(12).TextColor(p.Green)
-				ui.Text(c, a.tr("In use")).FontSize(11.5).FontWeight(500).TextColor(p.Green)
+				ui.Text(c, a.tr("In use")).FontSize(12).FontWeight(500).TextColor(p.Green)
 			})
 			a.modelDeleteButton(c, t, offer)
 		case offer.Installed:
-			if kit.Button(c, t, kit.Secondary, nil, a.tr("Use this model"), false).Clicked() {
+			if kit.Button(c, t, kit.Secondary, nil, a.tr("Use"), false).Label(a.trf("Use %s", a.tr(offer.Name))).Clicked() {
 				a.useModel(offer)
 			}
 			a.modelDeleteButton(c, t, offer)
 		case a.modelDLID == offer.ID:
 			meter(c, t, float32(a.modelDLProgress), 150)
-			mono(ui.Text(c, a.trf("%d%%", int(a.modelDLProgress*100)))).FontSize(11.5).
+			mono(ui.Text(c, a.trf("%d%%", int(a.modelDLProgress*100)))).FontSize(12).
 				TextColor(p.Label2).Width(36).TextAlign(ui.End)
 		case a.modelDLErrID == offer.ID:
 			kit.Chip(c, t, kit.ChipBad, a.tr("Download failed")).Tooltip(a.modelDLErr)
@@ -502,15 +513,22 @@ type providerSettings struct {
 	TranslatePrompt, SummaryPrompt string
 }
 
-// brandIcons are the providers' marks from Simple Icons, by catalog ID; a
-// provider Simple Icons has no mark for (OpenAI, SiliconFlow, xAI, Groq)
-// shows its initial. Zhipu's mark is its Z.ai brand's; Kimi's two are one.
+// brandMarks are the providers' marks from svgl (svgl.app), in their own
+// colors, by catalog ID.
+var brandMarks = map[string]brandMark{
+	"openai": svglMark("openai", "openai_dark"), "google": svglMark("gemini", ""),
+	"deepseek": svglMark("deepseek", ""), "openrouter": svglMark("openrouter_light", "openrouter_dark"),
+	"opencode-go": svglMark("opencode", "opencode-dark"),
+	"moonshot":    svglMark("kimi-icon", ""),
+	"qwen":        svglMark("qwen_light", "qwen_dark"),
+	"xai":         svglMark("xai_light", "xai_dark"), "mistral": svglMark("mistral-ai_logo", ""),
+	"groq": svglMark("groq", ""), "ollama": svglMark("ollama_light", "ollama_dark"),
+}
+
+// brandIcons are the marks of the providers svgl has none for, from Simple
+// Icons, drawn in the text's color. Zhipu's mark is its Z.ai brand's.
 var brandIcons = map[string]*ui.SVG{
-	"google": simpleIcon("googlegemini"), "deepseek": simpleIcon("deepseek"), "openrouter": simpleIcon("openrouter"),
-	"opencode-go": simpleIcon("opencode"), "moonshot": simpleIcon("kimi"), "moonshot-cn": simpleIcon("kimi"),
-	"zhipu": simpleIcon("zdotai"), "qwen": simpleIcon("qwen"), "qwen-cn": simpleIcon("qwen"),
-	"xiaomi": simpleIcon("xiaomi"), "mistral": simpleIcon("mistralai"), "ollama": simpleIcon("ollama"),
-	"lmstudio": simpleIcon("lmstudio"),
+	"zhipu": simpleIcon("zdotai"), "xiaomi": simpleIcon("xiaomi"),
 }
 
 // providerSettings is the Translate page: the AI provider summaries use and
@@ -529,7 +547,7 @@ func (a *App) providerSettings(c *ui.Context, t *ui.Theme) {
 	}
 	if !a.loadedProvider {
 		a.loadProvider()
-		ui.Text(c, a.tr("Loading…")).FontSize(12.5).TextColor(p.Label3)
+		ui.Text(c, a.tr("Loading…")).FontSize(13).TextColor(p.Label3)
 		return
 	}
 	section := func(title string, body func()) {
@@ -538,6 +556,8 @@ func (a *App) providerSettings(c *ui.Context, t *ui.Theme) {
 			body()
 		})
 	}
+	section("Translation", func() { a.translatorList(c, t) })
+	section("AI providers", func() { a.aiProviderCards(c, t) })
 	section("Summaries", func() {
 		kit.Group(c, t, func() {
 			kit.GroupRow(c, t, true, a.tr("Summarize with"), a.tr("Summaries are written by one of the AI providers."),
@@ -570,8 +590,6 @@ func (a *App) providerSettings(c *ui.Context, t *ui.Theme) {
 			}
 		})
 	})
-	section("Translation", func() { a.translatorList(c, t) })
-	section("AI providers", func() { a.aiProviderCards(c, t) })
 	if !editing {
 		a.flushPrompts()
 	}
@@ -597,7 +615,7 @@ func (a *App) promptCard(c *ui.Context, t *ui.Theme, title string, value *string
 	focused := false
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, a.tr(title)).FontSize(12.5).FontWeight(500).TextColor(p.Label).Grow(1)
+			ui.Text(c, a.tr(title)).FontSize(13).FontWeight(500).TextColor(p.Label).Grow(1)
 			if kit.Button(c, t, kit.Ghost, nil, a.tr("Reset to default"), false).Clicked() {
 				*value = fallback
 			}
@@ -605,7 +623,7 @@ func (a *App) promptCard(c *ui.Context, t *ui.Theme, title string, value *string
 		area := ui.TextArea(c, value).Height(72).Label(a.tr(title))
 		mono(area).FontSize(12)
 		focused = area.Focused()
-		mono(ui.Text(c, a.trf("Variables: %s", variables))).FontSize(10.5).TextColor(p.Label3)
+		mono(ui.Text(c, a.trf("Variables: %s", variables))).FontSize(11).TextColor(p.Label3)
 	})
 	return focused
 }
@@ -716,13 +734,19 @@ func (a *App) translatorList(c *ui.Context, t *ui.Theme) {
 // translatorRow is one translator: its name and what it is, then In use, or
 // Use. An AI provider also gets a settings button that opens its dialog.
 func (a *App) translatorRow(c *ui.Context, t *ui.Theme, tr translator, inUse bool) {
-	icon := iconLanguages
 	var ai providers.AI
+	tile := func() { iconTile(c, t, iconLanguages) }
 	if tr.ai {
 		ai, _ = a.aiProvider(tr.id)
-		icon = aiIcon(ai)
+		tile = func() {
+			if preset, ok := providers.PresetOf(ai.BaseURL); ok {
+				providerTile(c, t, preset.ID, ai.Name, 32)
+				return
+			}
+			iconTile(c, t, iconProvider)
+		}
 	}
-	a.listRow(c, t, icon, tr.name, tr.detail, func() {
+	a.listRow(c, t, tile, tr.name, tr.detail, func() {
 		if tr.ai {
 			kit.IconButton(c, t, iconSliders, a.trf("Configure %s", tr.name), func() { a.openProviderForm(ai) })
 		}
@@ -736,14 +760,12 @@ func (a *App) translatorRow(c *ui.Context, t *ui.Theme, tr translator, inUse boo
 	})
 }
 
-// listRow is a row of a list group: an icon tile, a name with a mono line
-// under it, and its controls on the right.
-func (a *App) listRow(c *ui.Context, t *ui.Theme, icon *ui.SVG, name, detail string, controls func()) {
+// listRow is a row of a list group: a tile, a name with a mono line under
+// it, and its controls on the right.
+func (a *App) listRow(c *ui.Context, t *ui.Theme, tile func(), name, detail string, controls func()) {
 	p := pal(t)
 	ui.Row(c).FillWidth().MinHeight(56).Padding(10, 14).Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Size(32, 32).Radius(kit.RadiusControl).Center().Background(p.Hover).Shrink(0).Children(func() {
-			ui.Icon(c, icon).FontSize(16).TextColor(p.Label2)
-		})
+		tile()
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 			ui.Text(c, name).FontSize(13).FontWeight(500).TextColor(p.Label).SingleLine()
 			mono(ui.Text(c, detail)).FontSize(11).TextColor(p.Label3).SingleLine().Tooltip(detail)
@@ -757,23 +779,27 @@ func inUseChip(c *ui.Context, t *ui.Theme, label string) {
 	p := pal(t)
 	ui.Row(c).Height(22).Padding(0, 8).Gap(4).Radius(9999).AlignItems(ui.Center).Background(p.GreenSoft).Shrink(0).Children(func() {
 		ui.Icon(c, iconCheck).FontSize(12).TextColor(p.Green)
-		ui.Text(c, label).FontSize(11.5).FontWeight(500).TextColor(p.Green)
+		ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(p.Green)
 	})
 }
 
-// aiIcon is the brand of the catalog entry an AI provider's address is, or
-// the server icon.
-func aiIcon(p providers.AI) *ui.SVG {
-	if preset, ok := providers.PresetOf(p.BaseURL); ok && brandIcons[preset.ID] != nil {
-		return brandIcons[preset.ID]
-	}
-	return iconProvider
+// iconTile is a list row's 32px tile of an icon in the secondary color.
+func iconTile(c *ui.Context, t *ui.Theme, icon *ui.SVG) {
+	p := pal(t)
+	ui.Column(c).Size(32, 32).Radius(kit.RadiusControl).Center().Background(p.Hover).Shrink(0).Children(func() {
+		ui.Icon(c, icon).FontSize(16).TextColor(p.Label2)
+	})
 }
 
-// providerTile is a provider's 32px tile: its brand mark, or its initial.
+// providerTile is a provider's tile: its brand mark in its own colors, or in
+// the text's where only Simple Icons has one, or its initial.
 func providerTile(c *ui.Context, t *ui.Theme, id, name string, size float32) {
 	p := pal(t)
 	ui.Column(c).Size(size, size).Radius(kit.RadiusControl).Center().Background(p.Hover).Shrink(0).Children(func() {
+		if mark, ok := brandMarks[id]; ok {
+			ui.Image(c, mark.on(t)).Size(size/2, size/2)
+			return
+		}
 		if icon := brandIcons[id]; icon != nil {
 			ui.Icon(c, icon).FontSize(size / 2).TextColor(p.Label2)
 			return
@@ -806,9 +832,9 @@ func providerColumns(width float32) int {
 // their address, and a card to add one more that way.
 func (a *App) aiProviderCards(c *ui.Context, t *ui.Theme) {
 	type card struct {
-		key, id, name, detail string
-		connected             bool
-		open, remove          func()
+		key, id, name, detail, warning string
+		connected                      bool
+		open, remove                   func()
 	}
 	var cards []card
 	placed := map[string]bool{}
@@ -828,16 +854,16 @@ func (a *App) aiProviderCards(c *ui.Context, t *ui.Theme) {
 		if connected {
 			detail, open = saved.Model, func() { a.openProviderForm(saved) }
 		}
-		cards = append(cards, card{"preset-" + preset.ID, preset.ID, preset.Name, detail, connected, open,
+		cards = append(cards, card{"preset-" + preset.ID, preset.ID, preset.Name, detail, a.thinkingWarning(saved), connected, open,
 			func() { a.removeAIProvider(saved.ID) }})
 	}
 	for _, p := range a.aiList {
 		if !placed[p.ID] {
-			cards = append(cards, card{"custom-" + p.ID, "", p.Name, providers.HostOf(p.BaseURL) + " · " + p.Model, true,
+			cards = append(cards, card{"custom-" + p.ID, "", p.Name, providers.HostOf(p.BaseURL) + " · " + p.Model, a.thinkingWarning(p), true,
 				func() { a.openProviderForm(p) }, func() { a.removeAIProvider(p.ID) }})
 		}
 	}
-	cards = append(cards, card{"custom-new", "", a.tr("Custom provider"), a.tr("Any OpenAI-compatible API, by its address"), false,
+	cards = append(cards, card{"custom-new", "", a.tr("Custom provider"), a.tr("Any OpenAI-compatible API, by its address"), "", false,
 		a.openCustomForm, nil})
 
 	width, _ := c.Size()
@@ -852,7 +878,7 @@ func (a *App) aiProviderCards(c *ui.Context, t *ui.Theme) {
 					}
 					k := cards[i]
 					cell.Children(func() {
-						a.providerCard(c.Key(k.key), t, k.id, k.name, k.detail, k.connected, k.open, k.remove)
+						a.providerCard(c.Key(k.key), t, k.id, k.name, k.detail, k.warning, k.connected, k.open, k.remove)
 					})
 				}
 			})
@@ -863,13 +889,19 @@ func (a *App) aiProviderCards(c *ui.Context, t *ui.Theme) {
 // providerCard is one provider's card: its tile and name on the left, with
 // what it is or the model it translates with under it; on the right + to
 // connect it, or, connected, Configure and Remove.
-func (a *App) providerCard(c *ui.Context, t *ui.Theme, id, name, detail string, connected bool, open, remove func()) {
+func (a *App) providerCard(c *ui.Context, t *ui.Theme, id, name, detail, warning string, connected bool, open, remove func()) {
 	p := pal(t)
 	kit.Group(c, t, func() {
 		ui.Row(c).FillWidth().MinHeight(56).Padding(10, 14).Gap(12).AlignItems(ui.Center).Children(func() {
 			providerTile(c, t, id, name, 32)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, name).FontSize(13).FontWeight(500).TextColor(p.Label).SingleLine()
+				ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
+					ui.Text(c, name).FontSize(13).FontWeight(500).TextColor(p.Label).SingleLine().MinWidth(0)
+					if warning != "" {
+						ui.Icon(c, iconAlertTriangle).FontSize(14).TextColor(p.Amber).Shrink(0).
+							Label(warning).Tooltip(warning)
+					}
+				})
 				if detail != "" {
 					mono(ui.Text(c, detail)).FontSize(11).TextColor(p.Label3).SingleLine().Tooltip(detail)
 				}
@@ -887,7 +919,7 @@ func (a *App) providerCard(c *ui.Context, t *ui.Theme, id, name, detail string, 
 // summaryProviderSelect chooses the AI provider summaries are written with.
 func (a *App) summaryProviderSelect(c *ui.Context, t *ui.Theme) {
 	if len(a.aiList) == 0 {
-		ui.Text(c, a.tr("Add an AI provider first")).FontSize(12.5).TextColor(pal(t).Label3)
+		ui.Text(c, a.tr("Add an AI provider first")).FontSize(13).TextColor(pal(t).Label3)
 		return
 	}
 	selected := ""
@@ -944,6 +976,42 @@ func (a *App) openCustomForm() { a.openForm(providers.AI{}, true) }
 func (a *App) openForm(p providers.AI, custom bool) {
 	a.providerForm, a.providerFormOpen, a.providerCustom = p, true, custom
 	a.providerModels, a.providerModelsErr, a.providerModelsBusy = nil, "", false
+	a.thinking.Set(max(slices.Index(providers.ThinkingStops(p.BaseURL), p.Thinking), 0))
+}
+
+// thinkingNames name the levels of providers.ThinkingLevels.
+var thinkingNames = map[string]string{
+	providers.ThinkingDefault: "Default", providers.ThinkingOff: "Off", providers.ThinkingLow: "Low",
+	providers.ThinkingMedium: "Medium", providers.ThinkingHigh: "High", providers.ThinkingMax: "Max",
+}
+
+// thinkingLabels is what the thinking-level card says, its stops the levels
+// the provider takes.
+func (a *App) thinkingLabels(stops []string) effort.Labels {
+	levels := make([]string, len(stops))
+	for i, l := range stops {
+		levels[i] = a.tr(thinkingNames[l])
+	}
+	return effort.Labels{Name: a.tr("Thinking level"), Help: a.tr("How hard the model thinks first"), Levels: levels}
+}
+
+// thinkingWords are the level names in every language the window shows, for
+// effort.Prepare.
+func thinkingWords() []string {
+	var words []string
+	for _, l := range providers.ThinkingLevels {
+		words = append(words, thinkingNames[l], zhCN[thinkingNames[l]])
+	}
+	return words
+}
+
+// thinkingWarning says that the provider's model refused its thinking level
+// and runs at its default instead, or is "".
+func (a *App) thinkingWarning(p providers.AI) string {
+	if _, refused := providers.RejectedThinking(p.BaseURL, p.Model, p.Thinking); !refused || p.Thinking == "" {
+		return ""
+	}
+	return a.trf("%s doesn't take %s thinking, so it runs at its default.", p.Model, a.tr(thinkingNames[p.Thinking]))
 }
 
 // fetchProviderModels asks the form's endpoint for the models it serves. The
@@ -991,6 +1059,10 @@ func (a *App) providerDialog(c *ui.Context, t *ui.Theme) {
 	preset, isPreset := providers.PresetOf(f.BaseURL)
 	isPreset = isPreset && !a.providerCustom
 	needsKey := !a.providerCustom && !preset.NoKey
+	keysURL := preset.KeysURL
+	if region, ok := preset.RegionOf(f.BaseURL); ok {
+		keysURL = region.KeysURL // each station has its own keys
+	}
 	title := a.trf("Connect with %s", f.Name)
 	switch {
 	case f.ID != "":
@@ -1011,20 +1083,41 @@ func (a *App) providerDialog(c *ui.Context, t *ui.Theme) {
 			}
 		})
 		ui.Column(c).FillWidth().Gap(4).Children(func() {
-			ui.Text(c, title).FontSize(17).FontWeight(700).LetterSpacing(-0.2).TextColor(p.Label)
+			ui.Text(c, title).FontSize(18).FontWeight(600).LetterSpacing(-0.2).TextColor(p.Label)
 			switch {
 			case isPreset && preset.NoKey:
-				ui.Text(c, a.tr("It runs on this computer, so it needs no API key.")).FontSize(12.5).TextColor(p.Label3)
-			case isPreset && preset.KeysURL != "":
-				ui.Link(c, a.trf("Get a %s API key", preset.Name), preset.KeysURL).FontSize(12.5).TextColor(p.Label2).Underline()
+				ui.Text(c, a.tr("It runs on this computer, so it needs no API key.")).FontSize(13).TextColor(p.Label3)
+			case isPreset && keysURL != "":
+				ui.Link(c, a.trf("Get a %s API key", preset.Name), keysURL).FontSize(13).TextColor(p.Label2).Underline()
 			case !isPreset:
-				ui.Text(c, a.tr("Any API that answers as OpenAI's does: chat completions and a model list.")).FontSize(12.5).TextColor(p.Label3)
+				ui.Text(c, a.tr("Any API that answers as OpenAI's does: chat completions and a model list.")).FontSize(13).TextColor(p.Label3)
 			}
 		})
 		field := func(label string, build func()) {
 			ui.Column(c).FillWidth().Gap(6).Children(func() {
-				ui.Text(c, label).FontSize(12.5).FontWeight(600).TextColor(p.Label)
+				ui.Text(c, label).FontSize(13).FontWeight(600).TextColor(p.Label)
 				build()
+			})
+		}
+		if isPreset && len(preset.Regions) > 1 {
+			// A vendor whose China station is a service of its own: the
+			// station chosen is the address, and its key is that station's.
+			field(a.tr("Region"), func() {
+				names := make([]string, len(preset.Regions))
+				chosen := 0
+				for i, r := range preset.Regions {
+					names[i] = a.tr(r.Name)
+					if r.BaseURL == f.BaseURL {
+						chosen = i
+					}
+				}
+				picked := -1 // in a row of its own, the track is as wide as its tabs
+				ui.Row(c).Children(func() { picked = kit.Segmented(c, t, names, chosen, false) })
+				if i := picked; i >= 0 && i != chosen {
+					f.BaseURL = preset.Regions[i].BaseURL
+					a.providerModels, a.providerModelsErr = nil, "" // the other station's list
+				}
+				mono(ui.Text(c, f.BaseURL)).FontSize(12).TextColor(p.Label3).SingleLine().Tooltip(f.BaseURL)
 			})
 		}
 		if !isPreset {
@@ -1054,15 +1147,6 @@ func (a *App) providerDialog(c *ui.Context, t *ui.Theme) {
 			if a.providerModelsBusy {
 				fetchLabel = a.tr("Fetching models…")
 			}
-			ui.Row(c).Children(func() {
-				fetch := kit.Button(c, t, kit.Secondary, iconRefresh, fetchLabel, false).Disabled(why != "" || a.providerModelsBusy)
-				if why != "" {
-					fetch.Tooltip(why)
-				}
-				if fetch.Clicked() && why == "" && !a.providerModelsBusy {
-					a.fetchProviderModels()
-				}
-			})
 			options := make([]kit.SelectOption[string], 0, len(a.providerModels)+1)
 			listed := false
 			for _, m := range a.providerModels {
@@ -1072,15 +1156,51 @@ func (a *App) providerDialog(c *ui.Context, t *ui.Theme) {
 			if f.Model != "" && !listed {
 				options = append([]kit.SelectOption[string]{{Value: f.Model, Label: f.Model}}, options...)
 			}
-			switch {
-			case a.providerModelsErr != "":
-				mono(ui.Text(c, a.providerModelsErr)).FontSize(11).TextColor(p.Red).Selectable()
-				mono(kit.Field(c, t, &f.Model, a.tr("Provider model"), nil).
-					Placeholder(a.tr("Or type the model's id"))).FontSize(12)
-			case len(options) > 0:
-				kit.Select(c, t, &f.Model, options, kit.SelectStyle{Name: a.tr("Provider model")}, func(v string) { f.Model = v })
-			default:
-				ui.Text(c, a.tr("Fetch the models to choose one.")).FontSize(12).TextColor(p.Label3)
+			// The model, and Fetch models at its end.
+			ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+				switch {
+				case a.providerModelsErr != "":
+					mono(kit.Field(c, t, &f.Model, a.tr("Provider model"), nil).
+						Placeholder(a.tr("Or type the model's id"))).FontSize(12)
+				case len(options) > 0:
+					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+						kit.Select(c, t, &f.Model, options, kit.SelectStyle{Name: a.tr("Provider model")}, func(v string) { f.Model = v })
+					})
+				default:
+					ui.Text(c, a.tr("Fetch the models to choose one.")).FontSize(12).TextColor(p.Label3).Grow(1).MinWidth(0)
+				}
+				fetch := kit.Button(c, t, kit.Secondary, iconRefresh, fetchLabel, false).Shrink(0).Disabled(why != "" || a.providerModelsBusy)
+				if why != "" {
+					fetch.Tooltip(why)
+				}
+				if fetch.Clicked() && why == "" && !a.providerModelsBusy {
+					a.fetchProviderModels()
+				}
+			})
+			if a.providerModelsErr != "" {
+				mono(ui.Text(c, a.providerModelsErr)).FontSize(11).TextColor(p.RedInk).Selectable()
+			}
+		})
+		// The stops are the levels this provider takes; an address typed
+		// since the dialog opened may take others, and a level it does not
+		// take falls back to Default.
+		stops := providers.ThinkingStops(f.BaseURL)
+		if !slices.Contains(stops, f.Thinking) {
+			f.Thinking = providers.ThinkingDefault
+		}
+		if at := slices.Index(stops, f.Thinking); a.thinking.Level() != at {
+			a.thinking.Set(at)
+		}
+		field(a.tr("Thinking"), func() {
+			if a.thinking.View(c, t, a.thinkingLabels(stops)) {
+				f.Thinking = stops[a.thinking.Level()]
+			}
+			if warning := a.thinkingWarning(*f); warning != "" {
+				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Start).Children(func() {
+					ui.Icon(c, iconAlertTriangle).FontSize(14).TextColor(p.Amber).Shrink(0)
+					msg, _ := providers.RejectedThinking(f.BaseURL, f.Model, f.Thinking)
+					ui.Text(c, warning).FontSize(12).TextColor(p.Label2).Grow(1).MinWidth(0).Tooltip(msg)
+				})
 			}
 		})
 		a.dialogFooter(c, t, nil, func() {
@@ -1184,7 +1304,7 @@ func (a *App) speakersSettings(c *ui.Context, t *ui.Theme) {
 	}
 	if !a.loadedSpeakers {
 		a.loadSpeakers()
-		ui.Text(c, a.tr("Loading…")).FontSize(12.5).TextColor(p.Label3)
+		ui.Text(c, a.tr("Loading…")).FontSize(13).TextColor(p.Label3)
 		return
 	}
 	if len(a.speakerLib) == 0 {
@@ -1204,7 +1324,7 @@ func (a *App) speakersSettings(c *ui.Context, t *ui.Theme) {
 			shown++
 		}
 		if shown == 0 {
-			ui.Text(c, a.tr("Nothing matches that search.")).FontSize(12.5).TextColor(p.Label3).Padding(14, 16)
+			ui.Text(c, a.tr("Nothing matches that search.")).FontSize(13).TextColor(p.Label3).Padding(14, 16)
 		}
 	})
 }
@@ -1255,7 +1375,7 @@ func (a *App) speakerLibraryRow(c *ui.Context, t *ui.Theme, sp asr.Speaker, firs
 		})
 		var rename ui.Element
 		if unnamed {
-			rename = kit.Button(c, t, kit.Primary, nil, a.tr("Name this voice"), false)
+			rename = kit.Button(c, t, kit.Primary, nil, a.tr("Name it"), false)
 		} else {
 			rename = kit.Button(c, t, kit.Secondary, iconPencil, a.tr("Rename"), false)
 		}
@@ -1393,9 +1513,9 @@ var settingsPanes = []struct {
 	icon  iconPair
 	tab   int // the settingsSections entry it opens
 }{
-	{"General", settingsGeneral, 0},
-	{"Transcription", settingsTranscription, 1},
-	{"Translate", settingsTranslate, 2},
+	{"General", settingsGeneral, tabGeneral},
+	{"Speech & translation", settingsTranslate, tabSpeech},
+	{"About", settingsAbout, tabAbout},
 }
 
 // settingsSectionSelect chooses the section where the window is too narrow for
@@ -1404,7 +1524,7 @@ func (a *App) settingsSectionSelect(c *ui.Context, t *ui.Theme) {
 	tab := a.settingsTab
 	options := make([]kit.SelectOption[int], len(settingsPanes))
 	for i, pane := range settingsPanes {
-		options[i] = kit.SelectOption[int]{Value: i, Label: a.tr(pane.label)}
+		options[i] = kit.SelectOption[int]{Value: pane.tab, Label: a.tr(pane.label)}
 	}
 	kit.Select(c, t, &tab, options, kit.SelectStyle{Name: a.tr("Settings"), Width: 0}, func(tab int) { a.settingsTab = tab })
 }
@@ -1416,7 +1536,7 @@ func (a *App) settingsSidebar(c *ui.Context, t *ui.Theme) {
 	ui.Column(c).Width(sidebarWidth).Shrink(0).Padding(0, 10, 10, 10).
 		Background(p.Window).BorderWidth(0, 1, 0, 0).BorderColor(p.Separator).Children(func() {
 		ui.Row(c).Padding(16, 8, 6, 8).DragWindow().Children(func() {
-			ui.Text(c, a.tr("Settings")).FontSize(20).FontWeight(700).LetterSpacing(-0.3).TextColor(p.Label)
+			ui.Text(c, a.tr("Settings")).FontSize(20).FontWeight(600).LetterSpacing(-0.3).TextColor(p.Label)
 		})
 		for _, pane := range settingsPanes {
 			on := a.settingsTab == pane.tab
@@ -1430,9 +1550,6 @@ func (a *App) settingsSidebar(c *ui.Context, t *ui.Theme) {
 				row.Background(p.Hover)
 			}
 			row.Children(func() {
-				if on && kit.Fluent() {
-					fluentPill(c, p)
-				}
 				// As the rail: the outline, the filled shape in blue when open, and
 				// the same 22px as the coloured tiles were.
 				shape, ink := pane.icon.outline, p.Label2

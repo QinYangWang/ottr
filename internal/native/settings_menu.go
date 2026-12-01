@@ -61,7 +61,7 @@ func (a *App) translationMenu(c *ui.Context, t *ui.Theme, m library.Media) {
 		if !a.loadedTrans {
 			a.loadTransSettings()
 		}
-		// The translators of Settings › Translate, then the way to connect an
+		// The translators of Settings › Speech & translation, then the way to connect an
 		// AI provider: the page's cards.
 		mn.Submenu(a.tr("Model"), func(sub *ui.Menu) {
 			inUse := a.translatorInUse()
@@ -75,7 +75,7 @@ func (a *App) translationMenu(c *ui.Context, t *ui.Theme, m library.Media) {
 			}
 			sub.Separator()
 			if sub.Item(a.tr("Add AI provider…")).Chosen() {
-				a.settingsTab = 2
+				a.settingsTab = tabSpeech
 				a.openSettings()
 			}
 		})

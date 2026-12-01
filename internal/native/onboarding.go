@@ -28,7 +28,7 @@ func (a *App) onboardingPage(c *ui.Context, t *ui.Theme) {
 				if a.modelLoading {
 					ui.Row(c).Padding(14, 16).Gap(8).AlignItems(ui.Center).Children(func() {
 						spinner(c, t, a.tr("Looking for models"), 14)
-						ui.Text(c, a.tr("Looking for models…")).FontSize(12.5).TextColor(p.Label3)
+						ui.Text(c, a.tr("Looking for models…")).FontSize(13).TextColor(p.Label3)
 					})
 					return
 				}

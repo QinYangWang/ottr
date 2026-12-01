@@ -228,7 +228,7 @@ func (a *App) nativePlayerStage(c *ui.Context, t *ui.Theme, m library.Media) {
 	ui.Column(c).FillWidth().Shrink(0).Gap(12).Children(func() {
 		a.playerSurface(c, t, m, false)
 		if errText := a.playbackError(); a.playback.id == m.ID && errText != "" {
-			ui.Text(c, errText).FontSize(11.5).TextColor(p.Label3).SingleLine().MinWidth(0).
+			ui.Text(c, errText).FontSize(12).TextColor(p.Label3).SingleLine().MinWidth(0).
 				Tooltip(errText)
 		}
 	})

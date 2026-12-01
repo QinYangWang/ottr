@@ -23,9 +23,9 @@ import (
 // by its address; Save stores the prompts.
 func TestTranslateSettingsPage(t *testing.T) {
 	a, _ := newTestApp(t)
-	tt := settingsTester(a, 2, WideWidth, 2400)
+	tt := settingsTester(a, tabSpeech, WideWidth, 2400)
 	tt.Frame()
-	for _, section := range []string{"General", "Transcription", "Translate"} {
+	for _, section := range []string{"General", "Speech & translation"} {
 		if !tt.HasText(section) {
 			t.Fatalf("Settings has no %q page: %q", section, tt.Texts())
 		}
@@ -51,14 +51,16 @@ func TestTranslateSettingsPage(t *testing.T) {
 			t.Errorf("%s has no card with +", preset.Name)
 		}
 	}
-	// Summaries and the prompts come first, the translators and the cards
-	// after them, and there is no Save.
-	summarize, _ := tt.Find("Summarize with")
-	prompts, _ := tt.Find("Prompt templates")
+	// Speech recognition comes first, then the translators, the cards, the
+	// summaries and the prompts, as speech becomes text and text is sent on;
+	// and there is no Save.
+	speech, _ := tt.Find("Speech recognition model")
 	index, _ := tt.Find("Index-Translate")
 	cards, _ := tt.Find("Connect OpenAI")
-	if !(summarize.Y < prompts.Y && prompts.Y < index.Y && index.Y < cards.Y) {
-		t.Errorf("the sections stand at %v, %v, %v, %v", summarize.Y, prompts.Y, index.Y, cards.Y)
+	summarize, _ := tt.Find("Summarize with")
+	prompts, _ := tt.Find("Prompt templates")
+	if !(speech.Y < index.Y && index.Y < cards.Y && cards.Y < summarize.Y && summarize.Y < prompts.Y) {
+		t.Errorf("the sections stand at %v, %v, %v, %v, %v", speech.Y, index.Y, cards.Y, summarize.Y, prompts.Y)
 	}
 	if _, ok := tt.Find("Save"); ok {
 		t.Error("the page still has Save")
@@ -118,7 +120,7 @@ func waitUntil(t *testing.T, tt *ui.Tester, what string, ok func() bool) {
 // translates. Remove takes it off again.
 func TestConnectACatalogProvider(t *testing.T) {
 	a, _ := newTestApp(t)
-	tt := settingsTester(a, 2, WideWidth, 2400)
+	tt := settingsTester(a, tabSpeech, WideWidth, 2400)
 	waitUntil(t, tt, "the page did not load", func() bool { _, ok := tt.Find("Connect DeepSeek"); return ok })
 	if err := tt.Click("Connect DeepSeek"); err != nil {
 		t.Fatal(err)
@@ -186,7 +188,7 @@ func TestTranslateSettingsAIProviders(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]string{{"id": "my-model"}, {"id": "other-model"}}})
 	}))
 	defer server.Close()
-	tt := settingsTester(a, 2, WideWidth, 2400)
+	tt := settingsTester(a, tabSpeech, WideWidth, 2400)
 	waitUntil(t, tt, "the page did not load", func() bool { _, ok := tt.Find("Connect Custom provider"); return ok })
 	if err := tt.Click("Connect Custom provider"); err != nil {
 		t.Fatal(err)
@@ -202,6 +204,18 @@ func TestTranslateSettingsAIProviders(t *testing.T) {
 	}
 	waitUntil(t, tt, "the models were not fetched", func() bool { return len(a.providerModels) == 2 && a.providerForm.Model == "my-model" })
 	tt.Frame()
+	// A custom provider offers Default, Off, Low, Medium and High: the middle
+	// of the track is Low, End is High.
+	if err := tt.Click("Thinking level"); err != nil {
+		t.Fatal(err)
+	}
+	if a.providerForm.Thinking != "low" {
+		t.Errorf("a click mid-track chose thinking %q", a.providerForm.Thinking)
+	}
+	tt.Key(0, ui.KeyEnd)
+	if a.providerForm.Thinking != "high" {
+		t.Errorf("End chose thinking %q", a.providerForm.Thinking)
+	}
 	if err := tt.Click("Connect"); err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +225,7 @@ func TestTranslateSettingsAIProviders(t *testing.T) {
 		t.Errorf("the card and the row do not say where and which model: %q", tt.Texts())
 	}
 	added, _ := a.Trans.AI().List()
-	if len(added) != 1 || added[0].APIKey != "sk-mine" {
+	if len(added) != 1 || added[0].APIKey != "sk-mine" || added[0].Thinking != "high" {
 		t.Fatalf("saved %+v", added)
 	}
 	if err := tt.Click("Use Mine"); err != nil {
@@ -228,8 +242,8 @@ func TestTranslateSettingsAIProviders(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitUntil(t, tt, "Configure did not fetch the models", func() bool { return len(a.providerModels) == 2 })
-	if a.providerForm.ID != added[0].ID || !tt.HasText("Edit Mine") {
-		t.Fatalf("Configure opened %+v", a.providerForm)
+	if a.providerForm.ID != added[0].ID || !tt.HasText("Edit Mine") || a.thinking.Level() != 4 {
+		t.Fatalf("Configure opened %+v at thinking level %d", a.providerForm, a.thinking.Level())
 	}
 	a.providerForm.Model = "other-model"
 	tt.Frame()
@@ -267,7 +281,7 @@ func TestTranslateSettingsAIProviders(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.settingsOpen || a.settingsTab != 2 {
+	if !a.settingsOpen || a.settingsTab != tabSpeech {
 		t.Fatalf("Add AI provider… did not open the cards: open %v tab %d", a.settingsOpen, a.settingsTab)
 	}
 
@@ -302,7 +316,7 @@ func TestProviderDialogListsEndpointModels(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	tt := settingsTester(a, 2, WideWidth, 1600)
+	tt := settingsTester(a, tabSpeech, WideWidth, 1600)
 	waitUntil(t, tt, "the page did not load", func() bool { return tt.HasText("Mine") })
 	if err := tt.Click("Configure Mine"); err != nil {
 		t.Fatalf("the translator row has no settings button: %v", err)
@@ -365,7 +379,7 @@ func TestSummaryTabWithoutAnAIProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.settingsOpen || a.settingsTab != 2 {
+	if !a.settingsOpen || a.settingsTab != tabSpeech {
 		t.Errorf("Choose an AI provider opened Settings %v at tab %d", a.settingsOpen, a.settingsTab)
 	}
 }
@@ -381,7 +395,7 @@ func TestSpeakerLibraryPage(t *testing.T) {
 		LastHeard: "2026-11-05T13:55:00Z",
 	}}
 	a.loadedSpeakers = true
-	tt := settingsTester(a, 3, WideWidth, 1100)
+	tt := settingsTester(a, tabSpeakers, WideWidth, 1100)
 	tt.Frame()
 	if tt.HasText("Voices are matched on this computer.") {
 		t.Error("the speaker page still says how voices are matched")
@@ -424,7 +438,7 @@ func settingsTester(a *App, tab, width, height int) *ui.Tester {
 // every supported model to download.
 func TestTranscriptionPageWithoutAModel(t *testing.T) {
 	a, _ := newTestApp(t)
-	a.settingsOpen, a.settingsTab = true, 1
+	a.settingsOpen, a.settingsTab = true, tabSpeech
 	tt := ui.NewTester(a.view, WideWidth, WideHeight)
 	for i := 0; i < 40 && !tt.HasText("No speech recognition model yet"); i++ {
 		tt.Frame()
@@ -441,7 +455,7 @@ func TestTranscriptionPageWithoutAModel(t *testing.T) {
 // toolbar, leaves it.
 func TestSettingsClosesFromTheTopRight(t *testing.T) {
 	a, _ := newTestApp(t)
-	tt := settingsTester(a, 0, WideWidth, WideHeight)
+	tt := settingsTester(a, tabGeneral, WideWidth, WideHeight)
 	tt.Frame()
 	if _, ok := tt.Find("Back to library"); ok || tt.HasText("Back to library") {
 		t.Error("Settings still has a back button")
@@ -464,7 +478,7 @@ func TestSettingsClosesFromTheTopRight(t *testing.T) {
 // starts at the title's left edge rather than centred under it.
 func TestSettingsPageTitleAndAlignment(t *testing.T) {
 	a, _ := newTestApp(t)
-	tt := settingsTester(a, 0, WideWidth, WideHeight)
+	tt := settingsTester(a, tabGeneral, WideWidth, WideHeight)
 	tt.SetDark(true) // Light's card and window are both white.
 	tt.Frame()
 	general := 0
@@ -508,7 +522,7 @@ func TestSettingsPageTitleAndAlignment(t *testing.T) {
 // and one on a narrow one, the last row's as wide as the others.
 func TestProviderCardsThreeToARow(t *testing.T) {
 	a, _ := newTestApp(t)
-	tt := settingsTester(a, 2, WideWidth, 2400)
+	tt := settingsTester(a, tabSpeech, WideWidth, 2400)
 	waitUntil(t, tt, "the page did not load", func() bool { _, ok := tt.Find("Connect OpenAI"); return ok })
 	at := func(name string) ui.Rect {
 		t.Helper()
@@ -529,7 +543,7 @@ func TestProviderCardsThreeToARow(t *testing.T) {
 		t.Errorf("the last card is at %v, off the columns", custom)
 	}
 
-	mid := settingsTester(a, 2, 900, 3000)
+	mid := settingsTester(a, tabSpeech, 900, 3000)
 	waitUntil(t, mid, "the mid page did not load", func() bool { _, ok := mid.Find("Connect OpenAI"); return ok })
 	m1, _ := mid.Find("Connect " + providers.Catalog[0].Name)
 	m2, _ := mid.Find("Connect " + providers.Catalog[1].Name)
@@ -538,7 +552,7 @@ func TestProviderCardsThreeToARow(t *testing.T) {
 		t.Errorf("on a mid window the cards are at %v, %v, %v, not two to a row", m1, m2, m3)
 	}
 
-	narrow := settingsTester(a, 2, CompactWidth, 4000)
+	narrow := settingsTester(a, tabSpeech, CompactWidth, 4000)
 	waitUntil(t, narrow, "the narrow page did not load", func() bool { _, ok := narrow.Find("Connect OpenAI"); return ok })
 	one, _ := narrow.Find("Connect " + providers.Catalog[0].Name)
 	two, _ := narrow.Find("Connect " + providers.Catalog[1].Name)
@@ -547,16 +561,27 @@ func TestProviderCardsThreeToARow(t *testing.T) {
 	}
 }
 
-// Every Simple Icons mark is for a provider the catalog has.
+// Every brand mark, svgl's or Simple Icons', is for a provider the catalog has,
+// one each, and every provider has one.
 func TestBrandIconsAreCatalogProviders(t *testing.T) {
+	for id := range brandMarks {
+		if !slices.ContainsFunc(providers.Catalog, func(p providers.Preset) bool { return p.ID == id }) {
+			t.Errorf("an svgl mark for %q, which the catalog does not have", id)
+		}
+		if _, simple := brandIcons[id]; simple {
+			t.Errorf("%q has both an svgl mark and a Simple Icons one", id)
+		}
+	}
 	for id := range brandIcons {
 		if !slices.ContainsFunc(providers.Catalog, func(p providers.Preset) bool { return p.ID == id }) {
 			t.Errorf("a mark for %q, which the catalog does not have", id)
 		}
 	}
-	for _, id := range []string{"xiaomi", "opencode-go", "openrouter"} {
-		if brandIcons[id] == nil {
-			t.Errorf("%s has no mark", id)
+	// Every provider of the catalog has a mark.
+	for _, p := range providers.Catalog {
+		_, svgl := brandMarks[p.ID]
+		if !svgl && brandIcons[p.ID] == nil {
+			t.Errorf("%s has no mark", p.ID)
 		}
 	}
 }
@@ -566,13 +591,13 @@ func TestBrandIconsAreCatalogProviders(t *testing.T) {
 func TestPromptSavedWhenSettingsIsLeft(t *testing.T) {
 	for _, leave := range []string{"close", "another page"} {
 		a, _ := newTestApp(t)
-		tt := settingsTester(a, 2, WideWidth, 2400)
+		tt := settingsTester(a, tabSpeech, WideWidth, 2400)
 		waitUntil(t, tt, "the page did not load", func() bool { return tt.HasText("Prompt templates") })
 		a.provider.TranslatePrompt = "Put {source} into {target}: " + leave
 		if leave == "close" {
 			a.closeSettings()
 		} else {
-			a.settingsTab = 0
+			a.settingsTab = tabGeneral
 		}
 		tt.Frame()
 		waitUntil(t, tt, "the prompt was not saved on "+leave, func() bool {
@@ -591,7 +616,7 @@ func redIn(tt *ui.Tester, label string) bool {
 	for y := int(r.Y); y < int(r.Y+r.H); y++ {
 		for x := int(r.X); x < int(r.X+r.W); x++ {
 			cr, cg, cb, _ := img.At(x, y).RGBA()
-			if rd, gn, bl := cr>>8, cg>>8, cb>>8; rd > 150 && rd > 3*gn && rd > 3*bl {
+			if isRed(cr>>8, cg>>8, cb>>8) {
 				return true
 			}
 		}
@@ -606,7 +631,7 @@ func TestDeleteButtonsAreRed(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO speaker (id, name, embedding, created_at) VALUES (1, 'Ana Ruiz', x'00', datetime('now'))`); err != nil {
 		t.Fatal(err)
 	}
-	speakers := settingsTester(a, 3, WideWidth, WideHeight)
+	speakers := settingsTester(a, tabSpeakers, WideWidth, WideHeight)
 	waitUntil(t, speakers, "the speakers did not load", func() bool { return speakers.HasText("Ana Ruiz") })
 	speakers.Frame()
 	if !redIn(speakers, "Remove") {
@@ -617,10 +642,134 @@ func TestDeleteButtonsAreRed(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.loadedTrans = false
-	page := settingsTester(a, 2, WideWidth, 2400)
+	page := settingsTester(a, tabSpeech, WideWidth, 2400)
 	waitUntil(t, page, "the provider did not load", func() bool { _, ok := page.Find("Remove DeepSeek"); return ok })
 	page.Frame()
 	if !redIn(page, "Remove DeepSeek") {
 		t.Error("removing an AI provider is not red")
+	}
+}
+
+// isRed tells the danger red (#E54D2E) and its anti-aliased edge from the
+// greys and blues around it.
+func isRed(r, g, b uint32) bool { return r > 150 && 10*r > 22*g && 10*r > 25*b }
+
+// A model that refused its thinking level is named on its card and in its
+// dialog, which say it runs at its default.
+func TestRefusedThinkingLevelIsShown(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if _, asked := body["reasoning_effort"]; asked {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"message":"reasoning_effort is not supported"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[]}`))
+	}))
+	defer srv.Close()
+	mine := providers.AI{Name: "Mine", BaseURL: srv.URL + "/v1", APIKey: "k", Model: "plain-model", Thinking: providers.ThinkingLow}
+	if _, err := providers.Post(t.Context(), providers.Chat{Client: srv.Client(), URL: srv.URL + "/v1/chat/completions",
+		BaseURL: mine.BaseURL, Model: mine.Model, Thinking: mine.Thinking, Body: map[string]any{"model": mine.Model}}); err != nil {
+		t.Fatal(err)
+	}
+
+	a, _ := newTestApp(t)
+	saved, err := a.Trans.AI().Save(mine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	warning := "plain-model doesn't take Low thinking, so it runs at its default."
+	tt := settingsTester(a, tabSpeech, WideWidth, 2400)
+	waitUntil(t, tt, "the card does not warn", func() bool { _, ok := tt.Find(warning); return ok })
+	a.openProviderForm(saved)
+	tt.Frame()
+	if !tt.HasText(warning) {
+		t.Errorf("the dialog does not warn: %q", tt.Texts())
+	}
+}
+
+// Live Subtitles' spoken language is the one Settings › Speech & translation
+// shows: choosing English on one shows English on the other.
+func TestSpokenLanguageIsOneSetting(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.subtitlesOpen = true
+	tt := ui.NewTester(a.view, WideWidth, WideHeight)
+	tt.Frame()
+	// The select shows its value, Auto; the row's title has the select's name.
+	if err := tt.Click("Auto"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("English"); err != nil {
+		t.Fatalf("the spoken languages are not options: %v", err)
+	}
+	tt.Frame()
+	if a.defaultLanguage != "en" {
+		t.Fatalf("choosing English left the spoken language %q", a.defaultLanguage)
+	}
+	a.subtitlesOpen = false
+	settings := settingsTester(a, tabSpeech, WideWidth, WideHeight)
+	waitUntil(t, settings, "Settings › Speech & translation did not load", func() bool { _, ok := settings.Find("Default spoken language"); return ok })
+	if !settings.HasText("English") {
+		t.Errorf("Settings › Speech & translation does not show English: %q", settings.Texts())
+	}
+}
+
+// Kimi is one card whose dialog chooses its station: China switches the
+// address and the key page, and drops the global station's model list.
+func TestProviderDialogChoosesTheRegion(t *testing.T) {
+	a, _ := newTestApp(t)
+	preset, ok := providers.PresetOf("https://api.moonshot.ai/v1")
+	if !ok || len(preset.Regions) != 2 {
+		t.Fatalf("Kimi is %+v", preset)
+	}
+	tt := settingsTester(a, tabSpeech, WideWidth, 2400)
+	waitUntil(t, tt, "the page did not load", func() bool { _, ok := tt.Find("Connect Kimi"); return ok })
+	if tt.HasText("Kimi (China)") || tt.HasText("SiliconFlow") || tt.HasText("LM Studio") {
+		t.Fatalf("a removed card is still offered: %q", tt.Texts())
+	}
+	a.openPresetForm(preset)
+	a.providerModels = []string{"kimi-k3"}
+	tt.Frame()
+	if !tt.HasText("https://api.moonshot.ai/v1") {
+		t.Fatalf("the dialog does not show the global address: %q", tt.Texts())
+	}
+	if err := tt.Click("China"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.providerForm.BaseURL != "https://api.moonshot.cn/v1" || a.providerModels != nil {
+		t.Errorf("China left the address %q and the models %q", a.providerForm.BaseURL, a.providerModels)
+	}
+	if !tt.HasText("https://api.moonshot.cn/v1") {
+		t.Errorf("the dialog does not show the China address: %q", tt.Texts())
+	}
+}
+
+// Settings lists About, which shows the app's name, its version (a build run
+// from source has none), what it runs on, and each project it is made with,
+// with its license and a link.
+func TestAboutPage(t *testing.T) {
+	a, _ := newTestApp(t)
+	tt := settingsTester(a, tabGeneral, WideWidth, 1400)
+	tt.Frame()
+	if err := tt.Click("About"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.settingsTab != tabAbout {
+		t.Fatalf("About opened tab %d", a.settingsTab)
+	}
+	want := []string{"Ottr", "Development build", "This computer", "Made with", "sherpa-onnx", "Vadivam", "Geist Mono", "svgl", "Simple Icons", "Apache-2.0"}
+	for _, text := range want {
+		if !tt.HasText(text) {
+			t.Errorf("About does not show %q: %q", text, tt.Texts())
+		}
+	}
+	for _, credit := range credits {
+		if _, ok := tt.Find(credit.name + " website"); !ok {
+			t.Errorf("%s has no link", credit.name)
+		}
 	}
 }

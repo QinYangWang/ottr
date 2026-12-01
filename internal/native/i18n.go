@@ -109,6 +109,7 @@ var zhCN = map[string]string{
 	"Listening for audio…":                  "正在聆听…",
 	"Appearance":                            "外观",
 	"Transcription":                         "转写",
+	"Speech & translation":                  "语音与翻译",
 	"Translation":                           "翻译",
 	"Summary":                               "摘要",
 	"System":                                "跟随系统",
@@ -129,7 +130,7 @@ var zhCN = map[string]string{
 	"Transcription runs offline, with the model chosen here.": "转写使用此处选择的模型在本地离线运行。",
 	"Open folder": "打开文件夹",
 	"Open the folder models are installed in": "打开模型安装目录",
-	"Re-check":              "重新检查",
+	"Rescan":                "重新扫描",
 	"Look for models again": "重新查找模型",
 	"Looking for models":    "正在查找模型",
 	"Looking for models…":   "正在查找模型…",
@@ -137,7 +138,6 @@ var zhCN = map[string]string{
 	"Install SenseVoice, FunASR Nano or Qwen3 ASR. Other model families are not supported yet.": "请安装 SenseVoice、FunASR Nano 或 Qwen3 ASR，暂不支持其他模型。",
 	"In use":                                 "使用中",
 	"Use":                                    "使用",
-	"Use this model":                         "使用此模型",
 	"Loading…":                               "正在加载…",
 	"Translation provider":                   "翻译服务",
 	"Any OpenAI-compatible chat endpoint.":   "任意兼容 OpenAI 的对话接口。",
@@ -311,7 +311,7 @@ var zhCN = map[string]string{
 	"Back 10 seconds": "后退 10 秒",
 	"Can’t be used":   "无法使用",
 	"Chapters appear once the summary is ready": "摘要生成后会显示章节",
-	"Check that system audio or the microphone was on while recording, or try another model in Settings › Transcription.": "请确认录制时系统声音或麦克风已开启，或在 设置 › 转写 中换一个模型。",
+	"Check that system audio or the microphone was on while recording, or try another model in Settings › Speech & translation.": "请确认录制时系统声音或麦克风已开启，或在 设置 › 语音与翻译 中换一个模型。",
 	"Close search":            "关闭搜索",
 	"Default spoken language": "默认口语语言",
 	"Disabled":                "禁用",
@@ -334,7 +334,7 @@ var zhCN = map[string]string{
 	"Jump to any line, translate into %s, and get action items.": "跳到任意一行，翻译成%s，并获取待办事项。",
 	"Last recording": "上次录制",
 	"Live transcript shown until the full pass replaces it.": "先显示实时转写，完整转写完成后替换。",
-	"Name this voice":          "为这个声音命名",
+	"Name it":                  "命名",
 	"New capture":              "新建录制",
 	"New recording":            "新录制",
 	"Next match":               "下一个匹配",
@@ -487,7 +487,7 @@ var zhCN = map[string]string{
 	"Speech is recognized on this computer. Only the text is sent for translation.": "语音在本机识别，只有文字会发送去翻译。",
 	"Stop the recording to start Live Subtitles.":                                   "停止录制后才能开始实时字幕。",
 
-	// Settings › Translate: the translators, the AI providers and summaries.
+	// Settings › Speech & translation: the translators, the AI providers and summaries.
 	"Use %s":                "使用 %s",
 	"Edit %s":               "编辑 %s",
 	"Remove %s":             "移除 %s",
@@ -529,7 +529,49 @@ var zhCN = map[string]string{
 	"None":                                              "无",
 	"AI prompts":                                        "AI 提示词",
 	"Choose an AI provider":                             "选择 AI 服务",
-	"Summaries are written by an AI provider. Choose one in Settings › Translate.": "摘要由 AI 服务撰写。请在“设置 › 翻译”中选择一个。",
+	"Summaries are written by an AI provider. Choose one in Settings › Speech & translation.": "摘要由 AI 服务撰写。请在“设置 › 语音与翻译”中选择一个。",
+
+	// A vendor's stations, chosen in its dialog.
+	"Region": "地区",
+	"Global": "国际",
+	"China":  "中国",
+
+	// Settings › About.
+	"About": "关于",
+	"The app, its version, and what it is made with.": "这个应用、它的版本，以及它用到的开源项目。",
+	"Version %s":        "版本 %s",
+	"Development build": "开发版本",
+	"A local-first screen recorder with live and offline transcription, translation and summaries.": "本地优先的录屏工具，支持实时与离线转写、翻译和摘要。",
+	"Made with":                           "使用的项目",
+	"This computer":                       "本机",
+	"Website":                             "网站",
+	"%s website":                          "%s 网站",
+	"The window and its controls":         "窗口与控件",
+	"Speech recognition on this computer": "本机语音识别",
+	"The icons":                           "图标",
+	"Numbers and timecodes":               "数字与时间码",
+	"The AI providers' marks":             "AI 服务的标志",
+	"The marks svgl has none of":          "svgl 未收录的标志",
+
+	// Live translation, when the translator fails a line.
+	"The translator asks to slow down. Lines wait 30 seconds.": "翻译服务要求放慢请求，后续字幕将等待 30 秒。",
+	"The translator didn't answer in time.":                    "翻译服务未能及时回应。",
+	"The translator answered with no text.":                    "翻译服务返回了空内容。",
+
+	// Settings › Speech & translation, the page of what turns speech into text
+	// and the text into translations and summaries.
+	"Speech is recognized on this computer, with the model chosen here. Only text is sent to translate and summarize.": "语音在这台电脑上用这里选择的模型识别，只有文字会发送去翻译和摘要。",
+
+	// The thinking level of an AI provider (kit/effort).
+	"Thinking":                        "思考",
+	"Thinking level":                  "思考程度",
+	"How hard the model thinks first": "模型先思考的程度",
+	"Default":                         "默认",
+	"Low":                             "低",
+	"Medium":                          "中",
+	"High":                            "高",
+	"Max":                             "最高",
+	"%s doesn't take %s thinking, so it runs at its default.": "%s 不支持“%s”思考程度，已按默认方式运行。",
 
 	// Storage: where recordings, subtitles, the database and models live.
 	"Change…":                       "更改…",

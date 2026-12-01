@@ -37,8 +37,23 @@ is read, made and written under one lock. MyMemory, offered before, is gone: a s
 
 ### AI providers
 
-`internal/providers` keeps the AI providers — name, address, key and model, an
-OpenAI-compatible endpoint each — as one JSON list under `ai_providers`. Translation
+`internal/providers` keeps the AI providers — name, address, key, model and thinking
+level, an OpenAI-compatible endpoint each — as one JSON list under `ai_providers`.
+
+The thinking level is one of `ThinkingLevels` — Default (`""`, which sends nothing and
+leaves the model at its default), `off`, `low`, `medium`, `high`, `max` — but a provider
+offers only the ones it can express (`ThinkingStops`), and asks for them its own way
+(`ThinkingFields`, `providers/thinking.go`): `reasoning_effort` for OpenAI, Gemini,
+Groq, xAI (Max as `xhigh`), Mistral, Ollama, DeepSeek (no Medium, which it turns into
+High) and any address Ottr does not know; `thinking.type` to turn it off, then
+`reasoning_effort`, for Zhipu GLM and Kimi; `enable_thinking` with a `thinking_budget` of
+1,024, 8,192 or 24,576 tokens for Qwen; `reasoning.effort` for
+OpenRouter. `Save` turns a level the provider does not offer into Default. The levels a
+model takes still differ within a provider, so `providers.Post`, which sends both
+translation and summary requests, asks once more without the level when a request
+asking for it is answered 400; when that one is not refused too, the model is
+remembered for the run as not taking the level (`RejectedThinking`), its later requests
+go without it, and its card and dialog say it runs at its default. Translation
 and summaries share them: `translate.Service.AI()` and `summary.Service.AI()` are
 stores over the same rows, which keep nothing in memory, and one process-wide lock
 makes their changes one at a time. `Save` needs the address and the model
@@ -46,10 +61,13 @@ makes their changes one at a time. `Save` needs the address and the model
 `Remove` takes one off the list, and translation and summaries then stop using it.
 `providers.Catalog` is the providers the Translate page offers a card each — OpenAI,
 Google Gemini, DeepSeek, OpenRouter, OpenCode Go (`opencode.ai/inference/go/openai/v1`),
-Kimi and Kimi (China), Zhipu GLM, Qwen and Qwen (China), Xiaomi MiMo (its pay-as-you-go
-`api.xiaomimimo.com/v1`), SiliconFlow, xAI, Mistral, Groq, and the local Ollama and LM
-Studio (no key) —
-each with its OpenAI-compatible base and the page its keys are got from. The entries
+Kimi, Zhipu GLM, Qwen, Xiaomi MiMo (its pay-as-you-go
+`api.xiaomimimo.com/v1`), xAI, Mistral, Groq, and the local Ollama (no key) —
+each with its OpenAI-compatible base and the page its keys are got from. Kimi and Qwen
+have a China station that is a service of its own (`Preset.Regions`: Global, then
+China, each with its address and key page); their dialog's **Region** switch chooses
+it, shows its address under it, links that station's key page and drops a model list
+fetched from the other, and `PresetOf` knows either address as the one entry. The entries
 follow magpie's provider presets (github.com/yetone/magpie,
 `internal/provider/presets.go`, MIT), cut to vendors whose chat models translate.
 `PresetOf` is the entry a saved provider's address is.
@@ -67,13 +85,16 @@ written, they become its providers: the translation endpoint as `custom` (what
 choosing it was saved as), the summaries' as `llm` unless it is the same endpoint,
 each named for its host. Once the list is saved the old keys are not read again.
 
-### Settings ▸ Translate
+### Settings ▸ Speech & translation
 
-The page opens with **Summaries** and **AI prompts**, then **Translation** and **AI
-providers**, and has no Save. **Translation** lists Index-Translate and the AI providers,
+One page holds what turns speech into text and the text into translations and
+summaries, as Tomoru's Speech & translation page does (github.com/ACAne0320/Tomoru, read
+for its design only; none of its GPL code is here): the speech recognition models and
+the spoken language ([Transcription](transcription.md)), then **Translation**, **AI
+providers**, **Summaries** and **AI prompts**, and no Save. **Translation** lists Index-Translate and the AI providers,
 with In use or Use, and a settings button on each AI provider; there are no key fields.
 **AI providers** is a card for each catalog entry, three to a row (two on a mid window,
-one on a narrow one) — its Simple Icons mark or initial and its name on the left, with
+one on a narrow one) — its svgl mark (or Simple Icons', or its initial) and its name on the left, with
 what it is under it, and **+** on the right — then a card for each provider added by its
 address, and **Custom provider** to add one that way. A connected card shows its model, and
 Configure and Remove instead of +. + opens the provider's dialog: **Connect with
@@ -114,8 +135,25 @@ key. A service's error message is the error's.
 All segments go into one prompt: the instruction with `{source}` and `{target}`
 filled in, then the numbered lines, with `temperature: 0.2`. The reply is parsed by
 `parseNumberedTranslations`, which tolerates extra prose. Unparsed slots fall back to
-the original text so the result never contains holes. Index-Translate is asked the
-same way.
+the original text so the result never contains holes; a reply with no text at all is
+`ErrEmpty`, not an empty translation, which would look translated. Index-Translate is
+asked the same way, but at `temperature: 0`, as its authors advise for a translation
+model, and with its own client's `User-Agent: Index-Translate-Client/1.0`
+(`IndexUserAgent`), which Tomoru found the public endpoint's firewall to want (the
+endpoint took any client on 2026-11-30). A 429 is `providers.ErrLimited`.
+
+### Live lines
+
+Live Subtitles and the recorder's live captions send each final line through
+`Service.TranslateLive`, not `TranslateTexts`: an AI provider is asked not to think
+(`ThinkingOff`, in its own form), whatever level it was saved with — a line would wait for
+the thinking and be no better for it — and its reply is bounded by `max_tokens` of 128
+plus the line's length in characters, so that a model repeating itself stops. Files and
+summaries keep the saved level and no bound. In the window (`translateLiveLine`) a line
+is given up after 10 s (`liveLineDeadline`) with "The translator didn't answer in time.",
+rather than translating for good; after a 429, final lines wait 30 s
+(`liveLimitedPause`), then the ones left untranslated are sent (`translateLiveBacklog`).
+These follow Tomoru's ADR 004 (decisions 3, 6, 7, 11 and 12), measured on its benchmark.
 
 ## Alignment and storage
 

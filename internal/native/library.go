@@ -46,7 +46,7 @@ func (a *App) libraryPage(c *ui.Context, t *ui.Theme) {
 			}
 		}, func() {
 			if !narrow {
-				ui.Text(c, a.itemCount()).FontSize(12.5).TextColor(p.Label3).SingleLine()
+				ui.Text(c, a.itemCount()).FontSize(13).TextColor(p.Label3).SingleLine()
 				return
 			}
 			if kit.IconButton(c, t, iconImport, a.tr("Import"), nil).Disabled(a.recording).Clicked() && !a.recording {
@@ -201,9 +201,9 @@ func (a *App) recordingRow(c *ui.Context, t *ui.Theme) {
 			ui.Box(c).Size(12, 12).Radius(6).Background(p.Red)
 		})
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, a.tr("Recording now…")).FontSize(13.5).FontWeight(500).TextColor(p.Label).SingleLine()
+			ui.Text(c, a.tr("Recording now…")).FontSize(13).FontWeight(500).TextColor(p.Label).SingleLine()
 			mono(ui.Text(c, fmtClock(a.recordingElapsed().Milliseconds())+" · "+a.sourceName())).
-				FontSize(11.5).TextColor(p.RedInk).SingleLine()
+				FontSize(12).TextColor(p.RedInk).SingleLine()
 			if n := len(a.late); n > 0 {
 				ui.Text(c, a.late[n-1].text).FontSize(12).TextColor(p.Label2).SingleLine()
 			}
@@ -223,7 +223,7 @@ func (a *App) emptyLibrary(c *ui.Context, t *ui.Theme) {
 			if searching {
 				title = a.trf("No results for “%s”", strings.TrimSpace(a.query))
 			}
-			ui.Text(c, title).FontSize(16).FontWeight(600).TextColor(p.Label)
+			ui.Text(c, title).FontSize(15).FontWeight(600).TextColor(p.Label)
 			ui.Text(c, a.tr("Try a different search.")).FontSize(13).TextColor(p.Label3).TextAlign(ui.Center)
 			return
 		}
@@ -323,15 +323,22 @@ func (a *App) mediaRow(c *ui.Context, t *ui.Theme, m library.Media) {
 		ui.Column(c).Width(112).Shrink(0).Children(func() { a.mediaThumb(c, t, m) })
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, m.Name).FontSize(13.5).FontWeight(600).TextColor(p.Label).SingleLine().
+				ui.Text(c, m.Name).FontSize(13).FontWeight(600).TextColor(p.Label).SingleLine().
 					Grow(1).MinWidth(0)
 				ui.Row(c).Gap(4).Shrink(0).Children(func() { a.statusChips(c, t, m) })
+				// More actions sits on the chips' line, level with them: 32px to
+				// hit, but only their 20px in the row, so the row keeps its height.
+				more := kit.IconButton(c, t, iconMoreH, a.tr("More actions"), nil).Margin(-6, 0)
+				more.Menu(a.mediaMenuItems(m))
+				if !hovered && id != a.sel {
+					more.Opacity(0.6)
+				}
 			})
 			meta := a.cardSubtitle(m)
 			if facts.speakers > 0 {
 				meta += " · " + a.speakersText(facts.speakers)
 			}
-			ui.Text(c, meta).FontSize(11.5).TextColor(p.Label3).SingleLine()
+			ui.Text(c, meta).FontSize(12).TextColor(p.Label3).SingleLine()
 			switch {
 			case m.TranscriptStatus == "error":
 				note := a.tr("Transcription failed")
@@ -347,11 +354,6 @@ func (a *App) mediaRow(c *ui.Context, t *ui.Theme, m library.Media) {
 				ui.Text(c, facts.line).FontSize(12).TextColor(p.Label2).SingleLine()
 			}
 		})
-		more := kit.IconButton(c, t, iconMoreH, a.tr("More actions"), nil)
-		more.Menu(a.mediaMenuItems(m))
-		if !hovered && id != a.sel {
-			more.Opacity(0.6)
-		}
 	})
 	if card.Clicked() {
 		if m.TranscriptStatus == "error" {
@@ -443,13 +445,13 @@ func (a *App) mediaCard(c *ui.Context, t *ui.Theme, m library.Media, width float
 		if m.DurationMs > 0 {
 			ui.Row(c).Attach(ui.AnchorTopRight, ui.AnchorTopRight).Top(6).Right(6).Height(18).Padding(0, 5).
 				Radius(5).Background(ui.RGBA(0, 0, 0, 0.6)).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, fmtDuration(m.DurationMs)).FontSize(10.5).FontWeight(600).FontFeatures("tnum").
+				ui.Text(c, fmtDuration(m.DurationMs)).FontSize(11).FontWeight(600).FontFeatures("tnum").
 					TextColor(onMedia())
 			})
 		}
 		ui.Row(c).Attach(ui.AnchorBottomLeft, ui.AnchorBottomLeft).Bottom(0).Left(0).Width(width).
 			Padding(5, 8).Background(ui.RGBA(0, 0, 0, 0.62)).Children(func() {
-			ui.Text(c, m.Name).FontSize(11.5).FontWeight(500).TextColor(onMedia()).SingleLine().MinWidth(0)
+			ui.Text(c, m.Name).FontSize(12).FontWeight(500).TextColor(onMedia()).SingleLine().MinWidth(0)
 		})
 	})
 	if card.Clicked() {
@@ -490,7 +492,7 @@ func (a *App) mediaThumb(c *ui.Context, t *ui.Theme, m library.Media) {
 		if label != "" {
 			ui.Row(c).Attach(ui.AnchorBottomRight, ui.AnchorBottomRight).Right(5).Bottom(5).
 				Padding(1, 5).Radius(4).Background(ui.RGBA(0, 0, 0, 0.62)).Children(func() {
-				mono(ui.Text(c, label)).FontSize(10.5).TextColor(onMedia()).SingleLine()
+				mono(ui.Text(c, label)).FontSize(11).TextColor(onMedia()).SingleLine()
 			})
 		}
 	})
@@ -508,7 +510,7 @@ func (a *App) orphanNotice(c *ui.Context, t *ui.Theme) {
 			said = a.tr("1 recording file is not in the library.")
 		}
 		ui.Icon(c, iconAlertTriangle).FontSize(16).TextColor(p.AccentInk).Shrink(0)
-		ui.Text(c, said).FontSize(12.5).TextColor(p.Label).Grow(1).MinWidth(0)
+		ui.Text(c, said).FontSize(13).TextColor(p.Label).Grow(1).MinWidth(0)
 		if kit.Button(c, t, kit.Secondary, nil, a.tr("Add back"), false).Tooltip(a.tr("Add these files to the library again")).Clicked() {
 			a.addOrphans()
 		}

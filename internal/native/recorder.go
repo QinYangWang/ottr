@@ -2,11 +2,15 @@ package native
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/native/kit"
+	"ottr/internal/providers"
+	"ottr/internal/translate"
 )
 
 // liveTranscript is the live text: the spoken language and the translation
@@ -40,10 +44,10 @@ func (a *App) liveTranscript(c *ui.Context, t *ui.Theme) {
 					ui.Text(c, a.tr("Nothing matches that search.")).FontSize(13).TextColor(p.Label3)
 				}
 				if a.liveWarn != "" {
-					ui.Text(c, a.liveWarn).FontSize(11.5).TextColor(p.Label3)
+					ui.Text(c, a.liveWarn).FontSize(12).TextColor(p.Label3)
 				}
 				if a.liveTransErr != "" {
-					ui.Text(c, a.liveTransErr).FontSize(11.5).TextColor(p.Label3)
+					ui.Text(c, a.liveTransErr).FontSize(12).TextColor(p.Label3)
 				}
 			})
 		})
@@ -74,8 +78,9 @@ func (a *App) liveLineRow(c *ui.Context, t *ui.Theme, line liveLine, translated 
 	})
 }
 
-// liveLanguageSelect sets the spoken language of the recording in progress, as
-// the same control does on a saved transcript.
+// liveLanguageSelect is Live Subtitles' spoken language: the one setting
+// Settings › Speech & translation, the recorder's caption button and the overlay's
+// dock also choose, drawn as the quiet select of the rows beside it.
 func (a *App) liveLanguageSelect(c *ui.Context, t *ui.Theme) {
 	names, codes := a.langChoices()
 	lang := a.langLabel(a.defaultLanguage)
@@ -83,7 +88,7 @@ func (a *App) liveLanguageSelect(c *ui.Context, t *ui.Theme) {
 	for i, name := range names {
 		options[i] = kit.SelectOption[string]{Value: name, Label: name}
 	}
-	kit.Select(c, t, &lang, options, kit.SelectStyle{Name: a.tr("Spoken language"), Width: 140, Icon: iconCaptionLang}, func(choice string) {
+	kit.Select(c, t, &lang, options, kit.SelectStyle{Name: a.tr("Spoken language"), Width: 150, Icon: iconCaptionLang, Bare: true}, func(choice string) {
 		for i, name := range names {
 			if name == choice && codes[i] != a.defaultLanguage {
 				a.setDefaultLanguage(codes[i], nil)
@@ -111,15 +116,15 @@ func (a *App) liveTranslationControls(c *ui.Context, t *ui.Theme) {
 	})
 }
 
-// liveTargetSelect is the live translation's target: a language, or Source
-// language to keep only the original.
+// liveTargetSelect is the live translation's target: a language, or Off
+// to keep only the original.
 func (a *App) liveTargetSelect(c *ui.Context, t *ui.Theme, width float32) {
 	selected := ""
 	if a.liveTranslate {
 		selected = a.trLang
 	}
 	options := make([]kit.SelectOption[string], 0, len(langs)+1)
-	options = append(options, kit.SelectOption[string]{Value: "", Label: a.tr("Source language")})
+	options = append(options, kit.SelectOption[string]{Value: "", Label: a.tr("Off")})
 	for _, l := range langs {
 		options = append(options, kit.SelectOption[string]{Value: l.code, Label: l.name})
 	}
@@ -168,11 +173,7 @@ func (a *App) restartLiveTranslation() {
 	if !a.liveTranslate {
 		return
 	}
-	for _, line := range a.late {
-		if line.final {
-			a.translateLiveLine(line.utterance, line.text)
-		}
-	}
+	a.translateLiveBacklog()
 }
 
 // resetLiveTranslation forgets translated lines and drops results still in
@@ -182,22 +183,62 @@ func (a *App) resetLiveTranslation() {
 	a.liveTrans = nil
 	a.liveTransBusy = nil
 	a.liveTransErr = ""
+	a.liveTransPaused = false
 }
 
-// translateLiveLine translates one finalized line into trLang. Lines still
-// being spoken are not sent, so each utterance costs one request.
-func (a *App) translateLiveLine(utterance int64, text string) {
-	translate := a.liveTranslator
-	if translate == nil && a.Trans != nil {
-		translate = a.Trans.TranslateTexts
+// pauseLiveTranslation holds new lines for liveLimitedPause, then sends the
+// final lines that went untranslated meanwhile; a reset since drops it.
+func (a *App) pauseLiveTranslation(gen int64) {
+	if a.liveTransPaused {
+		return
 	}
-	if !a.liveTranslate || translate == nil || strings.TrimSpace(text) == "" {
+	a.liveTransPaused = true
+	time.AfterFunc(liveLimitedPause, func() {
+		a.update(func() {
+			if gen != a.liveTransGen || !a.liveTransPaused {
+				return
+			}
+			a.liveTransPaused, a.liveTransErr = false, ""
+			a.translateLiveBacklog()
+		})
+	})
+}
+
+// translateLiveBacklog sends the final lines that have no translation yet.
+func (a *App) translateLiveBacklog() {
+	for _, line := range a.late {
+		if line.final {
+			a.translateLiveLine(line.utterance, line.text)
+		}
+	}
+}
+
+// liveLineDeadline is how long a live line's translation may take before it
+// is given up: a line late by more is past, and a request that hangs would
+// leave it translating for good. liveLimitedPause is how long lines wait
+// after the translator says too many requests (429). Variables so tests can
+// shorten them.
+var (
+	liveLineDeadline = 10 * time.Second
+	liveLimitedPause = 30 * time.Second
+)
+
+// translateLiveLine translates one finalized line into trLang. Lines still
+// being spoken are not sent, so each utterance costs one request; while the
+// translator has asked to slow down, final lines wait, and are sent when the
+// pause ends (translateLiveBacklog).
+func (a *App) translateLiveLine(utterance int64, text string) {
+	send := a.liveTranslator
+	if send == nil && a.Trans != nil {
+		send = a.Trans.TranslateLive
+	}
+	if !a.liveTranslate || send == nil || strings.TrimSpace(text) == "" {
 		return
 	}
 	if prev, ok := a.liveTrans[utterance]; ok && prev.translated != "" && prev.text == text {
 		return
 	}
-	if a.liveTransBusy[utterance] {
+	if a.liveTransBusy[utterance] || a.liveTransPaused {
 		return
 	}
 	if a.liveTransBusy == nil {
@@ -207,13 +248,26 @@ func (a *App) translateLiveLine(utterance int64, text string) {
 
 	gen, lang, source := a.liveTransGen, a.trLang, a.lang
 	go func() {
-		out, err := translate(context.Background(), []string{text}, source, lang)
+		ctx, cancel := context.WithTimeout(context.Background(), liveLineDeadline)
+		defer cancel()
+		out, err := send(ctx, []string{text}, source, lang)
 		a.update(func() {
 			delete(a.liveTransBusy, utterance)
 			if gen != a.liveTransGen {
 				return
 			}
-			if err != nil {
+			switch {
+			case errors.Is(err, providers.ErrLimited):
+				a.liveTransErr = a.tr("The translator asks to slow down. Lines wait 30 seconds.")
+				a.pauseLiveTranslation(gen)
+				return
+			case errors.Is(err, context.DeadlineExceeded):
+				a.liveTransErr = a.tr("The translator didn't answer in time.")
+				return
+			case errors.Is(err, translate.ErrEmpty):
+				a.liveTransErr = a.tr("The translator answered with no text.")
+				return
+			case err != nil:
 				a.liveTransErr = err.Error()
 				return
 			}
@@ -263,11 +317,10 @@ func (a *App) liveLanguageMenu(c *ui.Context, t *ui.Theme) {
 }
 
 // liveTargetMenu is the language final lines are translated into, as an icon
-// button, in the accent while it translates; Source language keeps only the
-// original.
+// button, in the accent while it translates; Off keeps only the original.
 func (a *App) liveTargetMenu(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
-	current := a.tr("Source language")
+	current := a.tr("Off")
 	for _, l := range langs {
 		if a.liveTranslate && l.code == a.trLang {
 			current = l.name
@@ -279,7 +332,7 @@ func (a *App) liveTargetMenu(c *ui.Context, t *ui.Theme) {
 		btn.TextColor(p.Accent)
 	}
 	kit.MenuButton(btn, t, func(mn *ui.Menu) {
-		if kit.MenuChoice(mn, t, a.tr("Source language"), !a.liveTranslate).Chosen() && a.liveTranslate {
+		if kit.MenuChoice(mn, t, a.tr("Off"), !a.liveTranslate).Chosen() && a.liveTranslate {
 			a.liveTranslate = false
 			a.restartLiveTranslation()
 		}

@@ -104,9 +104,9 @@ func main() {
 		mygo.Theme.SetSource(mygo.ThemeSource(source))
 		// The paper of the palette (kit.Palette), so that the first frame
 		// does not flash a different ground.
-		background := "#F3F4F5"
+		background := "#F6F6F6"
 		if mygo.Theme.IsDark() {
-			background = "#0E0F11"
+			background = "#000000"
 		}
 
 		win := mygo.NewWindow(mygo.WindowOptions{
