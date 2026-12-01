@@ -6,10 +6,15 @@ Windows-only in the current implementation. Other platforms report
 Capture is native now — Windows Graphics Capture through cgo, no `gdigrab`, no
 `ddagrab`, no MJPEG preview socket. Encoding and muxing are native too:
 `internal/media` encodes with Media Foundation's encoders and writes the MP4
-itself, so a recording spawns no program at all. See
-[Native capture and media redesign](native-capture.md) for the remaining phases.
+itself, so a recording spawns no program at all. What is left,
+and the plan for macOS and Linux, are under [Status](#status) and
+[Other platforms](#other-platforms).
 
 ## Why this design
+
+Governed by: [ADR-0002](adr/ADR-0002-keep-all-media-work-in-process-with-no-ffmpeg.md)
+(no FFmpeg, in process). What comes next is argued in
+[research.md#recording-pipeline-next](research.md#recording-pipeline-next).
 
 - **Video** comes from Windows Graphics Capture, which records a display or a
   window as Windows composites it. A small C ABI over cgo hands Go tightly
@@ -30,16 +35,27 @@ and then `ddagrab` through FFmpeg, and no longer is.
 
 ## Pipeline
 
-```
-Windows.Graphics.Capture ──BGRA──┬─► preview (Go JPEG, 5 fps) ─► window bitmap
-  (display or window)            └─► each picture for as long as it is up (framePump)
-                                          │ BGRA, one frame in flight
-                                          ▼
-                              internal/media.Writer
-                    BGRA → NV12 (in place) → H.264 MFT ─┐
-WASAPI loopback ─┐                                     ├─► fragmented .mp4
-WASAPI microphone┴─► pcmMixer (48 kHz stereo) ─► AAC MFT ┘
-WASAPI (any) ───────────► liveFeed ─► asr live sink ─► live subtitles
+```mermaid
+flowchart LR
+    WGC["Windows.Graphics.Capture<br/>display or window"]
+    WGC -- BGRA --> PRE["preview<br/>Go JPEG, 5 fps"] --> BMP["window bitmap"]
+    WGC -- "BGRA, one frame in flight" --> PUMP["framePump<br/>each picture for as long as it is up"]
+
+    subgraph W["internal/media.Writer"]
+        NV["BGRA → NV12<br/>in place"] --> H264["H.264 MFT"]
+        AAC["AAC MFT"]
+    end
+    PUMP --> NV
+    H264 --> MP4["fragmented .mp4"]
+    AAC --> MP4
+
+    LOOP["WASAPI loopback"] --> MIX["pcmMixer<br/>48 kHz stereo"]
+    MIC["WASAPI microphone"] --> MIX
+    MIX --> AAC
+
+    LOOP -. "first audio stream" .-> FEED["liveFeed"]
+    MIC -.-> FEED
+    FEED --> SINK["asr live sink"] --> SUBS["live subtitles"]
 ```
 
 What a recording holds in memory, measured rather than guessed: a ring of four
@@ -211,34 +227,24 @@ gets live text from one of them.
 
 ## Output
 
-Files are written to `<userData>/recordings/Recording YYYY-MM-DD HH.MM.SS.mp4`
-with `libx264 -preset veryfast -crf 23 -pix_fmt yuv420p` and `aac 160k` when
-audio is present. `yuv420p` keeps the file playable everywhere, the system's
-own player included.
+Files are written to `<userData>/recordings/Recording YYYY-MM-DD HH.MM.SS.mp4`:
+H.264 from Media Foundation's software encoder, and AAC at 160 kbit/s, 48 kHz
+stereo, when audio is present. A recording has a bitrate, not a quality (see
+[Encoder measurements](#encoder-measurements-windows)): `recordBitrate` asks for
+about a tenth of a bit per pixel per frame at 30 fps, with a floor of 2 Mbit/s.
 
 The recording canvas is fixed by the first frame: its size, rounded down to even
 sides, is what the encoder is told. A window that resizes afterwards is scaled
 and letterboxed into that canvas, so the codec's configuration never changes
-mid-file. Frames are BGRA straight from the capture, and the encoder converts
-them once.
+mid-file. Frames are BGRA straight from the capture, converted to NV12 once.
 
-### Encoder
-
-The encoder is probed once per run (`encoder_windows.go`): `h264_nvenc`,
-then `h264_qsv`, then `h264_amf`, each opened on a tiny test frame, and
-`libx264` when none opens. A build offering a hardware encoder is no promise it
-works — `h264_nvenc` fails without `nvcuda.dll`.
-
-Measured on a 4K desktop, 8 seconds of 30 fps capture: `libx264` used 14.08 CPU
-seconds, `h264_qsv` 9.38 — 33% less, and a slightly smaller file.
-
-The file is a **fragmented mp4** (`-g 30 -movflags
-+frag_keyframe+empty_moov+default_base_moof`): each keyframe's fragment is
-written as it finishes rather than holding the index until the end. A recording
-that dies without stopping cleanly — a killed process, a lost power — is still
-playable up to its last keyframe. Measured on a killed 8-second recording: the
-fragmented file played 5.77 seconds, while the plain mp4 of the same recording
-was unreadable and remuxing recovered nothing.
+The file is a **fragmented MP4**. The encoder emits a keyframe every two
+seconds, and each keyframe's fragment is written as it finishes rather than
+holding the index until the end. A recording that dies without stopping cleanly
+— a killed process, a lost power — is still playable up to its last complete
+fragment (`TestMP4CutShortKeepsCompleteFragments`; the incident behind it is
+commit `900956f`). `Close` seeks back and writes the
+real durations into the header; a file that never reached `Close` says 0.
 
 The fragmentation changes nothing for the rest of the pipeline: `media.Probe`
 reads the duration back out of the header the writer patched, and
@@ -263,3 +269,261 @@ the JPEG preview rate and the previewer's error reporting.
 - microphone,
 - a closed window is refused rather than recorded,
 - a screenshot is a PNG at the source's own size and lands as `screenshot`.
+
+## Contracts
+
+The boundaries stay this small:
+
+```go
+type Backend interface {
+    Sources(context.Context) ([]Source, error)
+    Open(context.Context, StreamConfig) (Stream, error)
+    Close() error
+}
+
+type Stream interface {
+    Next(context.Context) (Frame, error) // io.EOF on a normal end
+    Close() error                       // idempotent; callbacks quiesced on return
+}
+
+type Frame struct {
+    Data          []byte       // tightly packed, Go-owned BGRA8888
+    Width, Height int          // physical pixels
+    PTS           time.Duration // native monotonic timestamp
+}
+```
+
+`StreamConfig` carries the source ID, requested fps, cursor policy and recording
+canvas. `Next` hides each platform's callback thread behind one bounded queue.
+A video queue holds at most two frames and drops the oldest when the consumer is
+behind; native callback threads never wait for encoding or the UI. Sustained
+audio overflow is an error instead of silently punching holes in the soundtrack.
+
+Errors retain their cause and classify at least permission denied, user
+cancelled, source disappeared, unsupported and encoder unavailable. The UI maps
+those to OS-specific instructions; it never retries a denial in a loop.
+
+### cgo boundary
+
+Every platform exports a small C ABI, not C++/Objective-C types:
+
+- Go registers callbacks with a `runtime/cgo.Handle`; no Go pointer is retained
+  by native code.
+- Native code supplies data, dimensions, stride and timestamp. The bridge
+  removes row padding and the Go callback makes one Go-owned copy.
+- Callbacks only enqueue data. They never call UI, encoder or Library code.
+- Native objects and pixel buffers are released on the originating thread.
+- `Close` stops the native stream, waits for callbacks to finish, and only then
+  releases the cgo handle. It is safe after partial startup and safe to call
+  twice.
+- The common contract is tightly packed BGRA. Format conversion, readback and
+  timestamp extraction stay in the platform bridge.
+
+This costs one CPU copy per delivered frame but avoids unsafe Go/C ownership
+rules and keeps all native encoders behind the same testable contract.
+
+The same shape on every platform:
+
+```mermaid
+flowchart TD
+    REC["Recorder"] --> BE["one capture.Backend per process"]
+    PV["Previewer"] --> BE
+    BE --> API["macOS: ScreenCaptureKit<br/>Windows: Windows.Graphics.Capture<br/>Wayland: XDG portal + PipeWire<br/>X11: XCB + XShm"]
+    API -- "Go-owned BGRA frames + monotonic PTS" --> PRE["preview / PNG<br/>Go image packages"]
+    API -- "Go-owned BGRA frames + monotonic PTS" --> MW["media.Writer"]
+    MW --> VE["native H.264 encoder"]
+    MW --> AE["native AAC encoder"]
+    VE --> MUX["shared fragmented MP4 writer"]
+    AE --> MUX
+    MUX --> OUT["recording.mp4"]
+```
+
+One backend instance is constructed in `cmd/studio/main.go` and shared. This
+is required on Wayland, where source selection, consent, the portal session and
+its restore token belong together rather than to an individual recording.
+
+## Encoder measurements (Windows)
+
+Measured on Windows 11 (i5-12500, Intel UHD 770), which is what the bridge is
+built on:
+
+- Four H.264 encoders register: Intel's Quick Sync MFT, Microsoft's software
+  `H264 Encoder MFT`, and `Microsoft AVC DX12 Encoder` (the vendor-neutral
+  D3D12 one). There is no NVENC MFT — NVIDIA's encoder is reached through D3D12
+  video encode, which is what the DX12 MFT wraps.
+- Every hardware one is `MF_SA_D3D11_AWARE` and `MF_TRANSFORM_ASYNC`, and
+  refuses system-memory NV12 input. Hardware encoding therefore needs a D3D11
+device manager, GPU textures and the async event loop; the software MFT takes
+  memory synchronously, and no encoder MFT accepts BGRA, so a BGRA→NV12
+  conversion is ours to own: 5.4 ms a frame at 1080p, 24 ms at 4K in Go.
+- The MFTs are plain COM, not C++/WinRT: `internal/media/encode_windows.c` is
+  compiled by the same mingw cgo toolchain the capture bridge uses, with no
+  MSVC build step and no extra DLL to package.
+- `internal/media` therefore ships the software path first (10 ms a frame at
+  1080p, 35 ms at 4K, so 1080p records and 4K waits for the GPU path), and the
+  hardware MFTs come later behind the same `videoEncoder` interface.
+
+Tried and it works, on Windows 11 with an Intel UHD 770 (this is the phase 2b
+proof for the hardware encoder path):
+
+- `MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE)` finds
+  `Intel Quick Sync Video H.264 Encoder MFT`, and the whole path is plain COM —
+  built and run by mingw, no MSVC and no C++/WinRT.
+- The sequence that works, in order: create the D3D11 device with
+  `D3D11_CREATE_DEVICE_VIDEO_SUPPORT`; `MF_TRANSFORM_ASYNC_UNLOCK` and
+  `MF_LOW_LATENCY` on the transform's attributes; `MFCreateDXGIDeviceManager`,
+  `ResetDevice`, then `MFT_MESSAGE_SET_D3D_MANAGER`; `SetOutputType` H.264;
+  `SetInputType` NV12 — which the MFT accepts, because the pictures arrive as
+  GPU textures rather than system memory.
+- Input is `MFCreateDXGISurfaceBuffer(IID_ID3D11Texture2D, texture, 0, FALSE)` on
+  an `DXGI_FORMAT_NV12` texture, one sample per frame with its own timestamp.
+- The encoder is asynchronous: `GetEvent` returns `METransformNeedInput` (601)
+  and `METransformHaveOutput` (602), one `MF_E_TRANSFORM_STREAM_CHANGE` arrives
+  after the first frame and needs the output type renegotiated from
+  `GetOutputAvailableType`, and the output is Annex B — the conversion to the
+  length-prefixed NAL units an `avc1` sample holds already exists in
+  `encode_windows.c`.
+- 30 of 30 frames encoded, first frame 515 bytes starting `00 00 00 01`.
+
+What the real implementation still needs: WGC's BGRA texture is not NV12, so
+something has to convert it — either a pixel shader drawing into the two NV12
+planes (no CPU pass, but D3D11 plane render targets are fiddly), or the C
+conversion that already exists followed by an upload to an NV12 texture (one
+CPU pass, still saves the encode). That choice decides how much of the 8 ms a
+frame at 1080p goes away, and it is the next thing to measure.
+
+Tried and refused, so that nobody tries again:
+
+- Quality-driven rate control (`ICodecAPI::SetValue` with
+  `CODECAPI_AVEncCommonRateControlMode` = quality, then `AVEncCommonQuality`)
+  is not accepted by Microsoft's software H.264 MFT: the call fails, and the
+  file sizes at quality 0, 50, 70 and 90 are identical to the byte. Asking for
+  it without `MF_MT_AVG_BITRATE` on the output type is worse: the MFT refuses
+  the whole type (`0x80004005`). A recording therefore has a bitrate, not a
+  quality.
+- That bitrate is a ceiling the encoder undershoots by a lot on screen content:
+  6.2 Mbit/s asked gave 2.43 Mbit/s on a 1080p frame of flat areas and hard
+  edges, and 2.0 Mbit/s asked gave 1.55. So a 1080p recording lands near
+  1 GB an hour, not near the 2.8 GB the bitrate arithmetic suggests.
+
+## Timestamps and MP4
+
+- Native APIs produce encoded H.264 and AAC access units; the shared Go muxer
+  (`internal/media/mp4.go`, over `mp4ff`) writes the container.
+  `AVAssetWriter` and `IMFSinkWriter` are not the common abstraction: they
+  hide encoded samples and make the fragmented-MP4 recovery policy hard to keep.
+- The muxer owns H.264 SPS/PPS to `avcC` and the AAC config, DTS/PTS ordering,
+  keyframe flags and track timescales, an initialization segment and one
+  `moof`/`mdat` fragment per keyframe group, and the final durations in
+  `mvhd`, `tkhd` and `mdhd`. Measured on Media Foundation: an unpatched file
+  reported 13 ms instead of 1200 ms.
+- All video and audio use a common monotonic epoch captured at session start.
+  The recorder passes native PTS through; it does not infer timing from a
+  ticker. PCM is normalized to 48 kHz interleaved `float32` and mixed before
+  AAC encoding.
+- `media.Writer` exposes only `WriteVideo`, `WritePCM`, `Close` and `Abort`,
+  and returns `media.Info` on success. `Recorder` inserts that metadata
+  directly into Library; it does not probe its own output.
+
+## Other platforms
+
+Not built. `capture/backend_other.go` and `audio_other.go` report
+`capture.ErrUnsupported`. Proposed baselines are macOS 14+ and current Wayland
+or X11 Linux desktops.
+
+| Platform | Source and stream | H.264 / AAC |
+|---|---|---|
+| macOS | `SCShareableContent`, `SCContentFilter`, `SCStream` | VideoToolbox / AudioToolbox |
+| Wayland | XDG ScreenCast portal + PipeWire | OpenH264 / FDK-AAC |
+| X11 | XCB + XShm | OpenH264 / FDK-AAC |
+
+### macOS
+
+An Objective-C cgo bridge links ScreenCaptureKit, CoreMedia, CoreVideo,
+VideoToolbox and AudioToolbox. Display/window IDs come from
+`SCShareableContent`, not window titles. Pixel buffers use physical pixels and
+BGRA; sample-buffer presentation timestamps become monotonic nanoseconds.
+
+Preflight Screen Recording and Microphone consent where the API permits, then
+let the OS make the request. A denial explains the relevant System Settings
+page. ScreenCaptureKit's system audio/microphone support can feed the common
+PCM path on supported OS versions; microphone capture otherwise remains a
+separate AVFoundation audio backend rather than blocking video-only recording.
+
+**macOS, to build.**
+
+- Implement shareable-content enumeration, permissions, display/window streams,
+  native audio and VideoToolbox/AudioToolbox adapters.
+- Verify Retina dimensions, display changes, window resize/close, Screen
+  Recording denial, microphone denial and app sleep/wake.
+
+Exit: the same recording acceptance suite passes on macOS.
+
+### Linux
+
+Wayland capture must use `org.freedesktop.portal.ScreenCast` and PipeWire;
+there is no supported direct Wayland desktop-read API. The portal owns source
+selection and consent, so `Sources` exposes a logical “Screen or window…”
+picker entry rather than pretending to enumerate windows. `Open`
+performs selection when necessary and reuses the authorized session. A portal
+restore token is treated as a credential: never log it, and invalidate it when
+the portal rejects it.
+
+PipeWire negotiates BGRA where possible and copies mapped buffers while
+respecting stride. dmabuf is an optimization only after the memfd path works.
+X11 uses XCB/XShm and is selected at runtime from the actual session, not by
+displaying a Wayland error on every Linux machine.
+
+Linux has no system equivalent of AVAssetWriter or Media Foundation Sink
+Writer. Use OpenH264 and FDK-AAC through the same cgo encoder boundary, with
+libyuv for BGRA-to-I420 conversion if profiling shows the Go conversion is not
+fast enough. These are linked libraries; none introduces a media executable.
+
+**Linux, to build: Wayland, then X11.**
+
+- Implement portal consent/session/restore-token handling and PipeWire streams.
+- Add XCB/XShm only after Wayland works; share encoders, PCM and muxing.
+- Test portal cancel/deny, token expiry, stream reconnect, compositor restart,
+  multi-monitor selection and X11 source close.
+
+Exit: recording works on Wayland and X11 with clear unsupported /
+permission errors rather than fallback executables.
+
+## Acceptance tests
+
+- Correct BGRA/RGB channel order, alpha handling, stride and physical-pixel
+  dimensions on every backend.
+- Repeated 100× open/close and preview/recording switches with no callback after
+  close, goroutine growth or native memory growth.
+- 4K frame queues remain bounded; preview latency does not affect recording.
+- Audio/video drift stays below 50 ms over a five-minute recording, including a
+  silent system-audio stream and a 44.1 kHz microphone.
+- Source close, permission denial, encoder failure and disk-full all finalize or
+  abort according to one tested policy; none reports a false success.
+- Fragmented output remains readable after process termination.
+- All live desktop tests remain behind `OTTR_LIVE=1`; unit tests use synthetic
+  frames and fake backends and require no desktop or media executable.
+
+## Status
+
+| Phase | State |
+|---|---|
+| 0. Lock behavior, prove the native ABI | **done on Windows.** |
+| 1. Common frame pipeline and preview | **done on Windows.** |
+| 2. Encoders, PCM, fragmented MP4 | **done on Windows.** |
+| 3. Windows recording vertical slice | **in progress.** WGC, WASAPI, the software encoders and the muxer are wired through `Recorder`, and a finished recording is added from the writer's metadata without probing it. Missing: hardware encoders (4K does not keep up with the software one), and a five-minute 1080p30 take with system audio and microphone, which no test has run yet. |
+| 4. macOS backend | not started. |
+| 5. Linux Wayland, then X11 | not started. |
+| 6. Remove the remaining ffprobe/FFmpeg users | **done.** Nothing external is spawned or searched: metadata is read in Go (`internal/media/probe.go`), an import's poster comes from Media Foundation's source reader (`poster_windows.c`), sound decodes in Go, and `internal/tools` is deleted. Imports take MP4, MOV, M4A, MP3 and WAV; an MKV or WebM is refused when it is picked, saying to convert it first. |
+
+What comes next on Windows is argued in
+[research.md](research.md#recording-pipeline-next).
+
+## Deliberately excluded
+
+No FFmpeg fallback, native UI video player, area selection, camera, streaming,
+DRM bypass, custom shader compositor, GPU zero-copy requirement, or handwritten
+general-purpose demuxer in the first implementation. Zero-copy dmabuf/D3D11
+sharing is worthwhile only after measurements show the single CPU readback/copy
+is the bottleneck.
+

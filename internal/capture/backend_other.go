@@ -9,7 +9,7 @@ import (
 )
 
 // newBackend is the platform's capture backend. Only Windows has one so far;
-// macOS and Linux arrive in the phases of docs/native-capture.md.
+// macOS and Linux arrive in the phases of docs/recording.md.
 func newBackend() Backend { return unsupportedBackend{} }
 
 type unsupportedBackend struct{}
