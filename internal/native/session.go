@@ -353,17 +353,18 @@ func (a *App) transcriptRow(c *ui.Context, t *ui.Theme, m library.Media, seg asr
 	}
 }
 
-// lineContent is a transcript line's avatar, name, time, text and translation.
+// lineContent is a transcript line, set like a live caption: a meta line with
+// the speaker (a click renames them) and the time, then the text and its
+// translation.
 func (a *App) lineContent(c *ui.Context, t *ui.Theme, speaker int, at, text, translation string, active, current bool) {
 	p := pal(t)
 	name := a.transcript.SpeakerNames[speaker]
 	if name == "" {
 		name = a.trf("Speaker %d", speaker+1)
 	}
-	ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Start).Children(func() {
-		kit.Avatar(c, speakerNumber(name, speaker), speakerInitials(name, speaker), 24)
+	ui.Row(c).FillWidth().AlignItems(ui.Start).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).MinHeight(20).Children(func() {
 				if a.renameSpeakerID == speaker {
 					input := ui.TextInput(c, &a.renameSpeakerText).Label(a.tr("Speaker name")).Grow(1).MinWidth(0)
 					if input.Submitted() {
@@ -376,7 +377,11 @@ func (a *App) lineContent(c *ui.Context, t *ui.Theme, speaker int, at, text, tra
 					button := ui.ButtonBase(c).Label(a.tr("Rename speaker")).Tooltip(a.tr("Rename speaker")).
 						Cursor(ui.CursorPointer)
 					button.Children(func() {
-						ui.Text(c, name).FontSize(12).FontWeight(600).TextColor(p.Label).SingleLine()
+						ink := p.Label3
+						if active {
+							ink = p.AccentInk
+						}
+						ui.Text(c, name).FontSize(11).FontWeight(500).TextColor(ink).SingleLine()
 					})
 					if button.Clicked() {
 						a.renameSpeakerID, a.renameSpeakerText = speaker, name
@@ -386,7 +391,7 @@ func (a *App) lineContent(c *ui.Context, t *ui.Theme, speaker int, at, text, tra
 				if active {
 					ink = p.AccentInk
 				}
-				mono(ui.Text(c, at)).FontSize(11.5).TextColor(ink)
+				ui.Text(c, at).FontSize(11).FontFeatures("tnum").TextColor(ink)
 			})
 			a.highlightedText(c, t, text, a.subtitleSize(), p.Label, current)
 			if translation != "" {

@@ -94,27 +94,27 @@ func (a *App) liveTranscript(c *ui.Context, t *ui.Theme) {
 	})
 }
 
-// liveLineRow is one live line: its time, the text, and the translation under
-// a final line. The line still being spoken is dimmed, with an amber caret.
+// liveLineRow is one line of the live captions, set like a saved transcript
+// line: a meta line with its time, then the text, the provisional one in the
+// secondary colour with a blue caret.
 func (a *App) liveLineRow(c *ui.Context, t *ui.Theme, line liveLine, translated string) {
 	p := pal(t)
-	ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Start).Children(func() {
-		mono(ui.Text(c, fmtDuration(line.at))).FontSize(11.5).TextColor(p.Label3).Width(36).Shrink(0).
-			Padding(2, 0, 0, 0)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.End).Wrap().Children(func() {
-				text := ui.Text(c, line.text).FontSize(a.subtitleSize() - 0.5).Selectable().MinWidth(0)
-				if line.final {
-					text.TextColor(p.Label)
-				} else {
-					text.TextColor(p.Label3)
-					ui.Box(c).Size(2, 15).Background(p.Accent).Margin(0, 0, 2, 2)
-				}
-			})
-			if translated != "" && line.final {
-				ui.Text(c, translated).FontSize(max(a.subtitleSize()-1.5, 10)).TextColor(p.Label3).Selectable()
+	ui.Column(c).FillWidth().Gap(3).Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).MinHeight(20).Children(func() {
+			ui.Text(c, fmtDuration(line.at)).FontSize(11).FontFeatures("tnum").TextColor(p.Label3)
+		})
+		ui.Row(c).FillWidth().AlignItems(ui.End).Wrap().Children(func() {
+			text := ui.Text(c, line.text).FontSize(a.subtitleSize() - 0.5).LineHeight(1.55).Selectable().MinWidth(0)
+			if line.final {
+				text.TextColor(p.Label)
+			} else {
+				text.TextColor(p.Label2)
+				ui.Box(c).Size(2, 15).Background(p.Accent).Margin(0, 0, 2, 3)
 			}
 		})
+		if translated != "" && line.final {
+			ui.Text(c, translated).FontSize(max(a.subtitleSize()-1, 10)).TextColor(p.Label2).Selectable()
+		}
 	})
 }
 
@@ -150,6 +150,14 @@ func (a *App) canTranslateLive() bool {
 // liveTranslationControls picks a target language, or Source language to
 // keep only the live transcript. The saved transcript uses the same target.
 func (a *App) liveTranslationControls(c *ui.Context, t *ui.Theme) {
+	ui.Row(c).Padding(4, 20, 10, 20).Gap(8).AlignItems(ui.Center).Children(func() {
+		a.liveTargetSelect(c, t, 130)
+	})
+}
+
+// liveTargetSelect is the live translation's target: a language, or Source
+// language to keep only the original.
+func (a *App) liveTargetSelect(c *ui.Context, t *ui.Theme, width float32) {
 	selected := ""
 	if a.liveTranslate {
 		selected = a.trLang
@@ -159,8 +167,8 @@ func (a *App) liveTranslationControls(c *ui.Context, t *ui.Theme) {
 	for _, l := range langs {
 		options = append(options, kit.SelectOption[string]{Value: l.code, Label: l.name})
 	}
-	ui.Row(c).Padding(4, 20, 10, 20).Gap(8).AlignItems(ui.Center).Children(func() {
-		kit.CompactTextSelect(c, t, &selected, options, a.tr("Translate into"), 130, iconLanguages, func(code string) {
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		kit.CompactTextSelect(c, t, &selected, options, a.tr("Translate into"), width, iconLanguages, func(code string) {
 			if code == "" {
 				a.liveTranslate = false
 				a.restartLiveTranslation()

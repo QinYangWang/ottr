@@ -27,6 +27,9 @@ import (
 type App struct {
 	Lib     *library.Service
 	Rec     *capture.Recorder
+	// Listen streams system audio to live recognition with nothing recorded:
+	// Live Subtitles. emit is called off the UI thread.
+	Listen func(deviceID string, emit func(asr.LiveSubtitle)) (stop func(), err error)
 	ASR     *asr.Service
 	Trans   *translate.Service
 	Sum     *summary.Service
@@ -39,6 +42,16 @@ type App struct {
 	// sidebarToggled flips the sidebar from what the layout shows by default:
 	// hidden in the wide window, shown in the mid one.
 	sidebarToggled bool
+
+	// Live Subtitles: the page is open, it listens (subStop ends it), the
+	// overlay window shows the lines, and its two options.
+	subtitlesOpen   bool
+	subtitling      bool
+	subStop         func()
+	subErr          string
+	subHideOriginal bool
+	subLocked       bool
+	overlay         *mygo.Window
 	settingsOpen   bool
 	settingsTab    int
 
@@ -338,6 +351,9 @@ func (a *App) view(c *ui.Context) {
 	a.mirror(c)
 	a.poll(c)
 	a.frame(c, t)
+	if a.overlay != nil {
+		a.overlay.Update(func() {}) // the overlay shows the lines this frame drew
+	}
 }
 
 // frame lays the window out for the state the view mirrored: the sidebar, if
@@ -362,6 +378,8 @@ func (a *App) frame(c *ui.Context, t *ui.Theme) {
 				a.settingsPage(c, t)
 			case detail && !a.recording:
 				a.sessionPage(c, t, m)
+			case a.subtitlesOpen:
+				a.subtitlesPage(c, t)
 			case !a.recorderOpen:
 				a.libraryPage(c, t)
 			default:

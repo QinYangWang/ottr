@@ -56,12 +56,9 @@ separate days, or from an owner decision. Anything a tool can check belongs in
 
 ## Design
 
-- **The Doop canvas is the source of truth.** Change the frame there, confirm it with
-  `get_frame_screenshot`, regenerate `docs/design` with
-  `node .agents/skills/doop-canvas/scripts/build.js --shots`, and only then write the Go
-  that mirrors it. A screen change that starts in Go is rejected.
-- Snapshots, tokens and component examples live in `docs/design`; keep the mapping table
-  there accurate when a screen moves between files.
+- **The Go window is the design.** `internal/native/kit` holds the palette and controls;
+  [docs/design/README.md](docs/design/README.md) describes the system. A screen change
+  carries `OTTR_PREVIEW` renders of the window before and after.
 - Do not invent identities or fake data that looks real: speakers are `Speaker N`,
   sample names are clearly placeholders.
 - Any change to a screen updates `docs/design/pages` and `docs/design/screens`.
@@ -90,8 +87,8 @@ separate days, or from an owner decision. Anything a tool can check belongs in
 8. Migrations are new files; existing ones are untouched.
 9. The diff is scoped to the issue: no unrelated refactors, reformatting or dependency
    churn.
-10. Design and code agree, and a screen change carries its Doop frame plus the regenerated
-    `docs/design` screenshot — if they do not agree, the PR says which one will follow.
+10. A screen change carries `OTTR_PREVIEW` renders before and after, and
+    docs/design/README.md still describes what the window draws.
 
 ## Evidence matrix
 
@@ -101,7 +98,6 @@ A change carries the evidence its kind can produce. "Tests pass" is not evidence
 |---|---|
 | Logic in a service | A test that fails on the parent commit and passes here, named in the body |
 | Beat, CSS, layout in `internal/native` | `OTTR_PREVIEW` PNGs before and after at 1280×800, 900×620, 420×800 |
-| A Doop frame | `get_frame_screenshot` of the edited frame, plus the regenerated `docs/design` files |
 | Capture, ASR, playback | The real media or device on Windows, with the command and its output |
 | Translation or summary | One real request's request/response pair, credentials redacted |
 | Performance or quality claim | The measured before and after, as `900956f` and `ce74dc0` did |
@@ -120,7 +116,7 @@ The reviewer does these, not only reads the diff:
 4. Break the change on purpose (invert a condition, drop a write, use the wrong unit) and
    confirm a test goes red.
 5. Run `scripts/verify.sh` at the pushed head, or name the check that was not run.
-6. Compare a UI change against its Doop frame, side by side, at all three widths.
+6. Compare a UI change's `OTTR_PREVIEW` renders before and after, at all three widths.
 7. Grep the new user-facing strings for an `i18n.go` entry in both languages.
 8. Say what was not run, and why, in the review comment.
 

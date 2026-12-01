@@ -183,7 +183,7 @@ func (a *App) navSidebar(c *ui.Context, t *ui.Theme) {
 		if !a.loadedSpeakers {
 			a.loadSpeakers()
 		}
-		a.navRecord(c, t)
+		a.navModes(c, t)
 		navLabel(c, t, a.tr("Library"))
 		a.navFilter(c, t, iconLibrary, "All Media", filterAll)
 		a.navFilter(c, t, iconVideo, "Recordings", filterRecordings)
@@ -212,26 +212,13 @@ func navLabel(c *ui.Context, t *ui.Theme, text string) {
 	ui.Row(c).Padding(16, 10, 4, 10).Children(func() { kit.SidebarLabel(c, t, text) })
 }
 
-// navRecord is the way to the recorder: "New Recording" with a red dot, or the
-// recording that runs and its clock.
-func (a *App) navRecord(c *ui.Context, t *ui.Theme) {
-	_, detail := a.current()
-	on := !a.settingsOpen && a.recorderOpen && (!detail || a.recording)
-	label, count := "New Recording", ""
-	if a.recording {
-		label, count = "Recording", fmtDuration(a.recordingElapsed().Milliseconds())
-	}
-	if a.navRow(c, t, nil, label, count, on, a.recording) {
-		a.showRecorder()
-	}
-}
-
 // navFilter is one library view in the sidebar.
 func (a *App) navFilter(c *ui.Context, t *ui.Theme, icon *ui.SVG, label, filter string) {
 	_, detail := a.current()
-	on := !a.settingsOpen && !a.recorderOpen && !detail && a.filter == filter
+	on := !a.settingsOpen && !a.recorderOpen && !a.subtitlesOpen && !detail && a.filter == filter
 	if a.navRow(c, t, icon, label, strconv.Itoa(a.countOf(filter)), on, false) {
 		a.closeSettings()
+		a.subtitlesOpen = false
 		a.filter = filter
 		a.recorderOpen = false
 		a.closeDetail()
@@ -280,6 +267,7 @@ func (a *App) navRow(c *ui.Context, t *ui.Theme, icon *ui.SVG, label, count stri
 // showRecorder opens the recorder: the capture page, or the live page while
 // recording.
 func (a *App) showRecorder() {
+	a.subtitlesOpen = false
 	a.closeSettings()
 	a.closeDetail()
 	a.recorderOpen = true

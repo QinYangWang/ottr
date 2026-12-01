@@ -35,15 +35,14 @@ download-and-verify path is in [docs/development.md](docs/development.md).
 1. **Branch off `main`.** One goal per branch; never a fix and a feature together.
 2. **Reproduce** the case on the surface the user has — or write the failing test first.
 3. **Map the whole path**: callers, sibling platform files, other providers, saved data,
-   tests, docs, the Doop frame.
+   tests, docs.
 4. **Make the smallest complete change.** No drive-by refactor, reformat or dependency bump.
 5. **Prove it**: red check, break check, full suite, real use, not-run list.6. **Record and merge**: the evidence block goes in the commit body; the owner merges the
    reviewed head.
 
 ## Rules that always apply
 
-- The shipped app has **no web UI**: Go/MyGo only. `docs/design` HTML is reference.
-- No visible change starts in Go: Doop frame first, then `docs/design`, then code.
+- The shipped app has **no web UI**: Go/MyGo only.
 - The UI layer never touches SQL, FFmpeg or WASAPI; it calls services.
 - Every user-facing string goes through `a.tr` / `a.trf` with an `i18n.go` entry in both
   English and Chinese, same commit; model and provider names stay English.
@@ -90,18 +89,13 @@ the window (App state, pages, theme, i18n, player, `kit/`) and the other `intern
 packages the services; `migrations/` holds the SQL, `resources/<plat>/` the libraries.
 The full tree is in [docs/development.md](docs/development.md).
 
-## Doop is the source of truth: change the UI there first
+## The window is the design
 
-Every screen lives in a shared Doop canvas. **A UI change starts in Doop, never in Go**:
-edit the frame, check it with `get_frame_screenshot`, regenerate `docs/design/pages` and
-`docs/design/screens` with
-`DOOP_CLIENT="python3 <path-to>/doop.py" node .agents/skills/doop-canvas/scripts/build.js --shots`,
-then mirror the frame in `internal/native`, lay the result beside it with the `TestPreview`
-command above, and only then update prose docs. Client details, prototype wiring and the
-frame-size table: [doop-canvas skill](.agents/skills/doop-canvas/SKILL.md); a full visual
-overhaul: [redesign skill](.agents/skills/ottr-redesign/SKILL.md).
-
-A screen change without its Doop frame and regenerated screenshot is incomplete.
+The Go window in `internal/native` is the design: the palette and controls are in
+`internal/native/kit`, the system is described in [docs/design/README.md](docs/design/README.md).
+Render a screen change with the `TestPreview` command above, before and after, at 1280×800,
+900×620 and 420×800, and keep the README true. A full visual overhaul:
+[redesign skill](.agents/skills/ottr-redesign/SKILL.md).
 
 ## Branches and commits
 
@@ -125,7 +119,7 @@ Docs: <owning doc updated>.
 ```
 
 Match the evidence to the change: a red test for logic, `OTTR_PREVIEW` before/after for
-layout, the Doop frame for a screen, a real recording or model run for capture and ASR, the
+layout, a real recording or model run for capture and ASR, the
 request pair for a network path, a measurement for a performance claim. Full matrix in
 [code-standards.md](code-standards.md).
 
@@ -148,5 +142,5 @@ Stop and ask before: reversing a documented design decision or a rule in
 `code-standards.md`; changing CI, the release path, permissions or secrets; changing the
 branch model or the commit lint; accepting a new model family or a new API dependency;
 touching real credentials or a live user database; an irreversible migration or deletion;
-deleting or renaming a Doop frame; spending money, contacting users or making a public
+spending money, contacting users or making a public
 claim.

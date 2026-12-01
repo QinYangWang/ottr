@@ -63,6 +63,8 @@ var (
 	iconList       = loadIcon("list")
 	iconPanelClose = loadIcon("panel-left-close")
 	iconPanelLeft  = loadIcon("panel-left")
+	iconCircleDot  = loadIcon("circle-dot")
+	iconMessage    = loadIcon("message-circle")
 	iconShare      = loadIcon("share")
 	iconVideo      = loadIcon("video")
 	// languages and file-text: the two tabs outside Settings' own pages.
