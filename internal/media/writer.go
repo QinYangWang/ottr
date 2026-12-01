@@ -3,6 +3,7 @@ package media
 import (
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -20,6 +21,11 @@ type WriterConfig struct {
 // the system's encoders and muxes them with this package's MP4 writer. It is
 // not safe for concurrent use; the recorder drives it from one goroutine.
 type Writer struct {
+	// smu serializes the encoders' sample callbacks: pictures arrive from
+	// the capture thread and sound from the audio mixer's, and both touch
+	// failed, pending, keySeen and the file, which either may create.
+	smu sync.Mutex
+
 	path string
 	cfg  WriterConfig
 
@@ -135,6 +141,8 @@ func clamp(v float32) float32 {
 }
 
 func (w *Writer) videoSample(data []byte, pts time.Duration, key bool) {
+	w.smu.Lock()
+	defer w.smu.Unlock()
 	if w.failed != nil {
 		return
 	}
@@ -165,6 +173,8 @@ func (w *Writer) videoSample(data []byte, pts time.Duration, key bool) {
 }
 
 func (w *Writer) audioSample(data []byte, pts time.Duration, key bool) {
+	w.smu.Lock()
+	defer w.smu.Unlock()
 	if w.failed != nil {
 		return
 	}
