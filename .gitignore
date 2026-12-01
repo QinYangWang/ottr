@@ -2,6 +2,7 @@
 DESIGN.md
 examples/
 /ottr.exe
+/studio.exe
 /bin/ottr.exe
 /dist/
 # The ASR native libraries are third-party binaries; see resources/README.md

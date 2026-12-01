@@ -93,7 +93,7 @@ func TestGenerateSummarySplitsLongTranscript(t *testing.T) {
 	}
 
 	var progress []float64
-	sum, err := generateSummary(context.Background(), Settings{
+	sum, err := generateSummary(context.Background(), Endpoint{
 		BaseURL: server.URL + "/v1",
 		APIKey:  "test-key",
 		Model:   "mock-model",

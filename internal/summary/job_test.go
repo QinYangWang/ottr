@@ -63,9 +63,7 @@ func TestStartGenerateIsCancellable(t *testing.T) {
 	}))
 	defer server.Close()
 	defer close(gone)
-	if err := sumSvc.SaveSettings(Settings{BaseURL: server.URL, APIKey: "test-key", Model: "mock"}); err != nil {
-		t.Fatal(err)
-	}
+	useServer(t, sumSvc, server.URL)
 
 	jobID, err := sumSvc.StartGenerate(mediaID)
 	if err != nil {

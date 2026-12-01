@@ -28,12 +28,12 @@ resources/                   what a packaged app carries (see resources/README.m
       embedding.int8.onnx
       Qwen3-0.6B/
         tokenizer.json
-    <qwen3-asr>/
+    sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25/
       conv_frontend.onnx
-      encoder.onnx
-      decoder.onnx
-      Qwen3-0.6B/
-        tokenizer.json
+      encoder.int8.onnx
+      decoder.int8.onnx
+      tokenizer/
+        vocab.json  merges.txt  tokenizer_config.json
 ```
 
 `models.Manager` is constructed with `(modelsDir, binDir)` and pointed at those
@@ -106,6 +106,10 @@ because the wrapper is C. The tool defaults to `CGO_ENABLED=0`, so set it for
 every command; a `CGO_ENABLED=0` build has no ASR at all. It is also what makes
 cross-compiling need a C toolchain for the target, though not for each target's
 libraries: those are simply files.
+
+The app icon is `internal/native/icon.png` — one file, named by `icon` in
+`mygo.json` for the built executable and embedded (`native.AppIcon`) so a
+`go run` window sets it too.
 
 ### Fetching the libraries: `cmd/setup`
 
@@ -182,6 +186,11 @@ each subdirectory with `inspectASRDir`:
   and a tokenizer directory.
 - Qwen3 ASR needs `conv_frontend*.onnx`, `encoder*.onnx`, `decoder*.onnx`
   and a tokenizer directory. `.int8.onnx` is preferred where available.
+- The tokenizer directory is `Qwen3-0.6B/` (FunASR Nano's archive),
+  `tokenizer/` holding `vocab.json` (Qwen3 ASR's archive, which has no
+  `tokenizer.json`), or the model folder itself when it holds `tokenizer.json`
+  or `vocab.json`. Before `tokenizer/` was read, every Qwen3 ASR download was
+  refused after it arrived ("not a supported … model").
 - total size is summed for display.
 
 A directory missing any file is skipped with the reason recorded, so the final
@@ -192,21 +201,37 @@ found".
 for every subdirectory, marking `Installed` only when validation passes and
 carrying the validation error otherwise.
 
-`Available` is what the settings page shows: every supported family in catalog
+`Available` is what the settings page shows: every pinned entry in catalog
 order, each copy on disk as its own row (the chosen one first), and the size to
-download for a family that has none. A folder that is not one of the three
-supported kinds is not offered.
+download for an entry that has none. A copy belongs to the entry its folder is
+named for, else to the first entry of its family (one placed by hand). A folder that is not one of
+the supported families is not offered.
+
+The pinned archives (`supported` in `internal/models/download.go`), all from
+sherpa-onnx's `asr-models` release:
+
+| Model | Archive | Size | SHA-256 |
+|---|---|---|---|
+| SenseVoice Small (zh · en · ja · ko · yue) | `sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17` | 163 MB | `7d1efa21…fd347e` |
+| FunASR Nano (zh · en) | `sherpa-onnx-funasr-nano-int8-2025-12-30` | 842 MB | `eb43d7cc…c9476b` |
+| Qwen3 ASR 0.6B (52 languages) | `sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25` | 879 MB | `393f8a14…78ee96` |
+
 
 ## Downloading a model
 
-The three supported models are listed whether or not they are on disk. A
+The supported models are listed whether or not they are on disk. A
 missing one shows a `Download` button; its archive arrives in the background
-while the row shows a progress bar and the bytes fetched, and the model is used
+while the row shows a progress bar and the bytes fetched, then `Unpacking…`
+past `InstallUnpacksAt`, and the model is used
 as soon as it is the only one installed.
 
 `Manager.Download` / `Manager.Install` (`internal/models/download.go`) stream
 the archive to a temporary file in the models directory, hash it, and compare
-the digest with the one in `supported` before unpacking anything. A mismatch,
+the digest with the one in `supported` before unpacking anything. The reported
+fraction covers the whole install: the archive arriving is `InstallUnpacksAt`
+of it and checking plus unpacking the rest, measured by how much of the
+archive the decompressor has worked through — the unpack is the slow part on
+the big models, so the bar does not sit at 100% while it runs. A mismatch,
 a short read or an archive entry that would escape the folder aborts the
 install and leaves nothing behind. The archive's own top folder is dropped, so
 the files land where `inspectASRDir` looks for them, and the result is validated
@@ -215,6 +240,23 @@ again before it is renamed into `<modelsDir>/<model>`.
 Only the pinned archives install: another release is a change to the table, not
 a runtime choice. The same table is why a download can be trusted without
 asking the user to check a checksum.
+
+## Deleting a model and moving the models folder
+
+Each downloaded model's row in **Settings ▸ Transcription** has a trash button; it
+asks in the row (Delete this model? Cancel / Delete) before `Manager.Delete` removes
+the folder. Only a supported model's folder directly in the models folder is
+deleted; a deleted chosen model is chosen no more, so the first one left is used.
+
+**Change…** beside the models folder picks another folder, and `Manager.MoveTo`
+moves every downloaded model there with it (`internal/models/location.go`): a
+rename where the folders share a volume, a copy otherwise, with the share of bytes
+moved shown under the folder. If any model cannot be moved, those already moved go
+back and nothing changes. Once all are there, the folder is remembered in
+`settings.models_dir` (which `Open` reads over the default `SetDirs` gave), the
+chosen model points at its moved copy, and copied originals are deleted. A folder
+already holding a model of the same name, or one inside the current folder, is
+refused; Change… is disabled while a model downloads.
 
 ## Choosing a model
 
@@ -259,3 +301,6 @@ shipped.
   is in use.
 - `TestTranscribeRealModel` — uses the genuinely installed model and library to
   run recognition.
+- `TestQwen3ASRArchiveLayout`, `TestFunASRNanoArchiveLayout` — each pinned
+  archive's layout is read as its family, with the tokenizer folder sherpa-onnx
+  takes.

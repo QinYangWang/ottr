@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"ottr/internal/asr"
+	"ottr/internal/providers"
 )
 
 type llmSummaryResponse struct {
@@ -47,7 +48,7 @@ type chatResponse struct {
 
 // GenerateSummary sends the transcript to the remote AI API and parses the
 // structured summary.
-func GenerateSummary(ctx context.Context, cfg Settings, mediaName string, tr asr.Transcript) (*Summary, error) {
+func GenerateSummary(ctx context.Context, cfg Endpoint, mediaName string, tr asr.Transcript) (*Summary, error) {
 	return generateSummary(ctx, cfg, mediaName, tr, nil)
 }
 
@@ -60,7 +61,7 @@ const maxChunkChars = 6000
 // a long one is summarized part by part, and the parts are rolled up into one
 // summary (map-reduce), keeping each part's chapters and highlights with the
 // timestamps they were written at.
-func generateSummary(ctx context.Context, cfg Settings, mediaName string, tr asr.Transcript, progress func(float64)) (*Summary, error) {
+func generateSummary(ctx context.Context, cfg Endpoint, mediaName string, tr asr.Transcript, progress func(float64)) (*Summary, error) {
 	if len(tr.Segments) == 0 {
 		return nil, errors.New("cannot summarize an empty transcript")
 	}
@@ -127,16 +128,14 @@ type completer struct {
 	prompt string
 }
 
-func newCompleter(cfg Settings) (*completer, error) {
+func newCompleter(cfg Endpoint) (*completer, error) {
 	baseURL := strings.TrimRight(cfg.BaseURL, "/")
 	if baseURL == "" {
 		baseURL = "https://api.deepseek.com/v1"
 	}
-	if !strings.HasSuffix(baseURL, "/v1") && !strings.Contains(baseURL, "/v1/") {
-		baseURL += "/v1"
-	}
+	baseURL = providers.Endpoint(baseURL)
 	if cfg.APIKey == "" && !strings.Contains(baseURL, "localhost") && !strings.Contains(baseURL, "127.0.0.1") {
-		return nil, errors.New("API Key not configured. Please set your AI API key in Settings ▸ Provider (DeepSeek, OpenAI, SiliconFlow, or Ollama)")
+		return nil, errors.New("this AI provider has no API key; add it in Settings › Translate")
 	}
 	model := cfg.Model
 	if model == "" {

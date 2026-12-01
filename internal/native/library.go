@@ -28,44 +28,33 @@ func (a *App) libraryPage(c *ui.Context, t *ui.Theme) {
 	firstRun := len(a.media) == 0 && strings.TrimSpace(a.query) == "" && a.filter == filterAll && !a.recording
 	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Background(p.Window).Children(func() {
 		if firstRun {
-			a.toolbar(c, t, func() {
-				if !narrow {
-					toolbarTitle(c, t, a.tr(a.filterTitle()))
-				}
-			}, nil)
+			a.toolbar(c, t, nil, nil)
 			ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
 				ui.Column(c).FillWidth().Padding(64, 24, 24, 24).Children(func() { a.emptyLibrary(c, t) })
 			})
 			return
 		}
+		// The search is the page's head, the list/grid switch and Import beside
+		// it; the count stands at the far right.
 		a.toolbar(c, t, func() {
 			if !narrow {
-				toolbarTitle(c, t, a.tr(a.filterTitle()))
+				ui.Row(c).Grow(1).MinWidth(0).MaxWidth(420).Children(func() { a.librarySearch(c, t) })
+				a.viewSwitch(c, t)
+				if kit.IconButton(c, t, iconImport, a.tr("Add a media file to the library"), nil).Disabled(a.recording).Clicked() && !a.recording {
+					a.importFiles()
+				}
 			}
 		}, func() {
 			if !narrow {
-				a.viewSwitch(c, t)
-				ui.Row(c).Width(240).Shrink(1).MinWidth(120).Children(func() { a.librarySearch(c, t) })
-			}
-			if narrow {
-				if kit.IconButton(c, t, iconImport, a.tr("Import"), nil).Disabled(a.recording).Clicked() && !a.recording {
-					a.importFiles()
-				}
+				ui.Text(c, a.itemCount()).FontSize(12.5).TextColor(p.Label3).SingleLine()
 				return
 			}
-			imp := kit.Button(c, t, kit.Secondary, iconImport, a.tr("Import"), false).
-				Tooltip(a.tr("Add a media file to the library")).Disabled(a.recording)
-			if imp.Clicked() && !a.recording {
+			if kit.IconButton(c, t, iconImport, a.tr("Import"), nil).Disabled(a.recording).Clicked() && !a.recording {
 				a.importFiles()
-			}
-			if !a.recording && recordButton(c, t, a.tr("Record"), false).Clicked() {
-				a.showRecorder()
 			}
 		})
 		if narrow {
 			ui.Column(c).FillWidth().Shrink(0).Padding(4, 16, 8, 16).Gap(8).Children(func() {
-				ui.Text(c, a.tr(a.filterTitle())).FontSize(28).FontWeight(700).LetterSpacing(-0.7).
-					TextColor(p.Label).SingleLine()
 				a.librarySearch(c, t)
 				ui.Row(c).FillWidth().Gap(6).ClipX().Children(func() {
 					for _, f := range []struct{ label, filter string }{
@@ -83,27 +72,12 @@ func (a *App) libraryPage(c *ui.Context, t *ui.Theme) {
 	})
 }
 
-// filterTitle is the page title of the view chosen.
-func (a *App) filterTitle() string {
-	switch a.filter {
-	case filterRecordings:
-		return "Recordings"
-	case filterImports:
-		return "Imports"
-	case filterSummary:
-		return "Summaries"
-	case filterAttention:
-		return "Needs Attention"
-	}
-	return "All Media"
-}
-
 // librarySearch is the search field over titles and transcripts, with its
 // shortcut.
 func (a *App) librarySearch(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
-	ui.Row(c).Grow(1).MinWidth(0).Height(30).Padding(0, 6, 0, 10).Gap(7).AlignItems(ui.Center).
-		Radius(kit.RadiusControl).Background(p.Fill).Children(func() {
+	ui.Row(c).Grow(1).MinWidth(0).Height(32).Padding(0, 6, 0, 10).Gap(7).AlignItems(ui.Center).
+		Radius(kit.RadiusButton).Background(p.Fill).Border(1, p.Separator).Children(func() {
 		ui.Icon(c, iconSearch).FontSize(15).TextColor(p.Label3).Shrink(0)
 		field := ui.TextInputBase(c, &a.query).Label(a.tr("Search the library")).
 			Placeholder(a.tr("Search")).PlaceholderColor(p.Label3).
@@ -135,8 +109,7 @@ func (a *App) viewSwitch(c *ui.Context, t *ui.Theme) {
 			grid  bool
 		}{{iconList, "List view", false}, {iconGrid, "Grid view", true}} {
 			on := a.libraryGridView == v.grid
-			btn := ui.ButtonBase(c.Key(v.label)).Label(a.tr(v.label)).Tooltip(a.tr(v.label)).
-				Size(32, 26).Radius(6).Center().TextColor(p.Label2).Cursor(ui.CursorPointer)
+			btn := kit.ButtonShell(c.Key(v.label), a.tr(v.label)).Size(32, 26).TextColor(p.Label2)
 			if on {
 				btn.Background(p.Cell).TextColor(p.Label)
 				kit.Raised(btn)
@@ -151,49 +124,69 @@ func (a *App) viewSwitch(c *ui.Context, t *ui.Theme) {
 	})
 }
 
-// libraryList lists media grouped by day, or as a grid, and any recording
-// files no record holds.
+// libraryList lists media grouped by day, as a dense grid of thumbnails or as
+// rows, and any recording files no record holds.
 func (a *App) libraryList(c *ui.Context, t *ui.Theme) {
-	p := pal(t)
 	items := a.visibleMedia()
+	width, _ := c.Size()
+	if a.sidebarVisible(layoutOf(width)) {
+		width -= sidebarWidth
+	}
 	ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Padding(8, 12, 20, 12).Gap(2).Children(func() {
+		ui.Column(c).Padding(2, 16, 20, 16).Gap(2).Children(func() {
 			if len(items) == 0 && !a.recording {
 				a.emptyLibrary(c, t)
-			} else {
-				group, now := "", time.Now()
-				if a.recording {
-					group = a.dayGroup(now, now)
-					a.groupHead(c, t, group)
-					a.recordingRow(c, t)
-				}
-				if a.libraryGridView {
-					ui.Row(c).Wrap().Gap(16).Padding(8, 12).AlignItems(ui.Start).Children(func() {
-						for _, m := range items {
-							a.mediaCard(c, t, m)
-						}
-					})
-				} else {
-					for _, m := range items {
-						if g := a.dayGroup(now, m.CreatedAt); g != group {
-							group = g
-							a.groupHead(c.Key("group-"+g), t, g)
-						}
-						a.mediaRow(c, t, m)
+				return
+			}
+			group, now := "", time.Now()
+			if a.recording {
+				group = a.dayGroup(now, now)
+				a.groupHead(c, t, group)
+				a.recordingRow(c, t)
+			}
+			if !a.libraryGridView {
+				for _, m := range items {
+					if g := a.dayGroup(now, m.CreatedAt); g != group {
+						group = g
+						a.groupHead(c.Key("group-"+g), t, g)
 					}
+					a.mediaRow(c, t, m)
 				}
+			} else {
+				cols, cardW := gridColumns(width - 24)
+				var day []library.Media
+				flush := func() {
+					for i := 0; i < len(day); i += cols {
+						row := day[i:min(i+cols, len(day))]
+						ui.Row(c.Key("row-"+group+strconv.Itoa(i))).FillWidth().Gap(gridGap).Padding(0, 0, gridGap, 0).
+							Children(func() {
+								for _, m := range row {
+									a.mediaCard(c, t, m, cardW)
+								}
+							})
+					}
+					day = day[:0]
+				}
+				for _, m := range items {
+					if g := a.dayGroup(now, m.CreatedAt); g != group {
+						flush()
+						group = g
+						a.groupHead(c.Key("group-"+g), t, g)
+					}
+					day = append(day, m)
+				}
+				flush()
 			}
 			if len(a.orphans) > 0 {
 				a.orphanNotice(c, t)
 			}
 		})
 	})
-	_ = p
 }
 
 func (a *App) groupHead(c *ui.Context, t *ui.Theme, group string) {
-	ui.Row(c).Padding(18, 10, 6, 10).Children(func() {
-		ui.Text(c, a.groupLabel(group)).FontSize(15).FontWeight(700).LetterSpacing(-0.2).TextColor(pal(t).Label)
+	ui.Row(c).Padding(12, 2, 8, 2).Children(func() {
+		ui.Text(c, a.groupLabel(group)).FontSize(12).FontWeight(600).TextColor(pal(t).Label3)
 	})
 }
 
@@ -400,24 +393,63 @@ func (a *App) statusChips(c *ui.Context, t *ui.Theme, m library.Media) {
 	}
 }
 
-const mediaCardWidth = 300
-
-// mediaCard is one tile in grid view.
-func (a *App) mediaCard(c *ui.Context, t *ui.Theme, m library.Media) {
+// mediaCard is one tile of the grid: the thumbnail filling it, what has been
+// made of the media as small badges on top, the duration, and the title on a
+// dark strip at the bottom.
+func (a *App) mediaCard(c *ui.Context, t *ui.Theme, m library.Media, width float32) {
 	p := pal(t)
-	card := ui.ButtonBase(c.Key(m.ID)).Label(m.Name).Width(mediaCardWidth).Padding(6, 6, 10, 6).Gap(8).
-		Radius(kit.RadiusPanel).Cursor(ui.CursorPointer)
-	if m.ID == a.sel || card.Hovered() {
-		card.Background(p.Grouped)
+	card := ui.ButtonBase(c.Key(m.ID)).Label(m.Name).Width(width).Shrink(0).AspectRatio(16.0 / 10.0).
+		Radius(kit.RadiusControl).Clip().Background(p.Media).Cursor(ui.CursorPointer)
+	switch {
+	case m.ID == a.sel:
+		card.Border(2, p.Accent)
+	case m.TranscriptStatus == "error":
+		card.Border(1, p.RedSoft)
+	case card.Hovered():
+		card.Border(1, p.Separator2)
 	}
 	card.Children(func() {
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			a.mediaThumb(c, t, m)
-			ui.Column(c).FillWidth().Gap(3).Padding(0, 4).Children(func() {
-				ui.Text(c, m.Name).FontSize(13.5).FontWeight(600).TextColor(p.Label).SingleLine()
-				ui.Text(c, a.cardSubtitle(m)).FontSize(11.5).TextColor(p.Label3).SingleLine()
-				ui.Row(c).Gap(4).Padding(3, 0, 0, 0).Children(func() { a.statusChips(c, t, m) })
+		if picture := a.thumbs[m.ID]; picture != nil {
+			ui.Image(c, picture).Fit(ui.Cover).Grow(1)
+		} else {
+			icon := iconPlay
+			switch {
+			case m.Source == "screenshot":
+				icon = iconImage
+			case !m.HasVideo:
+				icon = iconWaveform
+			}
+			ui.Column(c).Grow(1).Center().Children(func() {
+				ui.Icon(c, icon).FontSize(22).TextColor(p.Label3)
 			})
+		}
+		ui.Row(c).Attach(ui.AnchorTopLeft, ui.AnchorTopLeft).Top(6).Left(6).Gap(3).Children(func() {
+			badge := func(icon *ui.SVG, ink ui.Color, label string) {
+				ui.Column(c).Size(20, 20).Radius(6).Center().Background(ui.RGBA(0, 0, 0, 0.6)).Tooltip(label).
+					Children(func() { ui.Icon(c, icon).FontSize(12).TextColor(ink) })
+			}
+			switch m.TranscriptStatus {
+			case "done":
+				badge(iconType, p.Sage, a.tr("Transcribed"))
+			case "pending":
+				badge(iconWaveform, p.Sky, a.tr("Transcribing"))
+			case "error":
+				badge(iconAlertTriangle, p.Coral, a.tr("Failed"))
+			}
+			if m.SummaryStatus == "done" {
+				badge(iconSparkles, p.Lav, a.tr("Summary"))
+			}
+		})
+		if m.DurationMs > 0 {
+			ui.Row(c).Attach(ui.AnchorTopRight, ui.AnchorTopRight).Top(6).Right(6).Height(18).Padding(0, 5).
+				Radius(5).Background(ui.RGBA(0, 0, 0, 0.6)).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, fmtDuration(m.DurationMs)).FontSize(10.5).FontWeight(600).FontFeatures("tnum").
+					TextColor(onMedia())
+			})
+		}
+		ui.Row(c).Attach(ui.AnchorBottomLeft, ui.AnchorBottomLeft).Bottom(0).Left(0).Width(width).
+			Padding(5, 8).Background(ui.RGBA(0, 0, 0, 0.62)).Children(func() {
+			ui.Text(c, m.Name).FontSize(11.5).FontWeight(500).TextColor(onMedia()).SingleLine().MinWidth(0)
 		})
 	})
 	if card.Clicked() {
@@ -486,36 +518,6 @@ func (a *App) orphanNotice(c *ui.Context, t *ui.Theme) {
 	})
 }
 
-// sourceSelectEmpty stands in for the select when there is nothing to choose.
-func (a *App) sourceSelectEmpty(c *ui.Context, t *ui.Theme, icon *ui.SVG, label string) {
-	p := pal(t)
-	ui.Row(c).FillWidth().Height(32).Gap(8).AlignItems(ui.Center).Padding(0, 10).
-		Radius(kit.RadiusControl).Border(1, p.Separator).Children(func() {
-		ui.Icon(c, icon).FontSize(16).TextColor(p.Label4)
-		ui.Text(c, a.tr(label)).FontSize(12).TextColor(p.Label3).SingleLine()
-	})
-}
-
-// sourceCardsOf returns the four capture modes; the select below chooses the
-// concrete display or window. Area and Camera are not built yet.
-func (a *App) sourceCardsOf(sources []capture.Source) []sourceCard {
-	window := a.windowSource()
-	windowCard := sourceCard{label: "Window", icon: iconWindow, id: window.ID, chosen: a.sourceMode() == "window"}
-	if window.ID == "" {
-		windowCard.blocked = "No visible window to record"
-	}
-	display := a.displaySource()
-	displayCard := sourceCard{label: "Full screen", icon: iconScreen, id: display.ID, chosen: a.sourceMode() == "screen"}
-	if display.ID == "" {
-		displayCard.blocked = "No display to record"
-	}
-	return []sourceCard{
-		displayCard, windowCard,
-		{label: "Area", icon: iconArea, soon: true, blocked: "Recording part of the screen is not built yet"},
-		{label: "Camera", icon: iconCamera, soon: true, blocked: "Recording a camera is not built yet"},
-	}
-}
-
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 // detail reports whether one media's page is shown instead of the grid.
@@ -542,43 +544,6 @@ func (a *App) loadAudioDevices() {
 			}
 		})
 	}()
-}
-
-// sourceSelect chooses a display in full-screen mode or a window in window
-// mode. The two modes share one compact dropdown.
-func (a *App) sourceSelect(c *ui.Context, t *ui.Theme) {
-	if a.sourceMode() == "window" {
-		windows := a.sourcesOfKind("window")
-		if len(windows) == 0 {
-			a.sourceSelectEmpty(c, t, iconWindow, "No visible window to record")
-			return
-		}
-		chosen := a.windowSource()
-		options := make([]kit.SelectOption[capture.Source], 0, len(windows))
-		for _, window := range windows {
-			options = append(options, kit.SelectOption[capture.Source]{Value: window, Label: window.Name})
-		}
-		kit.Select(c, t, &chosen, options, a.tr("Window"), a.tr("Choose a window"), iconWindow, func(source capture.Source) {
-			a.chooseSource(source.ID)
-		})
-		return
-	}
-	displays := a.sourcesOfKind("display")
-	if len(displays) == 0 {
-		displays = a.sourcesOfKind("screen")
-	}
-	if len(displays) == 0 {
-		a.sourceSelectEmpty(c, t, iconScreen, "No display to record")
-		return
-	}
-	chosen := a.displaySource()
-	options := make([]kit.SelectOption[capture.Source], 0, len(displays))
-	for _, display := range displays {
-		options = append(options, kit.SelectOption[capture.Source]{Value: display, Label: display.Name})
-	}
-	kit.Select(c, t, &chosen, options, a.tr("Display"), a.tr("Choose a display"), iconScreen, func(source capture.Source) {
-		a.chooseSource(source.ID)
-	})
 }
 
 func (a *App) sourceMode() string {
@@ -726,6 +691,7 @@ func (a *App) pickSource() {
 }
 
 func (a *App) startRecording() {
+	a.stopAudioMonitors()
 	a.stopSubtitles() // one listener at a time: the recording takes the sound
 	a.subtitlesOpen = false
 	a.recorderOpen = true
@@ -741,6 +707,7 @@ func (a *App) startRecording() {
 	cfg := capture.Config{
 		SourceID: a.sourceID, SystemAudio: a.speaker.ID != "", Mic: a.microphone.ID != "",
 		SpeakerID: a.speaker.ID, MicrophoneID: a.microphone.ID,
+		Levels: a.recordingLevels(),
 	}
 	go func() {
 		err := a.Rec.Start(cfg)
@@ -748,6 +715,7 @@ func (a *App) startRecording() {
 			a.busy = false
 			if err != nil {
 				a.setError(err)
+				a.stopAudioMonitors() // the monitors take the histories back
 				a.showPreview()
 				return
 			}
@@ -771,6 +739,7 @@ func (a *App) stopRecording(discard bool) {
 			a.busy = false
 			lines := a.late
 			a.recording, a.late, a.preview = false, nil, nil
+			a.stopAudioMonitors() // the monitors take the histories back
 			if err != nil {
 				a.setError(err)
 				a.reload()
@@ -940,4 +909,22 @@ func (a *App) importError(err error) error {
 		return errors.New(a.tr("Only MP4 can be imported. Convert the file to MP4 first."))
 	}
 	return err
+}
+
+// gridGap is the gutter of the library grid.
+const gridGap = 8
+
+// gridColumns fits thumbnails of about 220px into width: how many, and how
+// wide each is.
+func gridColumns(width float32) (int, float32) {
+	cols := max(2, min(7, int((width+gridGap)/(220+gridGap))))
+	return cols, (width - float32(cols-1)*gridGap) / float32(cols)
+}
+
+// itemCount is the toolbar's count of what the library view shows.
+func (a *App) itemCount() string {
+	if n := len(a.visibleMedia()); n != 1 {
+		return a.trf("%d items", n)
+	}
+	return a.tr("1 item")
 }

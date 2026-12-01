@@ -45,8 +45,8 @@ separate days, or from an owner decision. Anything a tool can check belongs in
   Long-running work goes through `jobs` + `a.update`.
 - **Strings:** every label, tooltip and empty state goes through `a.tr` / `a.trf`, with an
   entry in `i18n.go` for English and Chinese. Model/provider names stay untranslated.
-- **Icons:** Lucide paths via `icons.go`, 18 px default, `currentColor`; do not inline a
-  one-off SVG path in a page.
+- **Icons:** Vadivam (24px outline, Lucide's names; solid for an "on" state) via `icons.go`, 18 px default,
+  `currentColor`; do not inline a one-off SVG path in a page.
 - **States:** a control that can fail shows loading, empty and error states. Anything
   clickable must do something; a disabled control says why in its tooltip.
 - **Accessibility:** icon-only buttons have a label and tooltip; hit areas stay at least

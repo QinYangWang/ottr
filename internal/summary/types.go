@@ -27,14 +27,20 @@ type Summary struct {
 	CreatedAt       string      `json:"createdAt"`
 }
 
-// Settings stores user configuration for the remote AI model endpoint.
+// Settings stores how summaries are written.
 type Settings struct {
-	BaseURL string `json:"baseUrl"`
-	APIKey  string `json:"apiKey"`
-	Model   string `json:"model"`
+	// Provider is the ID of the AI provider summaries are written with
+	// (internal/providers); with none, there are no summaries.
+	Provider string `json:"provider"`
 	// Prompt is the instruction the summarizer starts from; {transcript} and
 	// {language} are filled in. Empty means DefaultPrompt.
 	Prompt string `json:"prompt"`
+}
+
+// Endpoint is an AI provider as a summary's requests need it, with the
+// prompt they start from.
+type Endpoint struct {
+	BaseURL, APIKey, Model, Prompt string
 }
 
 // DefaultPrompt is the summary instruction Ottr ships with.

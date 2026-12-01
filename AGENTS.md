@@ -27,7 +27,8 @@ per task, so do not read the docs tree before your first edit.
 | Never touch without the owner | applied files in `migrations/`, `resources/<plat>/`, `.github/workflows/`, the model pins in `docs/models.md` |
 
 The ASR library comes from `resources/<platform>/bin` or `%APPDATA%\Ottr\bin`;
-nothing else is looked for. Data lives in `%APPDATA%\Ottr`; the
+nothing else is looked for. Data lives in `%APPDATA%\Ottr` unless the user moved it
+(`location.json` there names the database's folder; models and recordings keep their own); the
 download-and-verify path is in [docs/development.md](docs/development.md).
 
 ## The loop

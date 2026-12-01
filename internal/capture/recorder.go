@@ -38,6 +38,11 @@ type Config struct {
 	Mic          bool   `json:"mic"`
 	SpeakerID    string `json:"speakerId,omitempty"`
 	MicrophoneID string `json:"microphoneId,omitempty"`
+	// Levels, when set, hears the level of each audio stream it records
+	// ("system", "mic") at most 20 times a second, so a window can show what is
+	// being captured without opening a second stream. It is called off the
+	// UI thread.
+	Levels func(name string, level float32) `json:"-"`
 }
 
 // State is the recording status, broadcast on StateChanged.
@@ -253,9 +258,13 @@ func (r *Recorder) Start(cfg Config) error {
 		stopCapture()
 		_ = writer.Abort()
 	}
+	write := mix.write
+	if cfg.Levels != nil {
+		write = levelTap(cfg.Levels, time.Now, mix.write)
+	}
 	var audio []*audioStream
 	if cfg.SystemAudio {
-		as, err := startAudioStream(true, cfg.SpeakerID, sink, mix.write)
+		as, err := startAudioStream(true, cfg.SpeakerID, sink, write)
 		if err != nil {
 			stopAudio(audio)
 			stopAll()
@@ -264,7 +273,7 @@ func (r *Recorder) Start(cfg Config) error {
 		audio = append(audio, as)
 	}
 	if cfg.Mic {
-		as, err := startAudioStream(false, cfg.MicrophoneID, sink, mix.write)
+		as, err := startAudioStream(false, cfg.MicrophoneID, sink, write)
 		if err != nil {
 			stopAudio(audio)
 			stopAll()

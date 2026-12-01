@@ -2,16 +2,13 @@ package kit
 
 import "github.com/egoist/mygo/ui"
 
-// Palette is the "Desk app" system the Doop canvas is drawn in
-// (docs/design/tokens.css, the canvas tokens --color-*): white content on a
-// light grey sidebar, system blue as the one accent for what is current, red
-// only for recording and destruction, green for done and purple for the
-// online AI work. ui.Theme carries the few colours MyGo's own widgets read;
-// everything the app draws itself takes its colour from here. Field names
-// follow the token names so a reviewer can diff them.
+// Palette is the "Night desk" system: a near-black content area, a slightly
+// lighter sidebar, cards on a hairline, and line icons in muted pastels that
+// tell sections apart. Blue is the one accent for what is current, red is for
+// recording and destruction only. Dark is the designed look; Light mirrors it.
 type Palette struct {
-	Window, Sidebar, Grouped, Cell            ui.Color // content, sidebar, ground under groups, group cell
-	Fill, Hover, Selected                     ui.Color // fields and tracks, hover, the selected sidebar row
+	Window, Sidebar, Grouped, Cell            ui.Color // content, sidebar, ground under groups, card
+	Fill, Hover, Selected                     ui.Color // fields and tracks, hover, the selected row
 	Label, Label2, Label3, Label4             ui.Color // text: primary, secondary, meta, disabled
 	Separator, Separator2                     ui.Color // hairlines; control outlines
 	Accent, AccentSoft, AccentInk, AccentLine ui.Color
@@ -19,50 +16,61 @@ type Palette struct {
 	Green, GreenSoft, GreenInk                ui.Color
 	Purple, PurpleSoft, PurpleInk             ui.Color
 	Find, FindSoft                            ui.Color // search hits: the current one, the others
-	Btn, BtnInk                               ui.Color // the primary button's fill and text
+	Btn, BtnInk                               ui.Color // the primary button fill and text
 	Media                                     ui.Color // video stage and thumbnails
+	Menu                                      ui.Color // menus and popovers
 	SwitchOn                                  ui.Color
 	Shadow, Shadow2                           ui.Color
+
+	// The pastel icon colours of the sidebar, menus and badges.
+	Lav, Pink, Coral, Sage, Teal, Amber, Sky ui.Color
 }
 
 var (
 	light = Palette{
-		Window: ui.Hex("#FFFFFF"), Sidebar: ui.Hex("#F4F4F6"), Grouped: ui.Hex("#F5F5F7"), Cell: ui.Hex("#FFFFFF"),
-		Fill: ui.Hex("#EEEEF0"), Hover: ui.Hex("#E8E8EC"), Selected: ui.Hex("#E2E2E7"),
-		Label: ui.Hex("#1D1D1F"), Label2: ui.Hex("#6E6E73"), Label3: ui.Hex("#86868B"), Label4: ui.Hex("#C7C7CC"),
-		Separator: ui.Hex("#E5E5EA"), Separator2: ui.Hex("#D1D1D6"),
-		Accent: ui.Hex("#007AFF"), AccentSoft: ui.Hex("#E8F1FE"), AccentInk: ui.Hex("#0062CC"), AccentLine: ui.Hex("#A9CCF7"),
+		Window: ui.Hex("#FFFFFF"), Sidebar: ui.Hex("#F1F1F3"), Grouped: ui.Hex("#F4F4F6"), Cell: ui.Hex("#FFFFFF"),
+		Fill: ui.Hex("#EAEAED"), Hover: ui.Hex("#E6E6EA"), Selected: ui.Hex("#DEDEE3"),
+		Label: ui.Hex("#1B1B1D"), Label2: ui.Hex("#5F5F66"), Label3: ui.Hex("#8A8A91"), Label4: ui.Hex("#C4C4CA"),
+		Separator: ui.Hex("#E3E3E8"), Separator2: ui.Hex("#D0D0D6"),
+		Accent: ui.Hex("#0A7AFF"), AccentSoft: ui.Hex("#E6F0FE"), AccentInk: ui.Hex("#0062CC"), AccentLine: ui.Hex("#A9CCF7"),
 		Red: ui.Hex("#FF3B30"), RedSoft: ui.Hex("#FFEBEA"), RedInk: ui.Hex("#D70015"),
 		Green: ui.Hex("#34C759"), GreenSoft: ui.Hex("#E7F8EC"), GreenInk: ui.Hex("#248A3D"),
-		Purple: ui.Hex("#AF52DE"), PurpleSoft: ui.Hex("#F5EAFB"), PurpleInk: ui.Hex("#8944AB"),
+		Purple: ui.Hex("#8E6FE0"), PurpleSoft: ui.Hex("#F0EBFC"), PurpleInk: ui.Hex("#6A4BC4"),
 		Find: ui.Hex("#FFD60A"), FindSoft: ui.Hex("#FFF3B8"),
-		Btn: ui.Hex("#007AFF"), BtnInk: ui.Hex("#FFFFFF"),
-		Media:    ui.Hex("#0B0B0C"),
-		SwitchOn: ui.Hex("#007AFF"),
-		Shadow:   ui.RGBA(0, 0, 0, 0.18),
-		Shadow2:  ui.RGBA(0, 0, 0, 0.08),
+		Btn: ui.Hex("#0A7AFF"), BtnInk: ui.Hex("#FFFFFF"),
+		Media: ui.Hex("#141416"), Menu: ui.Hex("#FFFFFF"),
+		SwitchOn: ui.Hex("#0A7AFF"),
+		Shadow:   ui.RGBA(0, 0, 0, 0.16), Shadow2: ui.RGBA(0, 0, 0, 0.08),
+		Lav: ui.Hex("#7E66D6"), Pink: ui.Hex("#C9558E"), Coral: ui.Hex("#D9584B"), Sage: ui.Hex("#5D8A4E"),
+		Teal: ui.Hex("#2E9A8C"), Amber: ui.Hex("#B98222"), Sky: ui.Hex("#3D7FD9"),
 	}
 	dark = Palette{
-		Window: ui.Hex("#1C1C1E"), Sidebar: ui.Hex("#252527"), Grouped: ui.Hex("#1C1C1E"), Cell: ui.Hex("#2C2C2E"),
-		Fill: ui.Hex("#323235"), Hover: ui.Hex("#36363A"), Selected: ui.Hex("#3A3A3E"),
-		Label: ui.Hex("#F5F5F7"), Label2: ui.Hex("#A1A1A6"), Label3: ui.Hex("#8D8D93"), Label4: ui.Hex("#545458"),
-		Separator: ui.Hex("#38383A"), Separator2: ui.Hex("#48484A"),
-		Accent: ui.Hex("#0A84FF"), AccentSoft: ui.Hex("#0D2A4A"), AccentInk: ui.Hex("#64AEFF"), AccentLine: ui.Hex("#1F4E80"),
-		Red: ui.Hex("#FF453A"), RedSoft: ui.Hex("#3B1715"), RedInk: ui.Hex("#FF6961"),
-		Green: ui.Hex("#30D158"), GreenSoft: ui.Hex("#132E1B"), GreenInk: ui.Hex("#30D158"),
-		Purple: ui.Hex("#BF5AF2"), PurpleSoft: ui.Hex("#301A3B"), PurpleInk: ui.Hex("#D48CF8"),
+		Window: ui.Hex("#1B1B1D"), Sidebar: ui.Hex("#232325"), Grouped: ui.Hex("#1B1B1D"), Cell: ui.Hex("#262628"),
+		Fill: ui.Hex("#2E2E31"), Hover: ui.Hex("#2C2C2F"), Selected: ui.Hex("#3A3A3E"),
+		Label: ui.Hex("#EDEDEF"), Label2: ui.Hex("#A1A1A6"), Label3: ui.Hex("#7C7C82"), Label4: ui.Hex("#4E4E54"),
+		Separator: ui.Hex("#333336"), Separator2: ui.Hex("#3F3F43"),
+		Accent: ui.Hex("#0A84FF"), AccentSoft: ui.Hex("#16304F"), AccentInk: ui.Hex("#8EB8F5"), AccentLine: ui.Hex("#1F4E80"),
+		Red: ui.Hex("#FF453A"), RedSoft: ui.Hex("#3A1C1A"), RedInk: ui.Hex("#EE8F84"),
+		Green: ui.Hex("#30D158"), GreenSoft: ui.Hex("#1D2B1E"), GreenInk: ui.Hex("#A8C49A"),
+		Purple: ui.Hex("#B9A6F2"), PurpleSoft: ui.Hex("#2A2438"), PurpleInk: ui.Hex("#B9A6F2"),
 		Find: ui.Hex("#FFD60A"), FindSoft: ui.Hex("#4A3F0B"),
 		Btn: ui.Hex("#0A84FF"), BtnInk: ui.Hex("#FFFFFF"),
-		Media:    ui.Hex("#000000"),
+		Media: ui.Hex("#141416"), Menu: ui.Hex("#2C2C2F"),
 		SwitchOn: ui.Hex("#0A84FF"),
-		Shadow:   ui.RGBA(0, 0, 0, 0.5),
-		Shadow2:  ui.RGBA(0, 0, 0, 0.3),
+		Shadow:   ui.RGBA(0, 0, 0, 0.55), Shadow2: ui.RGBA(0, 0, 0, 0.3),
+		Lav: ui.Hex("#B9A6F2"), Pink: ui.Hex("#E79AC1"), Coral: ui.Hex("#EE8F84"), Sage: ui.Hex("#A8C49A"),
+		Teal: ui.Hex("#7CCBC0"), Amber: ui.Hex("#E5BE7A"), Sky: ui.Hex("#8EB8F5"),
 	}
 )
 
 // P is the palette of the look the theme is in.
 func P(t *ui.Theme) Palette {
-	if t.Dark {
+	switch {
+	case Fluent() && t.Dark:
+		return fluentDark
+	case Fluent():
+		return fluentLight
+	case t.Dark:
 		return dark
 	}
 	return light
@@ -71,8 +79,8 @@ func P(t *ui.Theme) Palette {
 // SpeakerColors fill speaker avatars, with white initials. They tell voices
 // apart; they are not identities.
 var SpeakerColors = []ui.Color{
-	ui.Hex("#007AFF"), ui.Hex("#34A853"), ui.Hex("#AF52DE"),
-	ui.Hex("#FF9500"), ui.Hex("#FF2D55"), ui.Hex("#5AC8FA"),
+	ui.Hex("#8EB8F5"), ui.Hex("#A8C49A"), ui.Hex("#B9A6F2"),
+	ui.Hex("#E5BE7A"), ui.Hex("#E79AC1"), ui.Hex("#7CCBC0"),
 }
 
 // Fonts. Text is set in the system's own display font; numbers and timecodes are
@@ -84,14 +92,8 @@ const (
 
 // Radii and heights of the system.
 const (
-	RadiusControl = 8
-	RadiusItem    = 8 // a sidebar or list row
-	RadiusCard    = 10
-	RadiusPanel   = 12
-	RadiusDialog  = 16
-	RadiusPill    = 9999
 	ControlHeight = 30
-	ToolbarHeight = 52
+	ToolbarHeight = 48
 )
 
 // DialogShadow is the "pop" shadow: dialogs, popovers and the recording
@@ -99,6 +101,36 @@ const (
 func DialogShadow(e ui.Element, t *ui.Theme) ui.Element {
 	p := P(t)
 	return e.Shadow(0, 18, 44, 0, p.Shadow).Shadow(0, 2, 8, 0, p.Shadow2)
+}
+
+// SelectShadow is shallower than a dialog: select popups stay close to their
+// trigger instead of floating over the whole page.
+func SelectShadow(e ui.Element, t *ui.Theme) ui.Element {
+	return e.Shadow(0, 6, 16, 0, P(t).Shadow2)
+}
+
+// Chrome is the window's frame on the desktop: the top bar and the gutter
+// around the lower section. It is the sidebar ground tinted with the theme's
+// accent, so the frame follows the theme.
+func Chrome(t *ui.Theme) ui.Color {
+	p := P(t)
+	if t.Dark {
+		return p.Sidebar.Mix(p.Accent, 0.07)
+	}
+	return p.Sidebar.Mix(p.Accent, 0.06)
+}
+
+// Floating lifts the desktop's lower section off the frame: a soft shadow
+// and a hairline that follow its rounded corners.
+func Floating(e ui.Element, t *ui.Theme) ui.Element {
+	p := P(t)
+	return e.Shadow(0, 0, 14, 0, p.Shadow2).Shadow(0, 0, 0, 0.5, p.Shadow2)
+}
+
+// HoverLift is the subtle shadow behind a rail icon under the pointer.
+func HoverLift(e ui.Element, t *ui.Theme) ui.Element {
+	p := P(t)
+	return e.Background(p.Cell).Shadow(0, 1, 4, 0, p.Shadow2).Shadow(0, 0, 0, 0.5, p.Shadow2)
 }
 
 // Raised is the small shadow of a selected segment and a switch knob.

@@ -55,7 +55,7 @@ What it still does not do:
 
 `Library.Import` probes and inserts, then the window runs one `import` job per
 file with audio: `asr.TranscribeNow` (the offline pass a recording gets), and,
-when the `Translate + summarize imports` switch in Settings ▸ Provider is
+when the `Translate + summarize imports` switch in Settings ▸ Translate is
 on, translation into the Translate tab's language and a summary, in that order.
 A file already in that language skips translation rather than spending quota on
 it. One job means one progress bar and one Cancel for the whole chain. See
@@ -92,9 +92,9 @@ What it still does not do:
 
 ## 4b. Area and camera capture — `open`
 
-Two disabled tiles of the capture panel, marked SOON, explain the gap in their
-tooltips: `Area`, which would record part of the screen, and `Camera`, which
-would record a camera with no screen.
+The recorder bar's camera icon is disabled and explains the gap in its tooltip:
+`Camera` would record a camera with no screen. Recording part of the screen
+(`Area`) has no control until it is built.
 
 `gdigrab` already takes `-offset_x`, `-offset_y` and `-video_size`, so an area
 is a rectangle and a selection gesture; a camera is an FFmpeg `dshow` input and
@@ -273,7 +273,11 @@ accumulate in: name, avatar, how many recordings they were heard on, for how
 long, and when last. **Rename** applies to every transcript; **Remove** forgets
 the voice. `asr.Speakers()` counts once per recording, from `speaker` joined
 through `segment` and `transcript` (migrations `0007_speaker.sql`,
-`0008_global_speakers.sql`).
+`0008_global_speakers.sql`). Names given on transcripts to a speaker who is no
+voice — a recording transcribed without the speaker models — are listed too,
+one row per name with the recordings that carry it, marked **No voiceprint**;
+Rename and Remove work on those recordings (`speaker_label`,
+`0009_speaker_label.sql`).
 
 What it still does not do:
 
@@ -331,10 +335,14 @@ The sidebar starts with four modes (frames 24–27 in [docs/design](design/READM
 - **Live Subtitles** — built: system audio is recognized on this computer with nothing
   recorded (`capture.ListenSystem`), lines are translated with the live-caption
   translator, and a frameless always-on-top overlay shows them, kept out of screen
-  recordings; Lock in place makes clicks pass through. Not built yet: the overlay's hover
-  controls (move, text size, pause, settings, stop) drawn in frame 25 — it is moved by
-  dragging and stopped from the page — per-app audio, translate-ahead, and remembering the
-  overlay's position.
+  recordings. The overlay covers the work area and takes no mouse until the pointer rests
+  on the lines (after Tomoru's floating subtitles): then they sit on a dark plate that
+  drags to move them, with edges that size them, under a dock — Lock, the spoken language,
+  the target language, translation on or off. Locked, resting on them shows Unlock alone.
+  Where they are is remembered; the page sets the text size and the two lines' colours.
+  Not built yet: pause, stop and text size in the dock, choosing the display (it shows on
+  the primary one), several recent lines rolling up, an outline edge, per-app audio and
+  translate-ahead.
 - **Practice** (AI conversation + phoneme-level correction) — not built; the sidebar entry
   is disabled with SOON.
 - **Virtual Mic** (voiceprint + virtual microphone + real-time transcript) — not built; the

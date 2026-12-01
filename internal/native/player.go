@@ -5,7 +5,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/ui"
 	vid "github.com/egoist/mygo/ui/video"
@@ -106,7 +105,6 @@ func (a *App) openPlaybackAt(m library.Media, position time.Duration, resume boo
 	a.closePlayback()
 	duration := time.Duration(m.DurationMs) * time.Millisecond
 	position = max(0, min(position, duration))
-	muted := a.muted
 	a.playbackGen++
 	gen := a.playbackGen
 	a.playback = playback{id: m.ID, loading: true, offset: position, seekSeconds: position.Seconds(), paused: !resume}
@@ -143,11 +141,11 @@ func (a *App) openPlaybackAt(m library.Media, position time.Duration, resume boo
 				return
 			}
 			a.playback = playback{id: m.ID, video: video, audio: sound, offset: position, seekSeconds: position.Seconds(), paused: !resume}
+			a.applyVolume() // the level and mute chosen hold for the next media too
 			if video != nil {
 				if position > 0 {
 					video.Seek(position)
 				}
-				video.SetMuted(muted)
 				if resume {
 					video.Play()
 				} else {
@@ -221,134 +219,241 @@ func (a *App) playbackPlaying() bool {
 	return a.playback.audio != nil && a.playback.audio.Playing()
 }
 
-// nativePlayerStage is the media on its dark ground, the seek bar split into
-// the summary's chapters, and the transport under it.
+// nativePlayerStage is the media on its dark ground. The seek bar, split into
+// the summary's chapters, and the transport lie over the bottom of the
+// picture while the pointer is over it (or a seek is under way).
 func (a *App) nativePlayerStage(c *ui.Context, t *ui.Theme, m library.Media) {
 	p := pal(t)
-	ui.Column(c).FillWidth().Gap(12).Children(func() {
-		ratio := float32(16.0 / 9.0)
-		if m.Width > 0 && m.Height > 0 {
-			ratio = float32(m.Width) / float32(m.Height)
-		}
-		stage := ui.Column(c).FillWidth().AspectRatio(ratio).Radius(kit.RadiusCard).Clip().
-			Background(p.Media).Center()
-		stage.Children(func() {
-			switch {
-			case a.playback.id == m.ID && a.playback.video != nil:
-				ui.Video(c, a.playback.video).Fill().Fit(ui.Contain)
-			case m.Source == "screenshot":
-				if picture := a.thumbs[m.ID]; picture != nil {
-					ui.Image(c, picture).Fit(ui.Contain).Fill()
-				} else {
-					ui.Icon(c, iconImage).FontSize(28).TextColor(onMedia()).Opacity(0.6)
-				}
-			case !m.HasVideo:
-				ui.Icon(c, iconWaveform).FontSize(28).TextColor(onMedia()).Opacity(0.6)
-			case a.playback.loading && a.playback.id == m.ID:
-				ui.Column(c).Center().Gap(8).Children(func() {
-					ui.Spinner(c).Label(a.tr("Loading"))
-					ui.Text(c, a.tr("Loading…")).FontSize(12).TextColor(onMedia())
-				})
-			default:
-				if picture := a.thumbs[m.ID]; picture != nil {
-					ui.Image(c, picture).Fit(ui.Contain).Fill()
-				}
-				play := ui.ButtonBase(c).Label(a.tr("Play")).Tooltip(a.tr("Play in Ottr")).Size(56, 56).
-					Radius(28).Center().Background(ui.RGBA(255, 255, 255, 0.14)).Cursor(ui.CursorPointer)
-				if a.thumbs[m.ID] != nil {
-					play.Attach(ui.AnchorCenter, ui.AnchorCenter)
-				}
-				play.Children(func() { ui.Icon(c, iconPlay).FontSize(24).TextColor(onMedia()) })
-				if play.Hovered() {
-					play.Background(ui.RGBA(255, 255, 255, 0.24))
-				}
-				if play.Clicked() {
-					a.togglePlayback(m)
-				}
-			}
-		})
+	a.ensurePoster(m)
+	ui.Column(c).FillWidth().Shrink(0).Gap(12).Children(func() {
+		a.playerSurface(c, t, m, false)
 		if errText := a.playbackError(); a.playback.id == m.ID && errText != "" {
 			ui.Text(c, errText).FontSize(11.5).TextColor(p.Label3).SingleLine().MinWidth(0).
 				Tooltip(errText)
 		}
-		if m.Source != "screenshot" {
-			a.playbackSeekSlider(c, t, m)
-		}
-		a.playbackControls(c, t, m)
 	})
 }
 
-// playbackControls is the transport: play, ten seconds back and on, the clock,
-// and on the right the translation under lines, mute, full screen and more.
-func (a *App) playbackControls(c *ui.Context, t *ui.Theme, m library.Media) {
+// fullScreenPlayer is the open media's player alone, filling the window the
+// screen has become; Escape, or its own button, brings the page back.
+func (a *App) fullScreenPlayer(c *ui.Context, t *ui.Theme, m library.Media) {
+	a.ensurePoster(m)
+	ui.Column(c).Fill().Background(ui.RGB(0, 0, 0)).Children(func() { a.playerSurface(c, t, m, true) })
+	if c.Shortcut(0, ui.KeyEscape) {
+		a.exitFullScreen()
+	}
+}
+
+// enterFullScreen shows the player alone and makes the window the screen.
+func (a *App) enterFullScreen() {
+	a.videoFull = true
+	if a.win != nil {
+		a.win.SetFullScreen(true)
+	}
+}
+
+// exitFullScreen puts the page back, and the window as it was.
+func (a *App) exitFullScreen() {
+	a.videoFull = false
+	if a.win != nil && a.win.IsFullScreen() {
+		a.win.SetFullScreen(false)
+	}
+}
+
+// playerSurface is the picture with its controls over it: on the page at the
+// media's shape with rounded corners, or filling the screen.
+func (a *App) playerSurface(c *ui.Context, t *ui.Theme, m library.Media, full bool) {
 	p := pal(t)
-	ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-		if m.Source == "screenshot" {
-			ui.Text(c, a.tr("Still image")).FontSize(12).TextColor(p.Label3)
-			return
+	stage := ui.Column(c).Label(a.tr("Player")).Clip().Background(p.Media).Center()
+	if full {
+		stage.Fill()
+	} else {
+		ratio := float32(16.0 / 9.0)
+		if m.Width > 0 && m.Height > 0 {
+			ratio = float32(m.Width) / float32(m.Height)
 		}
+		stage.FillWidth().AspectRatio(ratio).Radius(kit.RadiusCard)
+	}
+	controls := m.Source != "screenshot" && (stage.Hovered() || a.playback.seeking)
+	stage.Children(func() {
+		switch {
+		case a.playback.id == m.ID && a.playback.video != nil:
+			ui.Video(c, a.playback.video).Fill().Fit(ui.Contain)
+		case m.Source == "screenshot":
+			if picture := a.stagePicture(m); picture != nil {
+				ui.Image(c, picture).Fit(ui.Contain).Fill()
+			} else {
+				ui.Icon(c, iconImage).FontSize(28).TextColor(onMedia()).Opacity(0.6)
+			}
+		case !m.HasVideo:
+			ui.Icon(c, iconWaveform).FontSize(28).TextColor(onMedia()).Opacity(0.6)
+		case a.playback.loading && a.playback.id == m.ID:
+			ui.Column(c).Center().Gap(8).Children(func() {
+				spinner(c, t, a.tr("Loading"), 20).TextColor(onMedia())
+				ui.Text(c, a.tr("Loading…")).FontSize(12).TextColor(onMedia())
+			})
+		default:
+			picture := a.stagePicture(m)
+			if picture != nil {
+				ui.Image(c, picture).Fit(ui.Contain).Fill()
+			}
+			play := ui.ButtonBase(c).Label(a.tr("Play")).Tooltip(a.tr("Play in Ottr")).Size(56, 56).
+				Radius(28).Center().Background(ui.RGBA(255, 255, 255, 0.14)).Cursor(ui.CursorPointer)
+			if picture != nil {
+				play.Attach(ui.AnchorCenter, ui.AnchorCenter)
+			}
+			play.Children(func() { ui.Icon(c, iconPlay).FontSize(24).TextColor(onMedia()) })
+			if play.Hovered() {
+				play.Background(ui.RGBA(255, 255, 255, 0.24))
+			}
+			if play.Clicked() {
+				a.togglePlayback(m)
+			}
+		}
+		if controls {
+			ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).Padding(36, 12, 8, 12).Gap(2).
+				Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.7), 180).Children(func() {
+				a.playbackSeekSlider(c, t, m)
+				a.playbackControls(c, t, m, stage.Bounds().W)
+			})
+		}
+	})
+}
+
+// overlayButton is a 32px icon over the picture, in white; on marks a switch
+// that is set.
+func overlayButton(c *ui.Context, icon *ui.SVG, label string, on bool, onClick func()) ui.Element {
+	b := kit.ButtonShell(c, label).Size(32, 32)
+	switch {
+	case on:
+		b.Background(ui.RGBA(255, 255, 255, 0.24))
+	case b.Hovered():
+		b.Background(ui.RGBA(255, 255, 255, 0.16))
+	}
+	b.Children(func() { ui.Icon(c, icon).FontSize(17).TextColor(onMedia()) })
+	if b.Clicked() && onClick != nil {
+		onClick()
+	}
+	return b
+}
+
+// playbackControls is the transport over the picture: play, ten seconds back
+// and on, the clock, and on the right the translation under lines, mute and
+// the volume, and full screen. width is the picture's, as last laid out: a
+// narrow one keeps play, the position, the sound and full screen, which fit.
+func (a *App) playbackControls(c *ui.Context, t *ui.Theme, m library.Media, width float32) {
+	p := pal(t)
+	compact := width > 0 && width < 440
+	ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
 		label, icon := a.tr("Play"), iconPlay
 		if a.playback.id == m.ID && a.playbackPlaying() {
 			label, icon = a.tr("Pause"), iconPause
 		}
-		play := ui.ButtonBase(c).Label(label).Tooltip(label).Size(36, 36).Radius(18).Center().
-			Background(p.Btn).TextColor(p.BtnInk).Cursor(ui.CursorPointer)
+		play := kit.ButtonShell(c, label).Size(36, 36).Background(p.Btn).TextColor(p.BtnInk)
 		play.Children(func() { ui.Icon(c, icon).FontSize(16) })
 		if play.Clicked() {
 			a.togglePlayback(m)
 		}
 		ui.Box(c).Width(4)
-		kit.IconButton(c, t, iconSkipBack, a.tr("Back 10 seconds"), func() {
-			a.seekPlayback(m, a.playbackPosition(m)-10*time.Second)
-		})
-		kit.IconButton(c, t, iconSkipForward, a.tr("Forward 10 seconds"), func() {
-			a.seekPlayback(m, a.playbackPosition(m)+10*time.Second)
-		})
-		ui.Row(c).Gap(6).Padding(0, 8).AlignItems(ui.Center).Shrink(0).Children(func() {
+		if !compact {
+			overlayButton(c, iconSkipBack, a.tr("Back 10 seconds"), false, func() {
+				a.seekPlayback(m, a.playbackPosition(m)-10*time.Second)
+			})
+			overlayButton(c, iconSkipForward, a.tr("Forward 10 seconds"), false, func() {
+				a.seekPlayback(m, a.playbackPosition(m)+10*time.Second)
+			})
+		}
+		ui.Row(c).Gap(6).Padding(0, 6).AlignItems(ui.Center).Shrink(0).Children(func() {
 			mono(ui.Text(c, fmtDuration(a.playbackPosition(m).Milliseconds()))).FontSize(13).
-				FontWeight(500).TextColor(p.Label)
-			ui.Text(c, "/").FontSize(13).TextColor(p.Label4)
-			mono(ui.Text(c, fmtDuration(m.DurationMs))).FontSize(13).TextColor(p.Label3)
+				FontWeight(500).TextColor(onMedia())
+			if !compact {
+				ui.Text(c, "/").FontSize(13).TextColor(onMedia()).Opacity(0.5)
+				mono(ui.Text(c, fmtDuration(m.DurationMs))).FontSize(13).TextColor(onMedia()).Opacity(0.75)
+			}
 		})
 		ui.Spacer(c)
-		if len(a.segs) > 0 {
-			captions := kit.IconButton(c, t, iconCaptions, a.tr("Show translation"), func() {
+		if len(a.segs) > 0 && !compact {
+			overlayButton(c, iconCaptions, a.tr("Show translation"), a.showTranslation, func() {
 				a.setTranslationVisible(m, !a.showTranslation)
 			})
-			if a.showTranslation {
-				captions.Background(p.Hover).TextColor(p.Label)
-			}
 		}
 		volumeIcon, volumeLabel := iconSpeaker, a.tr("Mute")
 		if a.muted {
 			volumeIcon, volumeLabel = iconVolumeX, a.tr("Unmute")
+		} else if a.level() == 0 {
+			volumeIcon = iconVolumeX
 		}
-		kit.IconButton(c, t, volumeIcon, volumeLabel, a.toggleMute)
-		kit.IconButton(c, t, iconFullscreen, a.tr("Enter full screen"), func() {
-			if a.win != nil {
-				a.win.ToggleFullScreen()
-			}
-		})
-		more := kit.IconButton(c, t, iconMoreH, a.tr("More actions"), nil)
-		more.Menu(func(mn *ui.Menu) {
-			if mn.Item(a.tr("Show the file")).Chosen() {
-				mygo.Shell.ShowItemInFolder(m.Path)
-			}
-		})
+		overlayButton(c, volumeIcon, volumeLabel, false, a.toggleMute)
+		sliderWidth := float32(72)
+		if compact {
+			sliderWidth = 56
+		}
+		a.volumeSlider(c, sliderWidth)
+		if a.videoFull {
+			overlayButton(c, iconExitFull, a.tr("Exit full screen"), false, a.exitFullScreen)
+		} else {
+			overlayButton(c, iconFullscreen, a.tr("Enter full screen"), false, a.enterFullScreen)
+		}
 	})
 }
 
+// toggleMute silences the player, or gives it its level back.
 func (a *App) toggleMute() {
 	a.muted = !a.muted
-	// Engine video plays its own sound, outside the audio mixer the global
-	// volume reaches; mute it on the player itself.
-	if a.playback.video != nil {
-		a.playback.video.SetMuted(a.muted)
+	a.applyVolume()
+}
+
+// level is the player's volume, 0 to 1: full until the slider sets it.
+func (a *App) level() float64 {
+	if !a.volumeSet {
+		return 1
 	}
+	return a.volume
+}
+
+// setVolume sets the player's level; turning it up also unmutes.
+func (a *App) setVolume(v float64) {
+	a.volume, a.volumeSet = min(max(v, 0), 1), true
+	if a.volume > 0 {
+		a.muted = false
+	}
+	a.applyVolume()
+}
+
+// applyVolume hands the level and the mute to the player open. Engine video
+// plays its own sound, outside the audio mixer, so each player is told
+// itself; the mixer's global volume is left alone.
+func (a *App) applyVolume() {
+	if a.playback.video != nil {
+		a.playback.video.SetVolume(a.level()).SetMuted(a.muted)
+	}
+	if a.playback.audio != nil {
+		level := a.level()
+		if a.muted {
+			level = 0
+		}
+		a.playback.audio.SetVolume(level)
+	}
+}
+
+// volumeSlider is the player's level beside the speaker: white over the
+// picture, and empty while muted.
+func (a *App) volumeSlider(c *ui.Context, width float32) {
+	level := a.level()
+	slider := ui.SliderBase(c, &level, 0, 1).Label(a.tr("Volume")).Width(width).Height(16).Shrink(0).
+		Margin(0, 6, 0, 0).Cursor(ui.CursorPointer)
+	shown := float32(level)
 	if a.muted {
-		audio.SetVolume(0)
-	} else {
-		audio.SetVolume(1)
+		shown = 0
+	}
+	slider.Draw(func(pt *ui.Painter, r ui.Rect) {
+		y := r.Y + r.H/2 - 2
+		pt.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: 4}, ui.RGBA(255, 255, 255, 0.3), 2)
+		pt.Fill(ui.Rect{X: r.X, Y: y, W: r.W * shown, H: 4}, ui.RGB(255, 255, 255), 2)
+		pt.Fill(ui.Rect{X: r.X + r.W*shown - 5, Y: r.Y + r.H/2 - 5, W: 10, H: 10}, ui.RGB(255, 255, 255), 5)
+	})
+	if slider.Changed() {
+		a.setVolume(level)
 	}
 }
 
@@ -397,7 +502,7 @@ func (a *App) playbackSeekSlider(c *ui.Context, t *ui.Theme, m library.Media) {
 			if x1 <= x0 {
 				continue
 			}
-			pt.Fill(ui.Rect{X: x0, Y: y, W: x1 - x0, H: 4}, p.Fill, 2)
+			pt.Fill(ui.Rect{X: x0, Y: y, W: x1 - x0, H: 4}, ui.RGBA(255, 255, 255, 0.3), 2)
 			played := min(r.X+r.W*fraction, x1)
 			if played > x0 {
 				pt.Fill(ui.Rect{X: x0, Y: y, W: played - x0, H: 4}, p.Accent, 2)
@@ -416,4 +521,39 @@ func (a *App) playbackSeekSlider(c *ui.Context, t *ui.Theme, m library.Media) {
 	if a.playback.seeking && !slider.Pressed() {
 		a.seekPlayback(m, time.Duration(a.playback.seekSeconds*float64(time.Second)))
 	}
+}
+
+// stagePicture is the still the player shows before it plays: the poster at
+// its own size once it has loaded, the card's thumbnail until then.
+func (a *App) stagePicture(m library.Media) *ui.Bitmap {
+	if a.posterID == m.ID && a.poster != nil {
+		return a.poster
+	}
+	return a.thumbs[m.ID]
+}
+
+// posterWidth bounds the player's still: enough for full-screen 1080p, and no
+// 4K frame held in memory for it.
+const posterWidth = 1920
+
+// ensurePoster decodes the open media's still once, in the background, at its
+// own size up to posterWidth: the card's thumbnail is 320px wide, and
+// stretched over the player it blurs.
+func (a *App) ensurePoster(m library.Media) {
+	if a.posterID == m.ID || m.Source != "screenshot" && !m.HasVideo {
+		return
+	}
+	a.posterID, a.poster = m.ID, nil
+	go func() {
+		img := stillOf(m)
+		if img == nil {
+			return
+		}
+		picture := scaleToWidth(img, posterWidth)
+		a.update(func() {
+			if a.posterID == m.ID {
+				a.poster = ui.NewBitmap(picture)
+			}
+		})
+	}()
 }

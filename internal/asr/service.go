@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"ottr/internal/jobs"
 	"ottr/internal/library"
 	"ottr/internal/models"
+	"ottr/internal/settings"
 )
 
 // TranscriptReady is broadcast when a media file finishes transcribing.
@@ -90,7 +92,7 @@ func (s *Service) Get(mediaID int64) (Transcript, error) {
 	if err := rows.Err(); err != nil {
 		return Transcript{}, err
 	}
-	tr.SpeakerNames, err = s.speakerNames()
+	tr.SpeakerNames, err = s.speakerNames(mediaID)
 	return tr, err
 }
 
@@ -325,7 +327,27 @@ func (s *Service) saveTranscript(mediaID int64, segments []Segment) error {
 	if _, err := tx.Exec(`UPDATE media SET transcript_status = 'done' WHERE id = ?`, mediaID); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.saveSubtitles(db, mediaID, segments)
+	return nil
+}
+
+// saveSubtitles also writes a finished transcript as .srt beside its video,
+// with its name, unless that is turned off. The transcript is saved already,
+// so a file that cannot be written is logged, not a failed transcription.
+func (s *Service) saveSubtitles(db *sql.DB, mediaID int64, segments []Segment) {
+	if !settings.SubtitlesOn(settings.Lookup(db, settings.SubtitlesWithVideo)) || s.lib == nil {
+		return
+	}
+	m, err := s.lib.Get(mediaID)
+	if err == nil && m.Path != "" {
+		err = os.WriteFile(library.SubtitlePath(m.Path, ".srt"), []byte(FormatSRT(segments)), 0o644)
+	}
+	if err != nil {
+		log.Printf("save the subtitles of media %d: %v", mediaID, err)
+	}
 }
 
 // Export prompts the user to save the transcript as SRT, VTT or TXT.
@@ -347,7 +369,7 @@ func (s *Service) ExportWith(ctx context.Context, mediaID int64, format string, 
 	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 		Parent:      mygo.CallerWindow(ctx),
 		Title:       "Export Transcript",
-		DefaultPath: m.Name + "." + ext,
+		DefaultPath: exportPath(m.Path, m.Name+"."+ext),
 		Filters: []mygo.FileFilter{
 			{Name: strings.ToUpper(ext) + " Files", Extensions: []string{ext}},
 		},
@@ -375,4 +397,13 @@ func (s *Service) ExportTo(mediaID int64, format string, opts ExportOptions, pat
 		return fmt.Errorf("write transcript file: %w", err)
 	}
 	return nil
+}
+
+// exportPath is where an export's save dialog opens with name: the folder
+// of the video, where its subtitles are saved.
+func exportPath(mediaPath, name string) string {
+	if mediaPath == "" {
+		return name
+	}
+	return filepath.Join(filepath.Dir(mediaPath), name)
 }

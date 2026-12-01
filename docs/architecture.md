@@ -11,8 +11,9 @@ cmd/studio/main.go         composition root: opens the database, builds the view
             capture/       capture.Backend + platform backends (cgo), recording session, preview
             media/         ffprobe probing
             asr/           sherpa-onnx through cgo (native/), PCM conversion, segmentation, export
-            translate/     online translation clients, bilingual alignment, export
-            summary/       remote LLM call, structured summary, Markdown
+            translate/     translators (Index-Translate, Google, Bing, AI providers), alignment, export
+            providers/     the AI providers translation and summaries share
+            summary/       an AI provider's call, structured summary, Markdown
             models/        model + binary discovery and validation
             jobs/          background work: state, progress, error, cancellation
             storage/       SQLite open + migration runner
@@ -81,7 +82,7 @@ One native window holds everything; it changes shape with its width (1280 wide,
 | Recording page (`recordingPage`, while a recording runs) | the whole window in the item page's shell: the REC strip and the file being written on one line, Pause/Stop, the live picture in the stage, the choices (source, the two sounds, the model) as rows with their selects, and every line of the live transcript with its translation on the right |
 | Session page (`sessionPage`) | the way back, the name with `Show file` and `Delete`, the player stage, the fact strip, and the Transcript/Summary tabs — on a fresh recording the transcript is the live text, with `Transcribe again` for the full pass |
 | Settings (`settingsPage`) | the section chosen in the sidebar: the model, the AI endpoint and prompts, the speaker library, or the look |
-| First run (`onboardingPage`) | before a model is installed: the three models with their download, Later, and the models folder |
+| First run (`onboardingPage`) | before a model is installed: the supported models with their download, Later, and the models folder |
 
 The wide window lays the sidebar, the library and the 360 px capture panel side by
 to side; from 900 px the sidebar becomes the rail and one page shows at a time; at

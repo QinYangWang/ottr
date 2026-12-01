@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -18,13 +19,15 @@ import (
 	"ottr/internal/jobs"
 	"ottr/internal/library"
 	"ottr/internal/models"
+	"ottr/internal/native/kit"
+	"ottr/internal/providers"
 	"ottr/internal/storage"
 	"ottr/internal/summary"
 	"ottr/internal/translate"
 )
 
 // TestPreview draws the window to PNG files named as docs/design/screens is,
-// so that each can be laid beside the Doop frame it mirrors. It is off unless
+// so that a change can be compared before and after. It is off unless
 // OTTR_PREVIEW names the folder to write them to.
 func TestPreview(t *testing.T) {
 	dir := os.Getenv("OTTR_PREVIEW")
@@ -47,12 +50,20 @@ func TestPreview(t *testing.T) {
 	}
 	a, ids, db := previewApp(t)
 	sync := ids["Weekly product sync"]
+	look := kit.Current // this platform's look; the -mac and -fluent shots draw both
+	defer kit.SetLook(look)
 
+	var hover [2]float32 // where the pointer rests, when a shot needs it
 	shoot := func(name string, view func(*ui.Context), w, h int, dark bool) {
 		t.Helper()
 		tt := ui.NewTester(view, w, h)
 		tt.SetTitleBar(ui.TitleBar{Height: TitleBarHeight, Right: 138})
-		tt.SetDark(dark)
+		// Dark is the designed look; OTTR_PREVIEW_LIGHT=1 renders the light one.
+		tt.SetDark(dark || os.Getenv("OTTR_PREVIEW_LIGHT") == "")
+		if hover[0] > 0 {
+			tt.Frame()
+			tt.Move(hover[0], hover[1])
+		}
 		for i := 0; i < 14; i++ {
 			tt.Advance(80 * time.Millisecond)
 			tt.Frame()
@@ -71,9 +82,36 @@ func TestPreview(t *testing.T) {
 	// The recorder and its library.
 	a.closeDetail()
 	shoot("01-library", a.view, WideWidth, WideHeight, false)
+	kit.SetLook(kit.LookMac)
+	shoot("01-library-mac", a.view, WideWidth, WideHeight, false)
+	kit.SetLook(kit.LookFluent)
+	shoot("01-library-fluent", a.view, WideWidth, WideHeight, false)
+	kit.SetLook(look)
 	a.subtitlesOpen = true
 	shoot("24-live-subtitles", a.view, WideWidth, WideHeight, false)
+	shoot("24b-live-subtitles-900", a.view, 900, 620, false)
+	shoot("24c-live-subtitles-420", a.view, CompactWidth, CompactHeight, false)
 	a.subtitlesOpen = false
+	// The overlay with a line heard and translated: at rest, the text alone,
+	// and with the pointer over it, on its plate under the dock.
+	a.late = []liveLine{{utterance: 1, text: "月にはね、うさぎがいるんだって。", final: true}}
+	a.liveTrans = map[int64]liveTranslation{1: {text: "月にはね、うさぎがいるんだって。", translated: "They say there's a rabbit living on the moon."}}
+	a.liveTranslate = true
+	// The overlay covers a screen's work area; these show it at 1280 by 720.
+	shoot("26-overlay-rest", a.overlayView, 1280, 720, false)
+	a.ov.hover = true
+	shoot("26b-overlay-hover", a.overlayView, 1280, 720, false)
+	// A dock menu draws in the window like the other dropdown buttons'; its
+	// button stays lit.
+	a.ov.spokenMenu = true
+	shoot("26d-overlay-menu", a.overlayView, 1280, 720, false)
+	a.ov.spokenMenu = false
+	a.ov.hover = false
+	a.setSubtitlesLocked(true)
+	a.ov.peek = true
+	shoot("26c-overlay-locked-peek", a.overlayView, 1280, 720, false)
+	a.setSubtitlesLocked(false)
+	a.late, a.liveTrans, a.liveTranslate = nil, nil, false
 	a.recorderOpen = true
 	shoot("02-new-recording", a.view, WideWidth, WideHeight, false)
 	shoot("03-new-recording-dark", a.view, WideWidth, WideHeight, true)
@@ -95,11 +133,26 @@ func TestPreview(t *testing.T) {
 		2: {text: a.late[1].text, translated: "我来做，明天上午和你结对。"},
 	}
 	// The recorder is not running, so the view must not mirror it.
-	still := func(c *ui.Context) { a.frame(c, a.applyTheme(c)) }
+	still := func(c *ui.Context) {
+		th := a.applyTheme(c)
+		a.drain()
+		a.frame(c, th)
+	}
+	a.captionsOpen = true
+	feed := a.recordingLevels()
+	for i := 0; i < audioWaveSamples; i++ {
+		feed("mic", previewLevel(i, false))
+		feed("system", previewLevel(i, true))
+	}
 	shoot("04-recording", still, WideWidth, WideHeight, false)
+	kit.SetLook(kit.LookMac)
+	shoot("04-recording-mac", still, WideWidth, WideHeight, false)
+	kit.SetLook(kit.LookFluent)
+	shoot("04-recording-fluent", still, WideWidth, WideHeight, false)
+	kit.SetLook(look)
 	shoot("05-recording-dark", still, WideWidth, WideHeight, true)
 	shoot("20b-recording-420", still, CompactWidth, CompactHeight, false)
-	a.recorderOpen = false
+	a.recorderOpen, a.captionsOpen = false, false
 	a.recording, a.late, a.liveTrans = false, nil, nil
 	a.recName, a.modelList, a.modelInUse = "", nil, ""
 
@@ -150,6 +203,12 @@ func TestPreview(t *testing.T) {
 	}
 	open()
 	shoot("06-playback", a.view, WideWidth, WideHeight, false)
+	hover = [2]float32{700, 300} // over the picture: its controls show
+	shoot("06b-playback-controls", a.view, WideWidth, WideHeight, false)
+	a.videoFull = true // the player alone, as full screen shows it
+	shoot("06c-playback-full-screen", a.view, WideWidth, WideHeight, false)
+	a.videoFull = false
+	hover = [2]float32{}
 	shoot("07-playback-dark", a.view, WideWidth, WideHeight, true)
 	a.tab = tabSummary
 	shoot("08-summary", a.view, WideWidth, WideHeight, false)
@@ -186,17 +245,40 @@ func TestPreview(t *testing.T) {
 	a.recorderOpen = false
 
 	// Settings, in the main window.
+	a.DataPath = filepath.Join(filepath.Dir(a.Rec.Dir), "ottr.db")
 	a.loadedProvider = true
-	a.provider = providerSettings{
-		BaseURL: "https://api.deepseek.com/v1", Model: "deepseek-chat", APIKey: "sk-preview",
-		TranslatePrompt: translate.DefaultPrompt, SummaryPrompt: summary.DefaultPrompt,
+	a.provider = providerSettings{TranslatePrompt: translate.DefaultPrompt, SummaryPrompt: summary.DefaultPrompt}
+	a.providerSaved = a.provider // as read: nothing to save
+	a.loadedTrans = true
+	a.transCfg = translate.Settings{Provider: translate.ProviderIndex, Prompt: translate.DefaultPrompt}
+	a.aiList = []providers.AI{
+		{ID: "ai1", Name: "DeepSeek", BaseURL: "https://api.deepseek.com/v1", APIKey: "sk-preview", Model: "deepseek-chat"},
+		{ID: "ai2", Name: "Ollama", BaseURL: "http://localhost:11434/v1", Model: "qwen2.5:7b"},
 	}
-	for i, name := range []string{"12-settings-appearance", "13-settings-transcription", "14-settings-provider", "15-settings-speakers"} {
+	a.sumCfg = summary.Settings{Provider: "ai1", Prompt: summary.DefaultPrompt}
+	for i, name := range []string{"12-settings-appearance", "13-settings-transcription", "14-settings-translate", "15-settings-speakers"} {
 		a.settingsTab = i
 		a.settingsOpen = true
 		shoot(name, a.view, WideWidth, WideHeight, false)
 	}
+	a.settingsTab = 2
+	shoot("14e-settings-translate-whole", a.view, WideWidth, 1500, false)
+	preset, _ := providers.PresetOf("https://openrouter.ai/api/v1")
+	a.openPresetForm(preset) // connecting asks nothing until Fetch models
+	shoot("14f-settings-translate-connect", a.view, WideWidth, WideHeight, false)
+	a.providerForm.APIKey = "sk-preview"
+	a.providerForm.Model = "openai/gpt-4o"
+	a.providerModels = []string{"openai/gpt-4o", "anthropic/claude-sonnet-4", "qwen/qwen3-32b"}
+	a.providerModelsBusy = false
+	shoot("14b-settings-translate-add", a.view, WideWidth, 1500, false)
+	shoot("14c-settings-translate-900", a.view, 900, 620, false)
+	shoot("14d-settings-translate-420", a.view, CompactWidth, CompactHeight, false)
+	a.providerForm, a.providerFormOpen = providers.AI{}, false
+	a.settingsTab = 0
 	a.settingsOpen = false
+	a.sidebarToggled = true
+	shoot("01b-library-no-sidebar", a.view, WideWidth, WideHeight, false)
+	a.sidebarToggled = false
 
 	// First run, with no model installed: the page that asks for one.
 	a.onboarding, a.modelLoaded = true, true
@@ -355,7 +437,15 @@ func previewApp(t *testing.T) (*App, map[string]int64, *sql.DB) {
 	a.pickSource()
 	a.speakers = []capture.AudioDevice{{ID: "speakers", Name: "Speakers (Realtek Audio)"}}
 	a.microphones = []capture.AudioDevice{{ID: "microphone", Name: "Microphone (USB Audio)"}}
-	a.speaker = a.speakers[0]
+	a.speaker, a.microphone = a.speakers[0], a.microphones[0]
+	// The level histories draw a fixed speech-like pattern: the render shows
+	// their look, not a device.
+	a.Monitor = func(loopback bool, _ string, emit func(float32)) (func(), error) {
+		for i := 0; i < audioWaveSamples; i++ {
+			emit(previewLevel(i, loopback))
+		}
+		return func() {}, nil
+	}
 	a.preview = ui.NewBitmap(deskPicture())
 	a.previewW, a.previewH = 1280, 720
 	// Posters of their own: the files are not there to decode.
@@ -420,4 +510,14 @@ func callPicture() image.Image {
 		}
 	}
 	return img
+}
+
+// previewLevel is the preview's level i: syllables rising and falling, the
+// system audio steadier than the voice.
+func previewLevel(i int, system bool) float32 {
+	if system {
+		return float32(0.05 + 0.04*math.Sin(float64(i)*0.45) + 0.03*math.Sin(float64(i)*1.7))
+	}
+	v := math.Sin(float64(i)*0.55) * math.Sin(float64(i)*0.13+0.4)
+	return float32(max(0, 0.18*v*v+0.02*math.Sin(float64(i)*2.3)))
 }

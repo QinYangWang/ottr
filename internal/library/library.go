@@ -317,6 +317,11 @@ func (s *Service) Remove(id int64, withFile bool) error {
 		if err := os.Remove(PosterPath(m.Path)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("record removed, but deleting its poster failed: %w", err)
 		}
+		for _, sub := range subtitlesOf(m.Path) {
+			if err := os.Remove(sub); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("record removed, but deleting its subtitles failed: %w", err)
+			}
+		}
 	}
 	Changed.Broadcast(struct{}{})
 	return nil

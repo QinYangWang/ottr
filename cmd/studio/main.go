@@ -4,6 +4,7 @@ package main
 import (
 	"log"
 	"path/filepath"
+	"runtime"
 
 	"github.com/egoist/mygo"
 
@@ -56,8 +57,9 @@ func main() {
 	}
 
 	app := &native.App{
-		Listen: listen,
-		Lib: lib, Rec: rec, ASR: asrSvc, Trans: trSvc, Sum: sumSvc, Jobs: js, MM: mm,
+		Listen:  listen,
+		Monitor: capture.MonitorAudio,
+		Lib:     lib, Rec: rec, ASR: asrSvc, Trans: trSvc, Sum: sumSvc, Jobs: js, MM: mm,
 		Preview: capture.NewPreviewer(backend), // the picture of a source, before recording
 		Prefs:   prefs,
 	}
@@ -68,9 +70,15 @@ func main() {
 			log.Fatalf("user data dir: %v", err)
 		}
 		mm.SetDirs(filepath.Join(dir, "models"), filepath.Join(dir, "bin"))
-		db, err := storage.Open(filepath.Join(dir, "ottr.db"))
+		// The database is in dir unless it was moved (Settings ▸ General);
+		// the start on a moved one deletes the file it was moved from.
+		dbPath := storage.DatabasePath(dir)
+		db, err := storage.Open(dbPath)
 		if err != nil {
 			log.Fatalf("open database: %v", err)
+		}
+		if err := storage.AfterStart(dir, dbPath); err != nil {
+			log.Printf("delete the database a move left behind: %v", err)
 		}
 		lib.Open(db)
 		asrSvc.Open(db)
@@ -80,10 +88,20 @@ func main() {
 		mm.Open(db)
 		prefs.Open(db)
 		rec.Dir = filepath.Join(dir, "recordings")
+		if chosen := prefs.Get(settings.RecordingsDir); chosen != "" {
+			rec.Dir = chosen
+		}
+		app.DataPath = dbPath
+		app.MoveData = func(to string) (string, error) { return storage.MoveData(db, dir, dbPath, to) }
 
 		// The look chosen last, before the window exists, so that it starts in
 		// it.
-		mygo.Theme.SetSource(mygo.ThemeSource(prefs.Get(settings.Theme)))
+		// Dark is the designed look: it is the one used until another is chosen.
+		source := prefs.Get(settings.Theme)
+		if source == "" {
+			source = "dark"
+		}
+		mygo.Theme.SetSource(mygo.ThemeSource(source))
 		// The paper of the palette (kit.Palette), so that the first frame
 		// does not flash a different ground.
 		background := "#F3F4F5"
@@ -95,15 +113,24 @@ func main() {
 			Title: "Ottr",
 			// The view draws its own title bar in the strip the window
 			// controls sit in (native.titleBar).
-			TitleBarStyle:   mygo.TitleBarHidden,
-			TitleBarHeight:  native.TitleBarHeight,
-			Width:           native.WideWidth,
-			Height:          native.WideHeight,
-			MinWidth:        380,
-			MinHeight:       560,
-			BackgroundColor: background,
-			Content:         native.View(app),
+			TitleBarStyle:  mygo.TitleBarHidden,
+			TitleBarHeight: native.TitleBarHeight,
+			// macOS: the traffic lights on the toolbar row, left of the wordmark.
+			TrafficLightPosition: &mygo.Point{X: 22, Y: 26},
+			// Windows and Linux: Ottr draws its own window buttons in the toolbar.
+			HideWindowButtons: runtime.GOOS != "darwin",
+			Width:             native.WideWidth,
+			Height:            native.WideHeight,
+			MinWidth:          380,
+			MinHeight:         560,
+			BackgroundColor:   background,
+			Content:           native.View(app),
 		})
+		// The exe built by mygo build carries the icon; a `go run` one does
+		// not, so the window sets its own (title bar, taskbar).
+		if err := win.SetIcon(native.AppIcon); err != nil {
+			log.Printf("icon: %v", err)
+		}
 		app.Begin(win)
 	})
 	if err := mygo.App.Run(); err != nil {

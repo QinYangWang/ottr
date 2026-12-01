@@ -1,7 +1,9 @@
 package native
 
 import (
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -41,18 +43,27 @@ func (a *App) loadDetails() {
 	}()
 }
 
-// shortDir names a folder by its last two parts, the way the design writes
-// it: "Ottr › recordings".
-func shortDir(dir string) string {
-	if dir == "" {
+// displayPath is a path as this system writes it: whole and with
+// backslashes on Windows (C:\Users\me\Videos), and with the home folder
+// written ~ on macOS and Linux (~/Movies/Ottr).
+func displayPath(path string) string {
+	home, _ := os.UserHomeDir()
+	return displayPathFor(runtime.GOOS, home, path)
+}
+
+// displayPathFor is displayPath on goos, for the home folder home.
+func displayPathFor(goos, home, path string) string {
+	if path == "" {
 		return "—"
 	}
-	dir = filepath.Clean(dir)
-	parts := strings.FieldsFunc(dir, func(r rune) bool { return r == '/' || r == '\\' })
-	if len(parts) > 2 {
-		parts = parts[len(parts)-2:]
+	if goos == "windows" {
+		return strings.ReplaceAll(path, "/", `\`)
 	}
-	return strings.Join(parts, " › ")
+	path, home = filepath.ToSlash(path), strings.TrimRight(filepath.ToSlash(home), "/")
+	if home != "" && (path == home || strings.HasPrefix(path, home+"/")) {
+		return "~" + path[len(home):]
+	}
+	return path
 }
 
 // dayGroup is the heading a recording is listed under: Today, Yesterday, or

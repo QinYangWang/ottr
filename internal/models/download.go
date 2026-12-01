@@ -2,6 +2,7 @@ package models
 
 import (
 	"archive/tar"
+	"bufio"
 	"compress/bzip2"
 	"context"
 	"crypto/sha256"
@@ -67,6 +68,30 @@ func SupportedModels() []Supported {
 	return out
 }
 
+// supportedByID is the pinned entry a model folder is named for.
+func supportedByID(id string) (Supported, bool) {
+	for _, s := range supported {
+		if s.ID == id {
+			return s, true
+		}
+	}
+	return Supported{}, false
+}
+
+// ownerOf is the pinned entry a copy on disk belongs to: the one its folder is
+// named for, else the first of its family (a copy installed by hand).
+func ownerOf(info Info) string {
+	if s, ok := supportedByID(info.ID); ok && s.Kind == info.Kind {
+		return s.ID
+	}
+	for _, s := range supported {
+		if s.Kind == info.Kind {
+			return s.ID
+		}
+	}
+	return ""
+}
+
 // Offer is one supported model as the settings page shows it: the copy on
 // disk when there is one, else what a download would fetch.
 type Offer struct {
@@ -82,19 +107,21 @@ type Offer struct {
 }
 
 // Available lists every supported model in catalog order: each copy on disk as
-// its own offer, and the size still to download for a family with none.
+// its own offer under the entry it belongs to (ownerOf), and the size still to
+// download for an entry with none.
 func (m *Manager) Available() []Offer {
 	list, _ := m.ListModels()
-	byKind := make(map[string][]Info, len(list))
+	byEntry := make(map[string][]Info, len(list))
 	for _, info := range list {
 		if info.Installed {
-			byKind[info.Kind] = append(byKind[info.Kind], info)
+			owner := ownerOf(info)
+			byEntry[owner] = append(byEntry[owner], info)
 		}
 	}
 	selected := m.SelectedDir()
 	var out []Offer
 	for _, s := range supported {
-		copies := byKind[s.Kind]
+		copies := byEntry[s.ID]
 		if len(copies) == 0 {
 			out = append(out, Offer{ID: s.ID, Name: s.Name, Detail: s.Detail, Kind: s.Kind, DownloadSize: s.Size})
 			continue
@@ -122,8 +149,14 @@ func (m *Manager) Available() []Offer {
 	return out
 }
 
-// Download installs one supported model from its pinned archive, reporting how
-// much of it has arrived as a fraction.
+// InstallUnpacksAt is the fraction of an install's progress the archive
+// arriving takes; the rest is checking it and unpacking it, which on the big
+// models is a real piece of the wait.
+const InstallUnpacksAt = 0.9
+
+// Download installs one supported model from its pinned archive, reporting
+// how far the whole install — fetching, checking and unpacking — has come as
+// a fraction.
 func (m *Manager) Download(ctx context.Context, id string, progress func(float64)) error {
 	for _, s := range supported {
 		if s.ID == id {
@@ -147,6 +180,11 @@ func (m *Manager) Install(ctx context.Context, s Supported, progress func(float6
 	if _, err := os.Stat(target); err == nil {
 		return fmt.Errorf("%s is already installed", s.Name)
 	}
+	report := func(p float64) {
+		if progress != nil {
+			progress(p)
+		}
+	}
 
 	archive, err := os.CreateTemp(dir, ".download-*.tar.bz2")
 	if err != nil {
@@ -154,7 +192,10 @@ func (m *Manager) Install(ctx context.Context, s Supported, progress func(float6
 	}
 	defer os.Remove(archive.Name())
 	hash := sha256.New()
-	if err := fetch(ctx, s.URL, io.MultiWriter(archive, hash), s.Size, progress); err != nil {
+	err = fetch(ctx, s.URL, io.MultiWriter(archive, hash), s.Size, func(p float64) {
+		report(p * InstallUnpacksAt)
+	})
+	if err != nil {
 		archive.Close()
 		return err
 	}
@@ -170,13 +211,21 @@ func (m *Manager) Install(ctx context.Context, s Supported, progress func(float6
 		return err
 	}
 	defer os.RemoveAll(stage)
-	if err := extractTarBz2(archive.Name(), stage); err != nil {
+	report(InstallUnpacksAt)
+	err = extractTarBz2(archive.Name(), stage, func(p float64) {
+		report(InstallUnpacksAt + (1-InstallUnpacksAt)*p)
+	})
+	if err != nil {
 		return fmt.Errorf("%s: %w", s.Name, err)
 	}
 	if _, err := inspectASRDir(stage); err != nil {
 		return fmt.Errorf("%s: %w", s.Name, err)
 	}
-	return os.Rename(stage, target)
+	if err := os.Rename(stage, target); err != nil {
+		return err
+	}
+	report(1)
+	return nil
 }
 
 // fetch copies a URL into w, calling progress with the fraction received.
@@ -220,15 +269,35 @@ func fetch(ctx context.Context, url string, w io.Writer, size int64, progress fu
 	}
 }
 
+// countReader reports how much of r has been read.
+type countReader struct {
+	r    io.Reader
+	read *int64
+}
+
+func (c countReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	*c.read += int64(n)
+	return n, err
+}
+
 // extractTarBz2 unpacks a model archive into dest, dropping the archive's own
-// root folder so the files land where inspectASRDir looks for them.
-func extractTarBz2(path, dest string) error {
+// root folder so the files land where inspectASRDir looks for them, and
+// reports how much of the archive it has worked through as a fraction.
+func extractTarBz2(path, dest string, progress func(float64)) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	tr := tar.NewReader(bzip2.NewReader(f))
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	var read int64
+	in := countReader{bufio.NewReaderSize(f, 1<<20), &read}
+	tr := tar.NewReader(bzip2.NewReader(in))
+	buf := make([]byte, 1<<20)
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
@@ -236,6 +305,9 @@ func extractTarBz2(path, dest string) error {
 		}
 		if err != nil {
 			return err
+		}
+		if progress != nil && info.Size() > 0 {
+			progress(min(float64(read)/float64(info.Size()), 1))
 		}
 		name := filepath.ToSlash(filepath.Clean(hdr.Name))
 		if i := strings.IndexByte(name, '/'); i < 0 {
@@ -263,7 +335,7 @@ func extractTarBz2(path, dest string) error {
 			if err != nil {
 				return err
 			}
-			if _, err := io.Copy(out, tr); err != nil {
+			if _, err := io.CopyBuffer(out, tr, buf); err != nil {
 				out.Close()
 				return err
 			}

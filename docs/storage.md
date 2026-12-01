@@ -25,16 +25,24 @@ state and is retried on next start.
 | `0004_summary.sql` | `summary` |
 | `0005_jobs.sql` | `job` |
 | `0006_settings.sql` | `settings` |
+| `0007_speaker.sql` | `segment.speaker` |
+| `0008_global_speakers.sql` | `speaker` |
+| `0009_speaker_label.sql` | `speaker_label` |
 
 `TestAllTablesExist` asserts all nine tables (including
 `schema_migrations`) exist after a fresh `Open`.
 
 `settings` (`key TEXT PRIMARY KEY, value TEXT`) holds what the user configured:
-`llm_*` for summaries, `trans_*` for translation, `asr_model_dir` for the
+`recordings_dir` and `models_dir` for folders the user chose (Settings ▸ General and
+▸ Transcription), `subtitles_with_video` (`off` stops saving subtitles beside the video), `ai_providers` for the AI providers translation and summaries share (a JSON
+list, keys included), `llm_*` for summaries (`llm_provider` names the AI provider),
+`trans_*` for translation (`trans_provider` names the translator; kept while Google and Bing are not offered: `trans_google_key`,
+`trans_bing_key`, `trans_bing_region`), `live_subtitle_*` for the Live Subtitles
+overlay's text, `asr_model_dir` for the
 chosen speech recognition model, and `ui_theme` for the appearance. A stale
 `ffmpeg_path` row from older builds is ignored: no screen sets it and nothing
 reads it, since a recording no longer needs FFmpeg. The `*_prompt` keys hold the
-instruction templates Settings ▸ Provider shows. It was created lazily by the two services that
+instruction templates Settings ▸ Translate shows. It was created lazily by the two services that
 wrote it; `0006` makes it the migration chain's business, so a schema change
 lives in one file.
 
@@ -63,6 +71,15 @@ Media bytes are **never** stored in SQLite; only the path.
 `transcript(media_id, language, created_at)`;
 `segment(transcript_id, idx, start_ms, end_ms, text)`.
 Indexed by `transcript_id`; cascade delete from `media`.
+
+### speaker / speaker_label
+
+`speaker(id, name, embedding, created_at)` is the library of voices; `segment.speaker`
+holds one of its ids. `speaker_label(media_id, speaker, name)` names a speaker who is no
+voice in the library — every line of a recording transcribed without the diarization
+models is speaker `0` — for that recording only; cascade delete from `media`.
+`RenameSpeakerIn` writes one or the other; a transcript reads the library's names over
+its own.
 
 ### translation / translation_segment
 
@@ -109,3 +126,34 @@ always requires an explicit second action.
   file does not re-apply.
 - `TestAllTablesExist` — schema completeness.
 - Per-service tests exercise real SQL against real temporary databases.
+
+## Where the database lives
+
+The database is `ottr.db` in the user data folder (`%APPDATA%\Ottr`) unless it was
+moved: **Settings ▸ General ▸ Storage ▸ App data ▸ Move…** calls `storage.MoveData`,
+which copies the open database into the new folder as one consistent file
+(`VACUUM INTO`), checks the copy (`PRAGMA quick_check`), and writes
+`location.json` in the user data folder: `dataDir`, the new folder, and
+`deleteAfterStart`, the old file. The database cannot record where it lives itself,
+so that file is read before anything opens (`storage.DatabasePath`). The window
+then offers Restart now; the next start opens the moved database and
+`storage.AfterStart` deletes the old one (with its `-wal` and `-shm`), never the
+one it opened. A moved database whose file is gone falls back to the user data
+folder's. Models and recordings keep their own folders, chosen apart.
+
+## Recordings folder, and subtitles with the video
+
+**Recordings** (Settings ▸ General ▸ Storage) moves the recordings folder:
+`library.MoveFolder` moves every file in it, a rename or a copy each, then points
+the records at their new paths in one transaction; a file that cannot be moved puts
+back those already moved. The folder is saved as `recordings_dir`, which `main`
+gives the recorder at start. It is disabled while a recording runs.
+
+Finished transcripts and translations are also saved beside their video, with the
+video file's name, so that players load them and they share its folder:
+`<video>.srt` and `<video>.<lang>.srt` (`asr.saveSubtitles`, `translate.saveSubtitles`,
+`library.SubtitlePath`). Export's save dialog opens in that folder too. It is on
+unless **Save subtitles with the video** (Settings ▸ General ▸ Storage) is turned
+off. Moving the recordings folder moves them with their videos, and deleting a video
+with its file deletes them. A file that cannot be written is logged: the transcript
+is saved already.

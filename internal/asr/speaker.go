@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 
 	"ottr/internal/asr/native"
@@ -180,28 +181,33 @@ func cosine(a, b []float32) float64 {
 	return dot / math.Sqrt(aa*bb)
 }
 
-func (s *Service) speakerNames() (map[int]string, error) {
+// speakerNames is what a recording's speakers are called: the library's
+// names, and the recording's own for a speaker who is no library voice.
+func (s *Service) speakerNames(mediaID int64) (map[int]string, error) {
 	db, err := s.store()
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(`SELECT id, name FROM speaker`)
+	rows, err := db.Query(`SELECT speaker, name, 0 AS library FROM speaker_label WHERE media_id = ?
+		UNION ALL SELECT id, name, 1 FROM speaker ORDER BY library`, mediaID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := map[int]string{}
 	for rows.Next() {
-		var id int
+		var id, library int
 		var name string
-		if err := rows.Scan(&id, &name); err != nil {
+		if err := rows.Scan(&id, &name, &library); err != nil {
 			return nil, err
 		}
-		out[id] = name
+		out[id] = name // the library's rows come last and win
 	}
 	return out, rows.Err()
 }
 
+// RenameSpeaker renames a library voice on every recording it was heard on.
+// A voice the library does not have is an error, not a rename of nothing.
 func (s *Service) RenameSpeaker(id int, name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -211,7 +217,39 @@ func (s *Service) RenameSpeaker(id int, name string) error {
 	if err != nil {
 		return err
 	}
-	_, err = db.Exec(`UPDATE speaker SET name = ? WHERE id = ?`, name, id)
+	res, err := db.Exec(`UPDATE speaker SET name = ? WHERE id = ?`, name, id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("speaker %d is not in the speaker library", id)
+	}
+	return nil
+}
+
+// RenameSpeakerIn renames a speaker as heard on one recording: a library
+// voice everywhere it was heard, and a speaker who is no voice — every line
+// of a recording transcribed without the diarization models, or a voice since
+// forgotten — on that recording only.
+func (s *Service) RenameSpeakerIn(mediaID int64, speaker int, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return fmt.Errorf("speaker name cannot be empty")
+	}
+	db, err := s.store()
+	if err != nil {
+		return err
+	}
+	var voice int
+	err = db.QueryRow(`SELECT COUNT(*) FROM speaker WHERE id = ?`, speaker).Scan(&voice)
+	if err != nil {
+		return err
+	}
+	if voice > 0 {
+		return s.RenameSpeaker(speaker, name)
+	}
+	_, err = db.Exec(`INSERT INTO speaker_label (media_id, speaker, name) VALUES (?, ?, ?)
+		ON CONFLICT(media_id, speaker) DO UPDATE SET name = excluded.name`, mediaID, speaker, name)
 	return err
 }
 
@@ -224,6 +262,10 @@ type Speaker struct {
 	Recordings int    `json:"recordings"`
 	DurationMs int64  `json:"durationMs"`
 	LastHeard  string `json:"lastHeard,omitempty"` // the newest recording's date
+	// Named is a name given on recordings to a speaker who is no voice — a
+	// recording transcribed without the diarization models. It has no ID and
+	// no voiceprint: it is the recordings that carry that name.
+	Named bool `json:"named,omitempty"`
 }
 
 // Speakers lists the library, the speakers heard on most recordings first.
@@ -256,7 +298,80 @@ func (s *Service) Speakers() ([]Speaker, error) {
 		}
 		out = append(out, sp)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	named, err := s.namedSpeakers()
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, named...)
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Recordings != out[j].Recordings {
+			return out[i].Recordings > out[j].Recordings
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out, nil
+}
+
+// namedSpeakers are the names given on recordings to speakers who are no
+// voice, one per name, with the recordings that carry it.
+func (s *Service) namedSpeakers() ([]Speaker, error) {
+	db, err := s.store()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.Query(`
+		SELECT l.name, COUNT(*), COALESCE(SUM(m.duration_ms), 0), COALESCE(MAX(m.created_at), '')
+		FROM (SELECT DISTINCT media_id, name FROM speaker_label) l
+		JOIN media m ON m.id = l.media_id
+		GROUP BY l.name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Speaker
+	for rows.Next() {
+		sp := Speaker{Named: true}
+		if err := rows.Scan(&sp.Name, &sp.Recordings, &sp.DurationMs, &sp.LastHeard); err != nil {
+			return nil, err
+		}
+		out = append(out, sp)
+	}
 	return out, rows.Err()
+}
+
+// RenameNamed renames a name given on recordings, on every recording that
+// carries it.
+func (s *Service) RenameNamed(old, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return fmt.Errorf("speaker name cannot be empty")
+	}
+	db, err := s.store()
+	if err != nil {
+		return err
+	}
+	res, err := db.Exec(`UPDATE speaker_label SET name = ? WHERE name = ?`, name, old)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("no recording names a speaker %q", old)
+	}
+	return nil
+}
+
+// RemoveNamed forgets a name given on recordings; their lines go back to
+// Speaker N.
+func (s *Service) RemoveNamed(name string) error {
+	db, err := s.store()
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(`DELETE FROM speaker_label WHERE name = ?`, name)
+	return err
 }
 
 // RemoveSpeaker drops one speaker from the library.

@@ -86,7 +86,7 @@ func TestGenerateSummaryWithServer(t *testing.T) {
 	}))
 	defer server.Close()
 
-	cfg := Settings{
+	cfg := Endpoint{
 		BaseURL: server.URL + "/v1",
 		APIKey:  "test-key",
 		Model:   "mock-model",
@@ -117,7 +117,7 @@ func TestGenerateSummaryWithServer(t *testing.T) {
 }
 
 func TestGenerateSummaryRequiresAPIKey(t *testing.T) {
-	cfg := Settings{
+	cfg := Endpoint{
 		BaseURL: "https://api.deepseek.com/v1",
 		APIKey:  "",
 	}
@@ -125,7 +125,7 @@ func TestGenerateSummaryRequiresAPIKey(t *testing.T) {
 		Segments: []asr.Segment{{Text: "Hi"}},
 	}
 	_, err := GenerateSummary(context.Background(), cfg, "Demo", tr)
-	if err == nil || !strings.Contains(err.Error(), "API Key not configured") {
+	if err == nil || !strings.Contains(err.Error(), "has no API key") {
 		t.Fatalf("expected API Key error, got: %v", err)
 	}
 }

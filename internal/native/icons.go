@@ -6,11 +6,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The icons are Lucide's (https://lucide.dev, ISC): 24x24 and drawn with
-// strokes, so that ui.Icon paints them in the color of the text around them.
-// See icons/LICENSE and icons/README.md.
+// The icons are Vadivam's (https://vadivam.praveenjuge.com, MIT, vadivam
+// 0.0.82): 24x24 with Lucide's names, the outline set stroked and the solid
+// set filled, both in currentColor, so that ui.Icon paints them in the color of
+// the text around them. The AI providers' marks are Simple Icons' (CC0, in
+// icons/simple), which ui.Icon paints in the text's color too. See
+// icons/README.md.
 //
-//go:embed icons/*.svg
+//go:embed icons/*.svg icons/vadivam/outline/*.svg icons/vadivam/solid/*.svg icons/simple/*.svg
 var iconFiles embed.FS
 
 func loadIcon(name string) *ui.SVG {
@@ -21,91 +24,126 @@ func loadIcon(name string) *ui.SVG {
 	return ui.MustParseSVG(data)
 }
 
+// outline is one icon of Vadivam's outline set.
+func outline(name string) *ui.SVG { return loadIcon("vadivam/outline/" + name) }
+
+// solid is one icon of Vadivam's solid set, the outline's filled twin.
+func solid(name string) *ui.SVG { return loadIcon("vadivam/solid/" + name) }
+
+// simpleIcon is one brand mark of Simple Icons, by its slug.
+func simpleIcon(slug string) *ui.SVG { return loadIcon("simple/" + slug) }
+
+// iconPair is an icon's pair: the outline drawn by default, and the solid
+// shape drawn while what it stands for is current.
+type iconPair struct{ outline, filled *ui.SVG }
+
+func loadPair(name string) iconPair { return iconPair{outline(name), solid(name)} }
+
+// The icon rail's entries and the recorder bar's menus, outline and solid.
+var (
+	railRecord    = loadPair("video")
+	railSubtitles = loadPair("captions")
+	railPractice  = loadPair("graduation-cap")
+	railMic       = loadPair("mic")
+	railLibrary   = loadPair("library")
+	railSpeakers  = loadPair("users")
+	railSettings  = loadPair("settings")
+
+	barScreen     = loadPair("monitor")
+	barWindow     = loadPair("app-window")
+	barSpeaker    = loadPair("volume-2")
+	barSpeakerOff = loadPair("volume-x")
+	barMicOff     = loadPair("mic-off")
+	barCamera     = loadPair("webcam")
+	barPause      = loadPair("pause")
+	barResume     = loadPair("play")
+
+	// Settings' sections, drawn as the rail draws its entries.
+	settingsGeneral       = loadPair("sliders-horizontal")
+	settingsTranscription = loadPair("audio-lines")
+	settingsTranslate     = loadPair("languages")
+
+	// The record button's solid play and stop.
+	iconStartSolid = solid("play")
+	iconStopSolid  = solid("square")
+)
+
 var (
 	// monitor: a display, for the screen and each monitor.
-	iconScreen = loadIcon("monitor")
-	// app-window: a window of another app.
-	iconWindow = loadIcon("app-window")
+	iconScreen = outline("monitor")
 	// mic and volume-2: the two sounds a recording can take.
-	iconMic     = loadIcon("mic")
-	iconSpeaker = loadIcon("volume-2")
-	// sliders-horizontal: settings.
-	iconSliders = loadIcon("sliders-horizontal")
-	// settings and clapperboard: the round buttons under the recorder.
-	iconSettings = loadIcon("settings")
-	// Brand marks of the provider cards.
-	iconDeepSeek   = loadIcon("deepseek")
-	iconOpenRouter = loadIcon("openrouter")
-	iconOllama     = loadIcon("ollama")
-	iconClapper    = loadIcon("clapperboard")
-	// search and x: the transcript toolbar.
-	iconSearch = loadIcon("search")
-	iconClose  = loadIcon("x")
+	iconMic     = outline("mic")
+	iconSpeaker = outline("volume-2")
+	// sliders-horizontal and settings: settings.
+	iconSliders  = outline("sliders-horizontal")
+	iconSettings = outline("settings")
+	// search and x: searching, and closing.
+	iconSearch = outline("search")
+	iconClose  = outline("x")
+	// circle-x: closing an item page.
+	iconCloseCircle = outline("circle-x")
 	// arrow-left and check: going back, and what is chosen.
-	iconBack  = loadIcon("arrow-left")
-	iconCheck = loadIcon("check")
+	iconBack  = outline("arrow-left")
+	iconCheck = outline("check")
 	// import: adding a file to the library.
-	iconImport = loadIcon("import")
-	// folder and trash-2: file actions on a chosen media.
-	iconFolder = loadIcon("folder")
-	iconTrash  = loadIcon("trash-2")
+	iconImport = outline("import")
+	// trash: deleting a media.
+	iconTrash = outline("trash")
 	// download: the export menu of a tab.
-	iconDownload = loadIcon("download")
-	// play, pause, fullscreen and more: the player in the detail page.
-	iconPlay       = loadIcon("play")
-	iconPause      = loadIcon("pause")
-	iconFullscreen = loadIcon("maximize")
-	iconVolumeX    = loadIcon("volume-x")
-	iconMore       = loadIcon("more-vertical")
-	// Library's empty state, layout switch and right-panel toggle.
-	iconLibrary    = loadIcon("library")
-	iconGrid       = loadIcon("layout-grid")
-	iconList       = loadIcon("list")
-	iconPanelClose = loadIcon("panel-left-close")
-	iconPanelLeft  = loadIcon("panel-left")
-	iconCircleDot  = loadIcon("circle-dot")
-	iconMessage    = loadIcon("message-circle")
-	iconShare      = loadIcon("share")
-	iconVideo      = loadIcon("video")
-	// languages and file-text: the two tabs outside Settings' own pages.
-	iconLanguages = loadIcon("languages")
-	iconEarth     = loadIcon("earth")
-	iconSummary   = loadIcon("file-text")
+	iconDownload = outline("download")
+	// The player in the detail page.
+	iconPlay        = outline("play")
+	iconPause       = outline("pause")
+	iconFullscreen  = outline("maximize")
+	iconExitFull    = outline("minimize")
+	iconVolumeX     = outline("volume-x")
+	iconSkipBack    = outline("rewind")
+	iconSkipForward = outline("fast-forward")
+	// Library: its sidebar entry, its layout switch and the list toggle.
+	iconLibrary   = outline("library")
+	iconGrid      = outline("layout-grid")
+	iconList      = outline("list")
+	iconPanelLeft = outline("panel-left")
+	// minus and square: the window's minimize and maximize buttons.
+	iconMinus  = outline("minus")
+	iconSquare = outline("square")
+	// video: a recording, and starting a new one.
+	iconCircleDot = outline("video")
+	iconVideo     = outline("video")
+	iconMessage   = outline("message-circle")
+	// share: exporting a media.
+	iconShare = outline("share")
+	// languages: translation.
+	iconLanguages = outline("languages")
+	// message-square-text: the spoken language.
+	iconCaptionLang = outline("message-square-text")
 	// server and users: Settings' provider and speaker sections.
-	iconProvider = loadIcon("server")
-	iconSpeakers = loadIcon("users")
-	// clock and circle-alert: a step still queued, and work that failed.
-	iconClock = loadIcon("clock")
-	iconAlert = loadIcon("circle-alert")
-	// copy and refresh-cw: copying a summary, and generating it again.
-	iconCopy    = loadIcon("copy")
-	iconRefresh = loadIcon("refresh-cw")
+	iconProvider = outline("server")
+	iconSpeakers = outline("users")
+	// circle-exclamation-point: work that failed.
+	iconAlert = outline("circle-exclamation-point")
+	// copy and refresh-cw: copying a summary, and generating it again; the
+	// turning refresh-cw is also every loading state (spinner).
+	iconCopy    = outline("copy")
+	iconRefresh = outline("refresh-cw")
 
-	// The redesign's additions (lucide-static 1.70.0).
-	iconChevronDown   = loadIcon("chevron-down")
-	iconChevronRight  = loadIcon("chevron-right")
-	iconArrowUp       = loadIcon("arrow-up")
-	iconArrowDown     = loadIcon("arrow-down")
-	iconWaveform      = loadIcon("audio-lines")
-	iconCamera        = loadIcon("camera")
-	iconCaptions      = loadIcon("captions")
-	iconCircleCheck   = loadIcon("circle-check")
-	iconCPU           = loadIcon("cpu")
-	iconFilm          = loadIcon("film")
-	iconFolderOpen    = loadIcon("folder-open")
-	iconImage         = loadIcon("image")
-	iconMicOff        = loadIcon("mic-off")
-	iconPalette       = loadIcon("palette")
-	iconSkipBack      = loadIcon("skip-back")
-	iconSkipForward   = loadIcon("skip-forward")
-	iconSparkles      = loadIcon("sparkles")
-	iconArea          = loadIcon("square-dashed")
-	iconStop          = loadIcon("square")
-	iconAlertTriangle = loadIcon("alert-triangle")
-	iconType          = loadIcon("type")
-	iconMoreH         = loadIcon("more-horizontal")
-	iconDisk          = loadIcon("hard-drive")
-	iconPencil        = loadIcon("pencil")
-	iconUserX         = loadIcon("user-x")
-	iconKey           = loadIcon("key-round")
+	iconArrowUp       = outline("arrow-up")
+	iconArrowDown     = outline("arrow-down")
+	iconWaveform      = outline("audio-lines")
+	iconCaptions      = outline("captions")
+	iconFilm          = outline("film")
+	iconFolderOpen    = outline("folder-open")
+	iconImage         = outline("image")
+	iconSparkles      = outline("sparkles")
+	iconStop          = outline("square")
+	iconAlertTriangle = outline("triangle-exclamation-point")
+	iconType          = outline("file-text")
+	iconMoreH         = outline("ellipsis")
+	iconPencil        = outline("pencil")
+	iconUserX         = outline("user-x")
+	iconKey           = outline("key-round")
+	iconLock          = outline("lock")
+	iconLockOpen      = outline("lock-open")
+	iconCaptionsOff   = outline("captions-off")
+	iconPlus          = outline("plus")
 )
