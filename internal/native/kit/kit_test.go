@@ -177,9 +177,9 @@ func colorAt(tt *ui.Tester, x, y float32) ui.Color {
 	return ui.RGB(uint8(cr>>8), uint8(cg>>8), uint8(cb>>8))
 }
 
-// A Secondary button and a select's trigger are painted in the top bar's
-// color, Chrome, in both looks, so the theme sets all three at once.
-func TestOutlineButtonsTakeTheTopBarColor(t *testing.T) {
+// A Secondary button and a select's trigger are painted in the control
+// ground, in both themes, so that the quiet controls of a row agree.
+func TestSecondaryControlsShareTheirGround(t *testing.T) {
 	for _, theme := range []*ui.Theme{ui.LightTheme(), ui.DarkTheme()} {
 		chosen := "A"
 		tt := ui.NewTester(func(c *ui.Context) {
@@ -189,14 +189,14 @@ func TestOutlineButtonsTakeTheTopBarColor(t *testing.T) {
 			})
 		}, 320, 200)
 		tt.Frame()
-		want := Chrome(theme)
+		want, _ := controlGround(theme)
 		for _, name := range []string{"Use it", "Pick"} {
 			r, ok := tt.Find(name)
 			if !ok {
 				t.Fatalf("no %q", name)
 			}
 			if got := colorAt(tt, r.X+4, r.Y+r.H/2); got != want {
-				t.Errorf("dark %v: %q is filled %v, not the top bar's %v", theme.Dark, name, got, want)
+				t.Errorf("dark %v: %q is filled %v, not the control ground %v", theme.Dark, name, got, want)
 			}
 		}
 	}
@@ -220,7 +220,7 @@ func TestDeleteButtonIsRed(t *testing.T) {
 		for y := int(r.Y); y < int(r.Y+r.H); y++ {
 			for x := int(r.X); x < int(r.X+r.W); x++ {
 				cr, cg, cb, _ := img.At(x, y).RGBA()
-				if rd, gn, bl := cr>>8, cg>>8, cb>>8; rd > 150 && rd > 3*gn && rd > 3*bl {
+				if isRed(cr>>8, cg>>8, cb>>8) {
 					return true
 				}
 			}
@@ -239,3 +239,44 @@ func TestDeleteButtonIsRed(t *testing.T) {
 
 // testTrash is a filled square, enough to see the icon's color.
 var testTrash = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16"/></svg>`))
+
+// isRed tells the danger red (#E54D2E) and its anti-aliased edge from the
+// greys and blues around it.
+func isRed(r, g, b uint32) bool { return r > 150 && 10*r > 22*g && 10*r > 25*b }
+
+// A path row gives way at its path: in a narrow row with a long path, the
+// title and the button stay whole and inside the row.
+func TestGroupPathRowKeepsTitleAndButtonWhole(t *testing.T) {
+	theme := ui.DarkTheme()
+	long := "/Users/someone/Library/Application Support/a very long folder name/Ottr/Recordings"
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() {
+			Group(c, theme, func() {
+				GroupPathRow(c, theme, true, "Recordings", "", func() {
+					ui.Text(c, long).SingleLine().MinWidth(0).Shrink(1)
+				}, func() { Button(c, theme, Secondary, nil, "Change…", false) })
+			})
+		})
+	}, 300, 100)
+	tt.Frame()
+	title, ok := tt.Find("Recordings")
+	button, ok2 := tt.Find("Change…")
+	path, ok3 := tt.Find(long)
+	if !ok || !ok2 || !ok3 {
+		t.Fatalf("missing parts: %q", tt.Texts())
+	}
+	if want := ui.Shape("Recordings", ui.Font{Size: TextBase, Weight: 500}); title.W < advance(want)-1 {
+		t.Errorf("the title is cut to %.0f DIPs, %.0f wide whole", title.W, advance(want))
+	}
+	if button.X+button.W > 300 || path.X+path.W > button.X {
+		t.Errorf("the button %v overflows or the path %v runs under it", button, path)
+	}
+}
+
+func advance(glyphs []ui.Glyph) float32 {
+	var w float32
+	for _, g := range glyphs {
+		w = max(w, g.X+g.Advance)
+	}
+	return w
+}

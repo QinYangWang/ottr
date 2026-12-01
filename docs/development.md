@@ -63,7 +63,7 @@ docs/                   documentation; docs/design describes the UI system
 
 ## Prepare ASR
 
-1. Install SenseVoice, FunASR Nano or Qwen3 ASR from **Settings ▸ Transcription**
+1. Install SenseVoice, FunASR Nano or Qwen3 ASR from **Settings ▸ Speech & translation**
    with `Download`; the pinned archive is verified and unpacked into
    `%APPDATA%\Ottr\models\`. Other model families are not supported yet.
 2. To install one by hand instead, download it from the sherpa-onnx model
@@ -99,7 +99,7 @@ Test suites and what they touch:
 | `internal/native` | the view in `ui.NewTester`, over a real SQLite database |
 
 Tests that need an external dependency call `t.Skip` (never `t.Fatal` or a
-fake) when it is missing: no ffprobe, no recorder device, no ASR model, no
+fake) when it is missing: no recorder device, no ASR model, no
 network.
 
 Run a single suite:

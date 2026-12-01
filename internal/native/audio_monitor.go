@@ -162,7 +162,7 @@ func (a *App) audioWaveform(c *ui.Context, t *ui.Theme, label string, device cap
 		// Square-root scaling, with headroom taken out, keeps quiet speech
 		// visible without changing the measurement.
 		shown := min(1, 1.6*float32(math.Sqrt(float64(level))))
-		track := p.Accent.Mix(p.Window, 0.88)
+		track := p.Fill
 		ui.Box(c).Grow(1).MinWidth(0).Height(16).Draw(func(pt *ui.Painter, r ui.Rect) {
 			pt.Fill(r, track, r.H/2)
 			if shown > 0.005 && device.ID != "" {

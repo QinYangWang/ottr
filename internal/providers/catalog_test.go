@@ -50,3 +50,31 @@ func TestCatalog(t *testing.T) {
 		t.Error("a custom address is a catalog entry")
 	}
 }
+
+// A vendor with a China station is one entry: either station's address is
+// it, the global one by default, and each has its own key page.
+func TestRegionsAreOnePreset(t *testing.T) {
+	for _, c := range []struct{ base, id, region string }{
+		{"https://api.moonshot.ai/v1", "moonshot", "Global"},
+		{"https://api.moonshot.cn/v1/", "moonshot", "China"},
+		{"https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "qwen", "Global"},
+		{"https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen", "China"},
+	} {
+		p, ok := PresetOf(c.base)
+		if !ok || p.ID != c.id {
+			t.Errorf("%s is preset %q, %v", c.base, p.ID, ok)
+			continue
+		}
+		if r, ok := p.RegionOf(c.base); !ok || r.Name != c.region || r.KeysURL == "" {
+			t.Errorf("%s is region %+v, %v", c.base, r, ok)
+		}
+		if p.BaseURL != p.Regions[0].BaseURL {
+			t.Errorf("%s defaults to %s, not its global station", p.ID, p.BaseURL)
+		}
+	}
+	for _, gone := range []string{"https://api.siliconflow.cn/v1", "http://localhost:1234/v1"} {
+		if p, ok := PresetOf(gone); ok {
+			t.Errorf("%s is still preset %q", gone, p.ID)
+		}
+	}
+}

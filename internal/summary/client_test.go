@@ -148,3 +148,28 @@ func TestUserPromptFillsVariables(t *testing.T) {
 		t.Errorf("transcript doubled: %q", got)
 	}
 }
+
+// The provider's thinking level goes out as reasoning_effort, and none goes
+// out for a provider without one.
+func TestSummaryAsksToThinkAsSaved(t *testing.T) {
+	var bodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]any
+		json.NewDecoder(r.Body).Decode(&req)
+		b, _ := json.Marshal(req["reasoning_effort"])
+		bodies = append(bodies, string(b))
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"choices":[{"message":{"content":"{\"overview\":\"o\"}"}}]}`))
+	}))
+	defer server.Close()
+	tr := asr.Transcript{Segments: []asr.Segment{{Idx: 1, EndMs: 1000, Text: "Hi"}}}
+	for _, thinking := range []string{"medium", ""} {
+		cfg := Endpoint{BaseURL: server.URL + "/v1", APIKey: "k", Model: "m", Thinking: thinking}
+		if _, err := GenerateSummary(context.Background(), cfg, "Demo", tr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(bodies) != 2 || bodies[0] != `"medium"` || bodies[1] != "null" {
+		t.Errorf("reasoning_effort sent: %v", bodies)
+	}
+}

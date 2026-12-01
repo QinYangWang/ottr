@@ -212,7 +212,7 @@ func bingLang(code string) string {
 
 // ErrGoogleRefused is Google's free endpoint turning a request away, as it
 // does a client it takes for a bot; a key goes through Cloud Translation.
-var ErrGoogleRefused = errors.New("google: the free endpoint refused the request; add a Cloud Translation key in Settings › Translate")
+var ErrGoogleRefused = errors.New("google: the free endpoint refused the request; add a Cloud Translation key in Settings › Speech & translation")
 
 // statusError is a service answering with a status other than 200 OK.
 type statusError struct {

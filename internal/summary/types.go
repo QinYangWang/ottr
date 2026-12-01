@@ -41,6 +41,7 @@ type Settings struct {
 // prompt they start from.
 type Endpoint struct {
 	BaseURL, APIKey, Model, Prompt string
+	Thinking                       string // the provider's level (providers.Thinking*), "" for its default
 }
 
 // DefaultPrompt is the summary instruction Ottr ships with.

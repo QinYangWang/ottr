@@ -257,7 +257,7 @@ func TestTranscriptRenameReachesTheSpeakerLibrary(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	waitUntil(t, tt, "the rename was not applied", func() bool { return a.transcript.SpeakerNames[7] == "Chen Ligan" })
 	a.closeDetail()
-	a.settingsOpen, a.settingsTab = true, 3
+	a.settingsOpen, a.settingsTab = true, tabSpeakers
 	waitUntil(t, tt, "the Speakers page kept the old name", func() bool {
 		return len(a.speakerLib) == 1 && a.speakerLib[0].Name == "Chen Ligan" && !tt.HasText("Speaker 7")
 	})
@@ -282,7 +282,7 @@ func TestSpeakersPageListsNamesGivenOnTranscripts(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	waitUntil(t, tt, "the rename was not applied", func() bool { return a.transcript.SpeakerNames[0] == "Ana Ruiz" })
 
-	a.settingsOpen, a.settingsTab = true, 3
+	a.settingsOpen, a.settingsTab = true, tabSpeakers
 	waitUntil(t, tt, "the Speakers page does not list the name", func() bool {
 		return tt.HasText("Ana Ruiz") && tt.HasText("No voiceprint") && tt.HasText("1 recording · 1m · last heard "+a.date(time.Now()))
 	})
@@ -300,7 +300,7 @@ func TestSpeakersPageListsNamesGivenOnTranscripts(t *testing.T) {
 	a.closeSettings()
 	waitUntil(t, tt, "the transcript kept the old name", func() bool { return a.trLoaded && a.transcript.SpeakerNames[0] == "Ana R." })
 
-	a.settingsOpen, a.settingsTab = true, 3
+	a.settingsOpen, a.settingsTab = true, tabSpeakers
 	waitUntil(t, tt, "the page did not open", func() bool { _, ok := tt.Find("Remove"); return ok && tt.HasText("No voiceprint") })
 	if err := tt.Click("Remove"); err != nil {
 		t.Fatal(err)

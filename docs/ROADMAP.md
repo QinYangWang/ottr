@@ -55,7 +55,7 @@ What it still does not do:
 
 `Library.Import` probes and inserts, then the window runs one `import` job per
 file with audio: `asr.TranscribeNow` (the offline pass a recording gets), and,
-when the `Translate + summarize imports` switch in Settings ▸ Translate is
+when the `Translate + summarize imports` switch in Settings ▸ Speech & translation is
 on, translation into the Translate tab's language and a summary, in that order.
 A file already in that language skips translation rather than spending quota on
 it. One job means one progress bar and one Cancel for the whole chain. See
@@ -96,16 +96,17 @@ The recorder bar's camera icon is disabled and explains the gap in its tooltip:
 `Camera` would record a camera with no screen. Recording part of the screen
 (`Area`) has no control until it is built.
 
-`gdigrab` already takes `-offset_x`, `-offset_y` and `-video_size`, so an area
-is a rectangle and a selection gesture; a camera is an FFmpeg `dshow` input and
-an enumeration of devices. Both need work in `capture` and a selection or device
-UI, so neither is implemented.
+Neither has a design since FFmpeg was removed
+([ADR-0002](adr/ADR-0002-keep-all-media-work-in-process-with-no-ffmpeg.md)):
+an area needs a crop in the native frame path and a selection gesture, a camera
+needs a native device source. Both need work in `capture` and a selection or
+device UI, so neither is implemented.
 
 ---
 
 ## 5. macOS and Linux capture — `open`
 
-The replacement design is [Native capture and media redesign](native-capture.md).
+The replacement design is [Native capture and media redesign](recording.md).
 It uses cgo/native capture and encoding on all three platforms, includes
 screenshots, and removes FFmpeg/ffprobe rather than adding platform-specific
 FFmpeg inputs. The notes below are the old implementation direction.
@@ -122,15 +123,16 @@ captures, through `capture/backend_windows.go`.
   `Stream` of BGRA frames. A platform is a backend, not FFmpeg arguments.
 - macOS requires Screen Recording and Microphone TCC permissions; Linux Wayland
   requires the XDG Desktop Portal and a PipeWire session.
-- Reuse the `audioSpec`/named-pipe mechanism or replace it with FFmpeg's native
-  audio demuxers where they exist (`avfoundation`, `pulse`).
+- Audio on each platform comes from its native API into the common PCM queue,
+  as [recording.md](recording.md) describes; no FFmpeg input is used
+  ([ADR-0002](adr/ADR-0002-keep-all-media-work-in-process-with-no-ffmpeg.md)).
 
 ---
 
 ## 6. Permissions handling — `open`
 
 Permission and portal-session ownership are part of the
-[native capture design](native-capture.md#platform-backends).
+[native capture design](recording.md#other-platforms).
 
 **Requirement:** explain correct authorization; never bypass it.
 
@@ -152,10 +154,10 @@ retry loops that look like bypass attempts.
 `sherpa-onnx` runtime for each target into `resources/<os>-<arch>/bin`, which
 `CGO_ENABLED=1 go tool mygo build` merges in; a hand-built `setup.exe` exists but is not
 part of a release pipeline. There is still no signed installer, no notarization, and no
-decision on bundling models or FFmpeg.
+decision on bundling models.
 
 **Notes:** `mygo build` produces `.app`/`.dmg`, `.exe` + NSIS installer, and
-`.deb`. Shipping needs decisions on: whether to bundle FFmpeg, whether to bundle
+`.deb`. Shipping needs decisions on: whether to bundle
 the sherpa-onnx native library, code signing/notarization, and license compliance for
 everything bundled.
 
@@ -184,8 +186,8 @@ What it still does not do:
 - The scan runs on each library reload, not on a schedule, and covers only the
   folder Ottr writes recordings to — an imported file whose record is deleted is
   out of reach.
-- `Add back` probes with FFmpeg like any import: a file FFmpeg cannot read comes
-  back as an error rather than a record.
+- `Add back` probes with `media.Probe` like any import: a file it cannot read
+  comes back as an error rather than a record.
 
 ---
 
@@ -225,12 +227,13 @@ What it still does not do:
 ## 12. Higher-fidelity Windows capture — `partial`
 
 Windows.Graphics.Capture now feeds every capture path
-([Native capture and media redesign](native-capture.md)): displays and windows are
+([Native capture and media redesign](recording.md)): displays and windows are
 captured by Windows itself, covered windows included, with the pointer optionally drawn
 in. `ddagrab` and `gdigrab` are gone from the Windows backend.
 
-What is still missing is phase 2 of that document: Media Foundation encoding and the
-removal of FFmpeg, so capture still hands raw frames to FFmpeg for muxing.
+Encoding and muxing are in process too (Media Foundation's software encoders and
+`internal/media`'s MP4 writer). What is still missing is the rest of phase 3 of that
+document: hardware encoders — 4K does not keep up with the software one.
 
 Related smaller gaps:
 - No 5-minute end-to-end recording has been manually verified (automated tests record
@@ -242,15 +245,13 @@ Related smaller gaps:
 
 ## 13. In-window playback — `done`
 
-Playback happens inside the Library item page: `internal/player` decodes audio and video
-through FFmpeg pipes into a `ui.VideoPlayer` and `audio.Player` — never the system player
+Playback happens inside the Library item page (`internal/native/player.go`): video and its
+sound play through MyGo's `ui.VideoPlayer`, audio-only media through `audio.Player` — never the system player
 — with play/pause, seeking from the transport bar, mute, fullscreen, and transcript rows
 that seek the media. See [In-window native playback](native-playback.md).
 
 What it still does not do:
 - Volume is mute-only (`SetVolume(0|1)`); there is no level control.
-- The decoder is FFmpeg in pipes, not native demux/decode; an A/V clock is FFmpeg's, not
-  Ottr's, so long-term drift is not controlled.
 - Only H.264/AAC MP4 from Ottr's own recorder is expected; other containers are untested.
 
 ---

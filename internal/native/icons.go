@@ -13,7 +13,7 @@ import (
 // icons/simple), which ui.Icon paints in the text's color too. See
 // icons/README.md.
 //
-//go:embed icons/*.svg icons/vadivam/outline/*.svg icons/vadivam/solid/*.svg icons/simple/*.svg
+//go:embed icons/*.svg icons/vadivam/outline/*.svg icons/vadivam/solid/*.svg icons/simple/*.svg icons/svgl/*.svg
 var iconFiles embed.FS
 
 func loadIcon(name string) *ui.SVG {
@@ -32,6 +32,29 @@ func solid(name string) *ui.SVG { return loadIcon("vadivam/solid/" + name) }
 
 // simpleIcon is one brand mark of Simple Icons, by its slug.
 func simpleIcon(slug string) *ui.SVG { return loadIcon("simple/" + slug) }
+
+// brandMark is a provider's mark from svgl, drawn in its own colors: one for
+// light grounds and one for dark, the same where the mark reads on both.
+type brandMark struct{ light, dark *ui.SVG }
+
+// svglMark loads a mark of svgl by its file names; dark is "" for a mark
+// with one version.
+func svglMark(light, dark string) brandMark {
+	m := brandMark{light: loadIcon("svgl/" + light)}
+	m.dark = m.light
+	if dark != "" {
+		m.dark = loadIcon("svgl/" + dark)
+	}
+	return m
+}
+
+// on is the version of the mark for the theme's ground.
+func (m brandMark) on(t *ui.Theme) *ui.SVG {
+	if t.Dark {
+		return m.dark
+	}
+	return m.light
+}
 
 // iconPair is an icon's pair: the outline drawn by default, and the solid
 // shape drawn while what it stands for is current.
@@ -59,9 +82,9 @@ var (
 	barResume     = loadPair("play")
 
 	// Settings' sections, drawn as the rail draws its entries.
-	settingsGeneral       = loadPair("sliders-horizontal")
-	settingsTranscription = loadPair("audio-lines")
-	settingsTranslate     = loadPair("languages")
+	settingsGeneral   = loadPair("sliders-horizontal")
+	settingsTranslate = loadPair("languages")
+	settingsAbout     = loadPair("info")
 
 	// The record button's solid play and stop.
 	iconStartSolid = solid("play")

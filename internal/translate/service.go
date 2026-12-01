@@ -159,7 +159,7 @@ func (s *Service) change(edit func(cfg *Settings) error) (Settings, error) {
 }
 
 // ErrBingKey is Bing chosen, or asked to translate, without a key.
-var ErrBingKey = errors.New("Bing needs a Microsoft Translator key; add one in Settings › Translate")
+var ErrBingKey = errors.New("Bing needs a Microsoft Translator key; add one in Settings › Speech & translation")
 
 // InUse is the translator that translates: Provider when it is one of the
 // translators that are not AI providers, or an AI provider there is, and
@@ -380,6 +380,18 @@ func (s *Service) saveSubtitles(db *sql.DB, mediaID int64, tr Translation) {
 // TranslateTexts translates plain strings with the provider configured in
 // Settings, without storing anything. Live subtitles use it one line at a time.
 func (s *Service) TranslateTexts(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
+	return s.translateTexts(ctx, texts, sourceLang, targetLang, false)
+}
+
+// TranslateLive translates live subtitle lines as TranslateTexts does, but
+// asks an AI provider not to think, whatever level it was saved with — a
+// line would wait for the thinking and be no better for it — and bounds the
+// reply by the lines, so that a model repeating itself stops.
+func (s *Service) TranslateLive(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
+	return s.translateTexts(ctx, texts, sourceLang, targetLang, true)
+}
+
+func (s *Service) translateTexts(ctx context.Context, texts []string, sourceLang, targetLang string, live bool) ([]string, error) {
 	targetLang = strings.ToLower(strings.TrimSpace(targetLang))
 	if targetLang == "" {
 		return nil, errors.New("target language is required")
@@ -401,10 +413,17 @@ func (s *Service) TranslateTexts(ctx context.Context, texts []string, sourceLang
 	case ProviderIndex:
 		// A translation model: it takes Ottr's own instruction, not the
 		// prompt the AI providers start from.
-		translator = NewOpenAICompatibleTranslator(IndexBaseURL, "", IndexModel, DefaultPrompt)
+		index := NewOpenAICompatibleTranslator(IndexBaseURL, "", IndexModel, DefaultPrompt)
+		index.index, index.capped = true, live
+		translator = index
 	default:
 		p, _ := s.AI().Find(id)
-		translator = NewOpenAICompatibleTranslator(p.BaseURL, p.APIKey, p.Model, cfg.Prompt)
+		ai := NewOpenAICompatibleTranslator(p.BaseURL, p.APIKey, p.Model, cfg.Prompt)
+		ai.thinking = p.Thinking
+		if live {
+			ai.thinking, ai.capped = providers.ThinkingOff, true
+		}
+		translator = ai
 	}
 
 	sourceLang = strings.ToLower(strings.TrimSpace(sourceLang))

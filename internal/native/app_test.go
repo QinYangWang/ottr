@@ -487,9 +487,9 @@ func TestSettingsChooseAModel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tt := settingsTester(a, 0, WideWidth, WideHeight)
+	tt := settingsTester(a, tabGeneral, WideWidth, WideHeight)
 	tt.Frame()
-	if err := tt.Click("Transcription"); err != nil {
+	if err := tt.Click("Speech & translation"); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 40 && !tt.HasText("SenseVoice"); i++ {
@@ -512,7 +512,7 @@ func TestSettingsChooseAModel(t *testing.T) {
 	if a.modelInUse != filepath.Join(base, "aaa-model") {
 		t.Fatalf("in use: %q", a.modelInUse)
 	}
-	if err := tt.Click("Use this model"); err != nil {
+	if err := tt.Click("Use"); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -788,8 +788,8 @@ func TestRecordingSettingsTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if menu := strings.Join(tt.Menu(), "|"); !strings.Contains(menu, "Source language") {
-		t.Fatalf("the translation menu has no Source language: %q", tt.Menu())
+	if menu := strings.Join(tt.Menu(), "|"); !strings.Contains(menu, "Off") {
+		t.Fatalf("the translation menu has no Off: %q", tt.Menu())
 	}
 	if err := tt.ChooseMenuItem("Español"); err != nil {
 		t.Fatal(err)
@@ -802,12 +802,12 @@ func TestRecordingSettingsTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Source language"); err != nil {
+	if err := tt.ChooseMenuItem("Off"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if a.liveTranslate {
-		t.Fatal("Source language did not turn live translation off")
+		t.Fatal("Off did not turn live translation off")
 	}
 }
 
@@ -837,7 +837,7 @@ func TestDefaultFont(t *testing.T) {
 func TestInterfaceLanguageAndFont(t *testing.T) {
 	a, _ := newTestApp(t)
 	a.setInterfaceLanguage("zh")
-	tt := settingsTester(a, 0, WideWidth, WideHeight)
+	tt := settingsTester(a, tabGeneral, WideWidth, WideHeight)
 	tt.Frame()
 	// The display font row is gone: the window is always set in the system's
 	// own font, so there is nothing to pick and nothing to mismatch.
@@ -861,7 +861,7 @@ func TestInterfaceLanguageAndFont(t *testing.T) {
 // The look can be fixed to light or dark, or left to the desktop.
 func TestAppearanceChangesTheLook(t *testing.T) {
 	a, _ := newTestApp(t)
-	tt := settingsTester(a, 0, WideWidth, WideHeight)
+	tt := settingsTester(a, tabGeneral, WideWidth, WideHeight)
 	tt.Frame()
 	for _, look := range []string{"System", "Light", "Dark"} {
 		if !tt.HasText(look) {
@@ -973,13 +973,37 @@ func TestSidebarHidesAndComesBack(t *testing.T) {
 // Settings lists its sections beside the page, not as tabs in the toolbar.
 func TestSettingsSectionList(t *testing.T) {
 	a, _ := newTestApp(t)
-	tt := settingsTester(a, 0, WideWidth, WideHeight)
+	tt := settingsTester(a, tabGeneral, WideWidth, WideHeight)
 	tt.Frame()
-	if err := tt.Click("Translate"); err != nil {
+	if err := tt.Click("Speech & translation"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.settingsTab != 2 || !tt.HasText("AI providers") {
-		t.Fatalf("the section list did not open Provider: %q", tt.Texts())
+	if a.settingsTab != tabSpeech || !tt.HasText("AI providers") {
+		t.Fatalf("the section list did not open Speech & translation: %q", tt.Texts())
+	}
+}
+
+// In the library list, an item's More actions sits on the line of its status
+// chips, level with them, at the row's top right.
+func TestRowMenuIsLevelWithItsChips(t *testing.T) {
+	a, _, _ := previewApp(t)
+	a.closeDetail()
+	tt := ui.NewTester(a.view, WideWidth, WideHeight)
+	waitUntil(t, tt, "the library did not load", func() bool { return tt.HasText("Weekly product sync") })
+	tt.Frame()
+	chip, ok := tt.Find("Transcribed") // the newest row's
+	more, ok2 := tt.Find("More actions")
+	if !ok || !ok2 {
+		t.Fatalf("no chip or menu button: %q", tt.Texts())
+	}
+	if d := (more.Y + more.H/2) - (chip.Y + chip.H/2); d < -1 || d > 1 || more.X < chip.X+chip.W {
+		t.Errorf("More actions %v is not level with Transcribed %v, beside it", more, chip)
+	}
+	// It is 32px to hit, past the chips' line: a press near its top opens it.
+	tt.ClickAt(more.X+more.W/2, more.Y+3)
+	tt.Frame()
+	if len(tt.Menu()) == 0 {
+		t.Error("a press near the top of More actions opened no menu")
 	}
 }

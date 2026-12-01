@@ -111,7 +111,7 @@ func (a *App) provisionalLines(c *ui.Context, t *ui.Theme, dimmed bool) {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Row(c).Gap(8).Children(func() {
 					ui.Text(c, a.tr("Unknown speaker")).FontSize(12).FontWeight(600).TextColor(p.Label3)
-					mono(ui.Text(c, fmtDuration(line.at))).FontSize(11.5).TextColor(p.Label3)
+					mono(ui.Text(c, fmtDuration(line.at))).FontSize(12).TextColor(p.Label3)
 				})
 				ui.Text(c, line.text).FontSize(13).TextColor(p.Label2)
 			})
@@ -132,7 +132,7 @@ func (a *App) liveTranscriptTab(c *ui.Context, t *ui.Theme, m library.Media) {
 		})
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 20).Gap(8).AlignItems(ui.Center).
 			BorderWidth(1, 0, 0, 0).BorderColor(p.Separator).Children(func() {
-			ui.Text(c, a.tr("No speakers yet.")).FontSize(11.5).TextColor(p.Label3).Grow(1)
+			ui.Text(c, a.tr("No speakers yet.")).FontSize(12).TextColor(p.Label3).Grow(1)
 			if kit.Button(c, t, kit.Secondary, iconRefresh, a.tr("Transcribe again"), false).Clicked() {
 				a.startTranscribe(m.ID)
 			}

@@ -19,7 +19,6 @@ import (
 	"ottr/internal/jobs"
 	"ottr/internal/library"
 	"ottr/internal/models"
-	"ottr/internal/native/kit"
 	"ottr/internal/providers"
 	"ottr/internal/storage"
 	"ottr/internal/summary"
@@ -50,8 +49,6 @@ func TestPreview(t *testing.T) {
 	}
 	a, ids, db := previewApp(t)
 	sync := ids["Weekly product sync"]
-	look := kit.Current // this platform's look; the -mac and -fluent shots draw both
-	defer kit.SetLook(look)
 
 	var hover [2]float32 // where the pointer rests, when a shot needs it
 	shoot := func(name string, view func(*ui.Context), w, h int, dark bool) {
@@ -82,11 +79,6 @@ func TestPreview(t *testing.T) {
 	// The recorder and its library.
 	a.closeDetail()
 	shoot("01-library", a.view, WideWidth, WideHeight, false)
-	kit.SetLook(kit.LookMac)
-	shoot("01-library-mac", a.view, WideWidth, WideHeight, false)
-	kit.SetLook(kit.LookFluent)
-	shoot("01-library-fluent", a.view, WideWidth, WideHeight, false)
-	kit.SetLook(look)
 	a.subtitlesOpen = true
 	shoot("24-live-subtitles", a.view, WideWidth, WideHeight, false)
 	shoot("24b-live-subtitles-900", a.view, 900, 620, false)
@@ -145,11 +137,6 @@ func TestPreview(t *testing.T) {
 		feed("system", previewLevel(i, true))
 	}
 	shoot("04-recording", still, WideWidth, WideHeight, false)
-	kit.SetLook(kit.LookMac)
-	shoot("04-recording-mac", still, WideWidth, WideHeight, false)
-	kit.SetLook(kit.LookFluent)
-	shoot("04-recording-fluent", still, WideWidth, WideHeight, false)
-	kit.SetLook(look)
 	shoot("05-recording-dark", still, WideWidth, WideHeight, true)
 	shoot("20b-recording-420", still, CompactWidth, CompactHeight, false)
 	a.recorderOpen, a.captionsOpen = false, false
@@ -256,12 +243,12 @@ func TestPreview(t *testing.T) {
 		{ID: "ai2", Name: "Ollama", BaseURL: "http://localhost:11434/v1", Model: "qwen2.5:7b"},
 	}
 	a.sumCfg = summary.Settings{Provider: "ai1", Prompt: summary.DefaultPrompt}
-	for i, name := range []string{"12-settings-appearance", "13-settings-transcription", "14-settings-translate", "15-settings-speakers"} {
+	for i, name := range []string{"12-settings-appearance", "13-settings-speech", "15-settings-speakers", "16-settings-about"} {
 		a.settingsTab = i
 		a.settingsOpen = true
 		shoot(name, a.view, WideWidth, WideHeight, false)
 	}
-	a.settingsTab = 2
+	a.settingsTab = tabSpeech
 	shoot("14e-settings-translate-whole", a.view, WideWidth, 1500, false)
 	preset, _ := providers.PresetOf("https://openrouter.ai/api/v1")
 	a.openPresetForm(preset) // connecting asks nothing until Fetch models
@@ -273,8 +260,10 @@ func TestPreview(t *testing.T) {
 	shoot("14b-settings-translate-add", a.view, WideWidth, 1500, false)
 	shoot("14c-settings-translate-900", a.view, 900, 620, false)
 	shoot("14d-settings-translate-420", a.view, CompactWidth, CompactHeight, false)
+	a.providerForm.Thinking = providers.ThinkingMax // its last stop: Galaxy
+	shoot("14g-settings-translate-thinking", a.view, 900, 620, false)
 	a.providerForm, a.providerFormOpen = providers.AI{}, false
-	a.settingsTab = 0
+	a.settingsTab = tabGeneral
 	a.settingsOpen = false
 	a.sidebarToggled = true
 	shoot("01b-library-no-sidebar", a.view, WideWidth, WideHeight, false)

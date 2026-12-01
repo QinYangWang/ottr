@@ -42,7 +42,7 @@ overlay's text, `asr_model_dir` for the
 chosen speech recognition model, and `ui_theme` for the appearance. A stale
 `ffmpeg_path` row from older builds is ignored: no screen sets it and nothing
 reads it, since a recording no longer needs FFmpeg. The `*_prompt` keys hold the
-instruction templates Settings ▸ Translate shows. It was created lazily by the two services that
+instruction templates Settings ▸ Speech & translation shows. It was created lazily by the two services that
 wrote it; `0006` makes it the migration chain's business, so a schema change
 lives in one file.
 

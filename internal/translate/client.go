@@ -1,12 +1,10 @@
 package translate
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -26,9 +24,38 @@ type OpenAICompatibleTranslator struct {
 	apiKey  string
 	model   string
 	prompt  string
+	// address is the provider's address as saved, which says how it asks
+	// for thinking; thinking is the level to ask for (providers.Thinking*).
+	address, thinking string
+	// index is Index-Translate, a translation model: it decodes greedily,
+	// as its authors advise, and is asked as its own client asks.
+	index bool
+	// capped bounds each reply by the lines asked for (maxTokens), so that
+	// a model repeating itself stops; only where it does not think, whose
+	// thinking would count against the bound.
+	capped bool
+}
+
+// ErrEmpty is a reply with no text: an error, not an empty translation,
+// which would look translated.
+var ErrEmpty = errors.New("the translator answered with no text")
+
+// IndexUserAgent is what Index-Translate's own client sends: the public
+// endpoint's firewall has been seen to want it (Tomoru, ADR 004, 2026-11).
+const IndexUserAgent = "Index-Translate-Client/1.0"
+
+// maxTokens is the reply a line takes at most: 128 tokens and as many again
+// as the line has characters, enough for a long line's translation.
+func maxTokens(texts []string) int {
+	n := 0
+	for _, t := range texts {
+		n += 128 + len([]rune(t))
+	}
+	return n
 }
 
 func NewOpenAICompatibleTranslator(baseURL, apiKey, model, prompt string) *OpenAICompatibleTranslator {
+	address := baseURL
 	baseURL = strings.TrimRight(baseURL, "/")
 	baseURL = providers.Endpoint(baseURL)
 	if model == "" {
@@ -43,6 +70,7 @@ func NewOpenAICompatibleTranslator(baseURL, apiKey, model, prompt string) *OpenA
 		apiKey:  apiKey,
 		model:   model,
 		prompt:  prompt,
+		address: address,
 	}
 }
 
@@ -50,6 +78,7 @@ type chatRequest struct {
 	Model       string        `json:"model"`
 	Messages    []chatMessage `json:"messages"`
 	Temperature float64       `json:"temperature"`
+	MaxTokens   int           `json:"max_tokens,omitempty"`
 }
 
 type chatMessage struct {
@@ -84,34 +113,28 @@ func (o *OpenAICompatibleTranslator) Translate(ctx context.Context, texts []stri
 		prompt += fmt.Sprintf("%d. %s\n", i+1, t)
 	}
 
-	reqBody, _ := json.Marshal(chatRequest{
+	req := chatRequest{
 		Model: o.model,
 		Messages: []chatMessage{
 			{Role: "system", Content: "You are a professional subtitle translator. Output only the numbered translations."},
 			{Role: "user", Content: prompt},
 		},
 		Temperature: 0.2,
-	})
-
-	url := o.baseURL + "/chat/completions"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(reqBody))
-	if err != nil {
-		return nil, err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	if o.apiKey != "" {
-		req.Header.Set("Authorization", "Bearer "+o.apiKey)
+	chat := providers.Chat{
+		Client: o.client, URL: o.baseURL + "/chat/completions", APIKey: o.apiKey,
+		BaseURL: o.address, Model: o.model, Thinking: o.thinking,
 	}
-
-	resp, err := o.client.Do(req)
+	if o.index {
+		req.Temperature, chat.UserAgent = 0, IndexUserAgent
+	}
+	if o.capped {
+		req.MaxTokens = maxTokens(texts)
+	}
+	chat.Body = req
+	body, err := providers.Post(ctx, chat)
 	if err != nil {
 		return nil, fmt.Errorf("llm request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
 	}
 	var chatRes chatResponse
 	if err := json.Unmarshal(body, &chatRes); err != nil {
@@ -125,6 +148,9 @@ func (o *OpenAICompatibleTranslator) Translate(ctx context.Context, texts []stri
 	}
 
 	raw := chatRes.Choices[0].Message.Content
+	if strings.TrimSpace(raw) == "" {
+		return nil, ErrEmpty
+	}
 	return parseNumberedTranslations(raw, len(texts)), nil
 }
 

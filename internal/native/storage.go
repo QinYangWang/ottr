@@ -31,8 +31,9 @@ func (a *App) storageGroup(c *ui.Context, t *ui.Theme) {
 		kit.Label(c, t, a.tr("Storage"))
 		kit.Group(c, t, func() {
 			if a.Rec != nil {
-				kit.GroupRow(c, t, true, a.tr("Recordings"), a.tr("Recordings already there move with the folder."), func() {
+				kit.GroupPathRow(c, t, true, a.tr("Recordings"), a.tr("Recordings already there move with the folder."), func() {
 					a.storagePath(c, t, a.Rec.Dir)
+				}, func() {
 					change := kit.Button(c, t, kit.Secondary, nil, a.tr("Change…"), false).Label(a.tr("Change the recordings folder"))
 					switch {
 					case a.recording:
@@ -54,8 +55,9 @@ func (a *App) storageGroup(c *ui.Context, t *ui.Theme) {
 					}
 				})
 			if a.DataPath != "" {
-				kit.GroupRow(c, t, false, a.tr("App data"), a.tr("The database moves to the new folder; Ottr restarts to use it."), func() {
+				kit.GroupPathRow(c, t, false, a.tr("App data"), a.tr("The database moves to the new folder; Ottr restarts to use it."), func() {
 					a.storagePath(c, t, filepath.Dir(a.DataPath))
+				}, func() {
 					move := kit.Button(c, t, kit.Secondary, nil, a.tr("Move…"), false).Label(a.tr("Move the app data"))
 					switch {
 					case a.dataMovedTo != "":
@@ -86,7 +88,7 @@ func (a *App) storageGroup(c *ui.Context, t *ui.Theme) {
 // storagePath is a folder as a storage row shows it: as the system writes it
 // (displayPath), cut short at the end where it is long, whole on hover.
 func (a *App) storagePath(c *ui.Context, t *ui.Theme, dir string) {
-	mono(ui.Text(c, displayPath(dir))).FontSize(11.5).TextColor(pal(t).Label2).SingleLine().MaxWidth(320).MinWidth(0).
+	mono(ui.Text(c, displayPath(dir))).FontSize(12).TextColor(pal(t).Label2).SingleLine().MaxWidth(320).MinWidth(0).Shrink(1).
 		Margin(0, 8, 0, 0).Tooltip(dir)
 }
 
@@ -95,9 +97,9 @@ func (a *App) storageProgressRow(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
 	kit.GroupDivider(c, t, 14)
 	ui.Row(c).FillWidth().Padding(10, 14).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, a.tr("Moving…")).FontSize(12.5).TextColor(p.Label2).Grow(1)
+		ui.Text(c, a.tr("Moving…")).FontSize(13).TextColor(p.Label2).Grow(1)
 		meter(c, t, float32(a.storageProgress), 160)
-		mono(ui.Text(c, a.trf("%d%%", int(a.storageProgress*100)))).FontSize(11.5).TextColor(p.Label2).Width(36).
+		mono(ui.Text(c, a.trf("%d%%", int(a.storageProgress*100)))).FontSize(12).TextColor(p.Label2).Width(36).
 			TextAlign(ui.End)
 	})
 }

@@ -304,7 +304,7 @@ func (a *App) recordAction(c *ui.Context, t *ui.Theme) {
 		Disabled(a.busy)
 	fill, border, ink, mark := ui.Hex("#FFFFFF"), p.Separator2, ui.Hex("#1A1A1A"), p.Red
 	if a.recording {
-		fill, border, ink, mark = p.Red, p.Red, onMedia(), onMedia()
+		fill, border, ink, mark = p.RedBtn, p.RedBtn, onMedia(), onMedia()
 	}
 	if b.Hovered() && !a.busy {
 		fill = fill.Mix(ui.RGB(0, 0, 0), 0.06)

@@ -1,12 +1,10 @@
 package summary
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"sort"
 	"strings"
@@ -122,10 +120,12 @@ func generateSummary(ctx context.Context, cfg Endpoint, mediaName string, tr asr
 
 // completer is what one chat request needs: where to send it, and what to say.
 type completer struct {
-	url    string
-	key    string
-	model  string
-	prompt string
+	url      string
+	key      string
+	model    string
+	prompt   string
+	address  string // the provider's address as saved, which says how it asks for thinking
+	thinking string
 }
 
 func newCompleter(cfg Endpoint) (*completer, error) {
@@ -135,7 +135,7 @@ func newCompleter(cfg Endpoint) (*completer, error) {
 	}
 	baseURL = providers.Endpoint(baseURL)
 	if cfg.APIKey == "" && !strings.Contains(baseURL, "localhost") && !strings.Contains(baseURL, "127.0.0.1") {
-		return nil, errors.New("this AI provider has no API key; add it in Settings › Translate")
+		return nil, errors.New("this AI provider has no API key; add it in Settings › Speech & translation")
 	}
 	model := cfg.Model
 	if model == "" {
@@ -149,7 +149,8 @@ func newCompleter(cfg Endpoint) (*completer, error) {
 	if prompt == "" {
 		prompt = DefaultPrompt
 	}
-	return &completer{url: baseURL + "/chat/completions", key: cfg.APIKey, model: model, prompt: prompt}, nil
+	return &completer{url: baseURL + "/chat/completions", key: cfg.APIKey, model: model, prompt: prompt,
+		address: cfg.BaseURL, thinking: cfg.Thinking}, nil
 }
 
 // userPrompt fills the instruction's variables and puts the transcript after
@@ -179,37 +180,20 @@ func languageName(code string) string {
 
 // chat asks the model one question and returns its text.
 func (c *completer) chat(ctx context.Context, system, user string) (string, error) {
-	reqBody, err := json.Marshal(chatRequest{
-		Model: c.model,
-		Messages: []chatMessage{
-			{Role: "system", Content: system},
-			{Role: "user", Content: user},
+	body, err := providers.Post(ctx, providers.Chat{
+		Client: &http.Client{Timeout: 90 * time.Second}, URL: c.url, APIKey: c.key,
+		BaseURL: c.address, Model: c.model, Thinking: c.thinking,
+		Body: chatRequest{
+			Model: c.model,
+			Messages: []chatMessage{
+				{Role: "system", Content: system},
+				{Role: "user", Content: user},
+			},
+			Temperature: 0.3,
 		},
-		Temperature: 0.3,
 	})
 	if err != nil {
-		return "", err
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(reqBody))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if c.key != "" {
-		req.Header.Set("Authorization", "Bearer "+c.key)
-	}
-
-	client := &http.Client{Timeout: 90 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
 		return "", fmt.Errorf("remote AI request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", err
 	}
 
 	var chatRes chatResponse

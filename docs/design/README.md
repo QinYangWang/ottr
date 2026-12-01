@@ -11,56 +11,70 @@ OTTR_PREVIEW=<dir> OTTR_PREVIEW_CJK=<cjk font> go test ./internal/native -run Te
 
 before and after, at 1280×800, 900×620 and 420×800.
 
-## The system: "Night desk"
+## The system: "Hairline"
 
-Dark is the designed look (Settings can choose Light or System); it is content-first, like
-a media library or a writing app at night:
+One look on every platform, after Interfere's design system
+([design.interfere.com](https://design.interfere.com/)), whose colours are Radix steps.
+The tokens are in `kit/palette.go`, the scales in `kit/look.go`, the controls in
+`kit/kit.go`. Dark is the designed look (Settings can choose Light or System).
 
-- **Grounds.** Content `#1B1B1D`, sidebar `#232325`, cards `#262628` on a 1px `#333336`
-  hairline with a 14px radius, fields and tracks `#2E2E31`, the selected row `#3A3A3E`.
-- **Text.** `#EDEDEF`, secondary `#A1A1A6`, meta `#7C7C82`. Geist, tabular figures.
-- **Pastel Vadivam icons** tell content sections apart: coral (recordings, Record), teal
-  (imports), lavender (summaries, Virtual Mic), amber (needs attention), pink (speakers), sky
-  (Live Subtitles), sage (Practice, transcribed). The same pastels mark status badges and
-  avatars. The desktop navigation rail is quieter: neutral icons, blue for the current mode.
-- **One accent.** Blue `#0A84FF` for what is current: the selected tile, the playhead, the
-  playing transcript line, focus. Red only for recording and destruction; Find yellow for
-  search hits and the live-subtitle translation.
-- **Menus and popovers** are solid `#2C2C2F` with a hairline and a deep shadow; MyGo cannot
-  blur content inside the window, so nothing is see-through. The chosen option of a select
-  or a dropdown menu shows a `circle-check` in the accent on its right (`kit.MenuChoice` for
-  menu items), never a radio mark on its left.
+- **Grounds step, they do not tint.** Achromatic greys from the shell to the page to a
+  card: dark shell `#000000`, page `#111111`, card `#191919`; light shell `#F6F6F6`,
+  page `#FFFFFF`, card `#FCFCFC`. The page lies on the shell as a sheet: a 12px radius,
+  a half-pixel ring and a small drop (`kit.Floating`).
+- **Controls are tints of the text colour.** A control's fill, hover and pressed are the
+  reference's component steps (dark `#222`/`#2A2A2A`/`#313131`, light
+  `#EFEFEF`/`#E8E8E8`/`#E0E0E0`); a segment or knob lifted off them is `Raise`. Fields,
+  selects and secondary buttons share one ground (`controlGround`): a white sheet on a
+  `#D8D8D8` hairline in light, the component fill in dark.
+- **Hairlines, not boxes.** Borders are the default (`#222`, `#EBEBEB`) or the strong
+  (`#3A3A3A`, `#D8D8D8`) step; groups and cards are a card fill on the default hairline.
+- **Text.** Primary `#EEEEEE`/`#202020`, secondary `#B4B4B4`/`#5E5E5E`, tertiary (meta)
+  `#868686`/`#737373`, disabled `#606060`/`#BBBBBB`. The reference's tertiary is
+  lighter; it is darkened here to clear WCAG AA (4.5:1) on cards and fields.
+- **Colour means something.** Blue (Radix blue) is the accent for what is current — the
+  selected tile, the playhead, the playing transcript line, focus — and the primary
+  button, `#0D74CE` (blue 11: white text on blue 9 is 3.3:1). Red (tomato) is recording
+  and destruction only; a filled danger button is `RedBtn` `#CE3A1C`, for the same
+  reason. Green is done, purple online AI work, Find yellow search hits and the
+  live-subtitle translation. Subtle fills carry their own ink (`AccentSoft`/`AccentInk`
+  and the like), each at 4.5:1 or better.
+- **Pastel Vadivam icons** still tell content sections apart: coral (recordings, Record),
+  teal (imports), lavender (summaries, Virtual Mic), amber (needs attention), pink
+  (speakers), sky (Live Subtitles), sage (Practice, transcribed). The navigation rail is
+  quieter: neutral icons, blue for the current mode.
+- **Scales.** Radius 2, 4, 6, 8, 10, 12, 16, 20, 24 and pill: chips 4, buttons, rows and
+  segments 6, fields, selects and segmented tracks 8, cards, groups, menus and the page
+  12, dialogs 16. Type 10, 11, 12, 13, 15, 18, 20, 24, 28: body and controls 13, the
+  line under a title 12, meta and badges 11–12, headings 15 to 20, semibold (600; the
+  wordmark alone is bold). Controls are 28px high.
+- **Shadows.** Default (a raised segment, a hovered rail icon, the page), Large (a
+  select's options, by their trigger) and ExtraLarge (dialogs, menus, the recording
+  island), each a half-pixel ring and a drop; on dark grounds the ring does the work.
+  MyGo cannot blur content inside the window, so menus and popovers are solid (the modal
+  ground: `#222222` dark, `#FFFFFF` light).
 - **One kit for controls.** Every button starts from `kit.ButtonShell`: one corner radius
-  (`RadiusButton`, 8px in both looks), the pointer, its name and tooltip; push buttons are
-  `kit.Button`, icon buttons `kit.IconButton`, and the rail, the recorder bar, the player's
-  transport and the window controls build on the shell too (the player's large centred play
-  stays round). The outline buttons — `kit.Button`'s Secondary and a filled
-  `kit.Select`'s trigger — are filled with the top bar's colour, `kit.Chrome`, so the
-  theme sets the frame and them at once. A button that deletes or removes something is
-  `kit.DeleteButton`: an icon button whose icon is red, over the red tint while hovered
-  (a downloaded model's trash, an AI provider's Remove, the item page's delete, forgetting
-  a speaker); a confirmation's Delete stays the red-filled Danger button. Every select is
-  `kit.Select` with a `kit.SelectStyle` (filled or bare, with
-  or without an icon): its options are 34px rows 2px apart, the chosen one in the accent
-  tint, the hovered in grey. Every dropdown is `kit.MenuButton` with `kit.MenuChoice` items.
+  (`RadiusButton`, 6px), the pointer, its name and tooltip; push buttons are `kit.Button`
+  (28px, 13px medium; `lg` 36px), icon buttons `kit.IconButton` (32px, the hit area), and
+  the rail, the recorder bar, the player's transport and the window controls build on the
+  shell too (the player's large centred play stays round). A button that deletes or
+  removes something is `kit.DeleteButton`: an icon button whose icon is red, over the red
+  tint while hovered (a downloaded model's trash, an AI provider's Remove, the item page's
+  delete, forgetting a speaker); a confirmation's Delete stays the red-filled Danger
+  button. Status is `kit.Chip`, a 20px badge with 4px corners. Every select is
+  `kit.Select` with a `kit.SelectStyle` (filled or bare, with or without an icon): its
+  options are 30px rows 2px apart, the chosen one in the accent tint with a
+  `circle-check` on its right, the hovered in grey. Every dropdown is `kit.MenuButton`
+  with `kit.MenuChoice` items. The switch is 32×18.
 - **No descriptions under titles.** Settings and Live Subtitles rows show their title alone;
   a constraint a row has is an `info` icon beside the title, its detail on hover
   (`kit.GroupRow`). A row's control keeps its room and the title gives way, so they never
   overlap. Settings' section icons are 16px, the height of their 13px labels.
 
-## Platform looks
-
-The window follows its platform (`kit.Current`, from `runtime.GOOS`; `kit/look.go`):
-
-- **Fluent on Windows**: the Windows 11 base and layers (dark `#202020`/`#272727`/`#2B2B2B`,
-  light `#F3F3F3` for the top bar, `#FFFFFF` below it), the Windows accent (`#60CDFF` dark, `#005FB8` light),
-  4px controls and 8px layers, and the 3px accent bar on the selected navigation item.
-- **macOS everywhere else**: the Night desk palette above, 6px push buttons, 12px cards, the
-  selected row filled.
-
-Both use the system font (`system-ui`: Segoe UI, SF) and share the pastel icon colours.
-`TestPreview` writes `-fluent` and `-mac` renders of the library and recording pages so
-both can be checked from one machine.
+The text is the system's own font (`system-ui`: Segoe UI on Windows, SF on macOS), so the
+window still reads as the desktop's; numbers and timecodes are Geist Mono. The Fluent look
+Windows had until 2026-11 is gone: no 4px corners and no accent bar on the selected
+navigation item.
 
 ## Layout
 
@@ -181,11 +195,20 @@ both can be checked from one machine.
   and Change… or Move…, and between them Save subtitles with the video, a switch, on to
   start. The buttons are disabled with the reason while a recording runs or another folder moves.
   A move shows its share in a meter row; a moved database adds a row saying so, with
-  Restart now. **Settings › Transcription** adds Change… beside the models folder, with
+  Restart now. **Settings › Speech & translation** adds Change… beside the models folder, with
   the same meter, and a trash on each downloaded model, which asks in the row
   (Delete this model? Cancel / Delete) first.
-- **Settings › Translate.** Four titled groups, and no Save: Summaries and AI prompts
-  first, then Translation and AI providers. A prompt is saved once its box is left, on
+- **Settings › About** (`tabAbout`, listed after Speech & translation, Vadivam's `info`):
+  a group with the 64px icon (drawn from `icon.svg`), Ottr, its version (`mygo.App.Version`;
+  "Development build" when run from source, which has none) and its one-line description,
+  then This computer (OS/arch and Go version, mono); then Made with, a row per project
+  Ottr is made with or draws — MyGo (its version from the build), sherpa-onnx, Vadivam,
+  Geist Mono, svgl, Simple Icons — each with what it is for on hover, its license in
+  mono and a Website link (`credits` in `about.go`).
+- **Settings › Speech & translation.** One page, Tomoru's order: Speech recognition model (the
+  models, then the models folder) and Spoken language, then Translation, AI providers,
+  Summaries and AI prompts, and no Save; the sections list beside it is General and Speech &
+  translation (`tabGeneral`, `tabSpeech`; Speakers is `tabSpeakers`, from the sidebar). A prompt is saved once its box is left, on
   Reset to default, and when the page or Settings is left with one changed
   (`flushPrompts`). Translation: Index-Translate
   and the AI providers as rows (an icon tile — `languages`, or the provider's brand or
@@ -196,14 +219,26 @@ both can be checked from one machine.
   right, or Configure and Remove once connected: every entry of `providers.Catalog`,
   then the providers added by their address, then Custom provider; three to a row on a
   wide window, two on a mid one and one on a narrow one, the last row's cards as wide
-  as the others. The marks are Simple Icons' (icons/README.md); a provider it has none
-  for shows its initial. The provider dialog
+  as the others. The marks are svgl's in their own colors, a dark-ground version on a dark
+  theme, or Simple Icons' in the text's color where svgl has none (icons/README.md).
+  The Translation rows of AI providers show the same
+  tile. The provider dialog
   (460px, narrower on a narrow window): a 40px tile and Close, "Connect with {name}" or
   "Edit {name}", the link to get its API key (or that a local server needs none, or what
   a custom address must answer), Name and Address for a custom one, API key, then Model:
-  Fetch models (disabled, saying why, until the key and address are in) above the select
-  of what came back, "Fetch the models to choose one." before, or the error and a field
-  to type the id in; Cancel and Connect (Save provider when editing), disabled, saying
+  the select of what came back with Fetch models (disabled, saying why, until the key
+  and address are in) at the end of its row, "Fetch the models to choose one." before,
+  or a field to type the id in with the error under it; then Thinking, the slider alone
+  (`kit/effort`, the track of MyGo's effort-slider example, without its card): the
+  levels the provider takes (Default, Off, Low, Medium, High, Max, less those it cannot
+  express; `providers.ThinkingStops`) as ticks on a 20px track in the control fill, a
+  brain for a thumb, Default's tick a bar, the level's name on the right (13px medium,
+  its letters blurring in as it changes), the last stop going Galaxy (burst, shake,
+  pixels, rays, which stop short of the name); the help is the slider's tooltip. Under
+  it, when the model refused the level, an amber triangle and "{model}
+  doesn't take {level} thinking, so it runs at its default." with the provider's message
+  on hover, and the same triangle beside the provider's name on its card; Cancel and
+  Connect (Save provider when editing), disabled, saying
   why, until the key and a model are in. Summaries: Summarize
   with (a select of the AI providers, or None; "Add an AI provider first" while there
   are none) and the import chain. AI prompts: the prompt templates, which only AI

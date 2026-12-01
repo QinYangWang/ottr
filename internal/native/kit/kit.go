@@ -1,5 +1,6 @@
 // Package kit contains Ottr's reusable native UI components, drawn in the
-// "studio console + highlighter" system (palette.go, docs/design/tokens.css).
+// Hairline system: the palette (palette.go), the radius and type scales
+// (look.go), and the controls below, described in docs/design/README.md.
 package kit
 
 import (
@@ -28,12 +29,12 @@ func Mono(e ui.Element) ui.Element {
 // Label is a group header: 13px semibold in the label colour, sentence or
 // title case as written, set just above the group it names.
 func Label(c *ui.Context, t *ui.Theme, text string) ui.Element {
-	return ui.Text(c, text).FontSize(13).FontWeight(600).TextColor(P(t).Label).SingleLine()
+	return ui.Text(c, text).FontSize(TextBase).FontWeight(600).TextColor(P(t).Label).SingleLine()
 }
 
 // SidebarLabel is a sidebar section: 11px semibold in the meta colour.
 func SidebarLabel(c *ui.Context, t *ui.Theme, text string) ui.Element {
-	return ui.Text(c, text).FontSize(11).FontWeight(600).TextColor(P(t).Label3).SingleLine()
+	return ui.Text(c, text).FontSize(TextXS).FontWeight(600).TextColor(P(t).Label3).SingleLine()
 }
 
 // Upper capitalises ASCII letters only, so that 中文 labels stay as written.
@@ -53,10 +54,21 @@ func upper(s string) string {
 // Kbd is one key of a shortcut.
 func Kbd(c *ui.Context, t *ui.Theme, key string) {
 	p := P(t)
-	ui.Row(c).Height(18).MinWidth(18).Padding(0, 5).Radius(5).Center().
+	ui.Row(c).Height(18).MinWidth(18).Padding(0, 5).Radius(RadiusSM).Center().
 		Background(p.Fill).Children(func() {
-		Mono(ui.Text(c, key)).FontSize(10.5).TextColor(p.Label2).SingleLine()
+		Mono(ui.Text(c, key)).FontSize(TextXS).TextColor(p.Label2).SingleLine()
 	})
+}
+
+// controlGround is the fill and the border of what holds a value or an
+// action without being the primary one — a field, a select, a secondary
+// button: a white sheet on a hairline in light, a tint without one in dark.
+func controlGround(t *ui.Theme) (fill, border ui.Color) {
+	p := P(t)
+	if t.Dark {
+		return p.Fill, p.Fill
+	}
+	return p.Raise, p.Separator2
 }
 
 // --------------------------------------------------------------- buttons
@@ -65,10 +77,10 @@ func Kbd(c *ui.Context, t *ui.Theme, key string) {
 type ButtonKind int
 
 const (
-	// Secondary is the outline capsule, filled with the top bar's color
-	// (Chrome), so the theme sets both.
+	// Secondary is the quiet button: a white sheet on a hairline in light, a
+	// tint in dark.
 	Secondary ButtonKind = iota
-	// Primary is the blue capsule; one per view.
+	// Primary is the blue button; one per view.
 	Primary
 	// Danger is the red-filled button: Stop, Delete.
 	Danger
@@ -76,50 +88,56 @@ const (
 	Ghost
 )
 
-// Button is a 30px capsule: an optional leading icon and a label. The caller
-// reads Clicked on the element it returns; lg makes it 40px.
+// Button is a 28px button with 6px corners: an optional leading icon and a
+// 13px medium label. The caller reads Clicked on the element it returns; lg
+// makes it 36px.
 func Button(c *ui.Context, t *ui.Theme, kind ButtonKind, icon *ui.SVG, label string, lg bool) ui.Element {
 	p := P(t)
-	height := float32(ControlHeight)
+	height, pad := float32(ControlHeight), float32(10)
 	if lg {
-		height = 40
-	}
-	pad := float32(14)
-	if lg {
-		pad = 20
+		height, pad = 36, 14
 	}
 	btn := ButtonShell(c, label).Tooltip("").Height(height).Padding(0, pad)
-	fill, ink, border := Chrome(t), p.Label, Chrome(t)
+	fill, border := controlGround(t)
+	ink := p.Label
 	switch kind {
 	case Primary:
 		fill, ink, border = p.Btn, p.BtnInk, p.Btn
 	case Danger:
-		fill, ink, border = p.Red, ui.RGB(255, 255, 255), p.Red
+		fill, ink, border = p.RedBtn, ui.RGB(255, 255, 255), p.RedBtn
 	case Ghost:
 		fill, ink, border = ui.Transparent, p.Label2, ui.Transparent
 	}
 	if btn.Hovered() && !btn.IsDisabled() {
 		switch kind {
 		case Primary, Danger:
-			fill = fill.Mix(ui.RGB(128, 128, 128), 0.14)
+			fill = fill.Mix(ui.RGB(255, 255, 255), 0.1)
 			border = fill
+		case Ghost:
+			fill, border, ink = p.Hover, p.Hover, p.Label
 		default:
-			fill, border = p.Hover, p.Hover
+			fill = fill.Mix(p.Hover, 0.6)
+			if t.Dark {
+				fill, border = p.Hover, p.Hover
+			}
 		}
 	}
 	btn.Background(fill).Border(1, border).TextColor(ink)
+	if kind == Secondary && !t.Dark {
+		btn.Shadow(0, 1, 2, 0, p.Shadow2)
+	}
 	if btn.IsDisabled() {
 		btn.Opacity(0.5).Cursor(ui.CursorDefault)
 	}
 	btn.Children(func() {
-		ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			if icon != nil {
 				ui.Icon(c, icon).FontSize(16).Shrink(0)
 			}
 			if label != "" {
-				text := ui.Text(c, label).FontSize(13).FontWeight(500).SingleLine()
+				text := ui.Text(c, label).FontSize(TextBase).FontWeight(500).SingleLine()
 				if lg {
-					text.FontSize(14).FontWeight(600)
+					text.FontSize(TextMD)
 				}
 			}
 		})
@@ -195,7 +213,7 @@ const (
 	ChipRec              // recording in progress
 )
 
-// Chip is a 20px rounded status label.
+// Chip is a 20px status badge with 4px corners: a subtle fill and its ink.
 func Chip(c *ui.Context, t *ui.Theme, kind ChipKind, text string) ui.Element {
 	p := P(t)
 	fill, ink := p.Hover, p.Label2
@@ -211,7 +229,7 @@ func Chip(c *ui.Context, t *ui.Theme, kind ChipKind, text string) ui.Element {
 	case ChipLine:
 		fill = ui.Transparent
 	}
-	chip := ui.Row(c).Height(20).Padding(0, 8).Radius(9999).Gap(4).AlignItems(ui.Center).
+	chip := ui.Row(c).Height(20).Padding(0, 6).Radius(RadiusSM).Gap(4).AlignItems(ui.Center).
 		Shrink(0).Background(fill)
 	if kind == ChipLine {
 		chip.Border(1, p.Separator2)
@@ -220,15 +238,16 @@ func Chip(c *ui.Context, t *ui.Theme, kind ChipKind, text string) ui.Element {
 		if kind == ChipRec {
 			ui.Box(c).Size(6, 6).Radius(3).Background(p.Red)
 		}
-		ui.Text(c, text).FontSize(11.5).FontWeight(500).TextColor(ink).SingleLine()
+		ui.Text(c, text).FontSize(TextSM).FontWeight(500).TextColor(ink).SingleLine()
 	})
 	return chip
 }
 
-// FilterChip is one of the library's filters: a 28px pill, ink-filled when on.
+// FilterChip is one of the library's filters: a 28px tab, accent-tinted when
+// on.
 func FilterChip(c *ui.Context, t *ui.Theme, text string, on bool) ui.Element {
 	p := P(t)
-	btn := ui.ButtonBase(c).Label(text).Height(26).Padding(0, 10).Radius(9999).Shrink(0).
+	btn := ui.ButtonBase(c).Label(text).Height(ControlHeight).Padding(0, 10).Radius(RadiusMD).Shrink(0).
 		Center().Cursor(ui.CursorPointer)
 	switch {
 	case on:
@@ -238,17 +257,17 @@ func FilterChip(c *ui.Context, t *ui.Theme, text string, on bool) ui.Element {
 	default:
 		btn.Background(p.Fill).TextColor(p.Label2)
 	}
-	btn.Children(func() { ui.Text(c, text).FontSize(12).FontWeight(500).SingleLine() })
+	btn.Children(func() { ui.Text(c, text).FontSize(TextBase).FontWeight(500).SingleLine() })
 	return btn
 }
 
 // ----------------------------------------------------------------- switch
 
-// Switch is the 38×22 switch: separator2 when off, the accent when on, a
-// white knob with a small shadow.
+// Switch is the 32×18 switch: the strong border's grey when off, the
+// primary blue when on, a white knob with a small shadow.
 func Switch(c *ui.Context, t *ui.Theme, on *bool, label string) ui.Element {
 	p := P(t)
-	sw := ui.SwitchBase(c, on).Label(label).Size(38, 22).Shrink(0).Radius(11).Cursor(ui.CursorPointer)
+	sw := ui.SwitchBase(c, on).Label(label).Size(32, 18).Shrink(0).Radius(RadiusPill).Cursor(ui.CursorPointer)
 	pos := sw.Animate("knob", b2f(*on), 140*time.Millisecond)
 	sw.Background(p.Separator2.Mix(p.SwitchOn, pos))
 	knob := ui.RGB(255, 255, 255)
@@ -289,20 +308,41 @@ func SettingRow(c *ui.Context, t *ui.Theme, title, detail string, control func()
 // GroupRow is SettingRow inside a Group: rows after the first are divided by
 // a hairline.
 func GroupRow(c *ui.Context, t *ui.Theme, first bool, title, detail string, control func()) {
+	groupRow(c, t, first, title, detail, nil, control)
+}
+
+// GroupPathRow is a GroupRow with a value between its title and its control,
+// such as a folder's path: the value takes the room they leave, at the end
+// beside the control, and gives way first, cut short, so that the title and
+// the control's buttons stay whole however narrow the row.
+func GroupPathRow(c *ui.Context, t *ui.Theme, first bool, title, detail string, value, control func()) {
+	groupRow(c, t, first, title, detail, value, control)
+}
+
+func groupRow(c *ui.Context, t *ui.Theme, first bool, title, detail string, value, control func()) {
 	p := P(t)
 	if !first {
 		GroupDivider(c, t, 14)
 	}
-	row := ui.Row(c).FillWidth().MinHeight(52).Gap(12).Padding(9, 14).AlignItems(ui.Center)
+	row := ui.Row(c).FillWidth().MinHeight(48).Gap(12).Padding(8, 14).AlignItems(ui.Center)
 	row.Children(func() {
 		// No line of description under the title: a constraint the row has is
 		// an info icon beside it, its detail shown on hover.
-		ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, title).FontSize(13).FontWeight(500).TextColor(p.Label).SingleLine().MinWidth(0).Shrink(1)
+		head := ui.Row(c).Gap(6).AlignItems(ui.Center)
+		if value == nil {
+			head.Grow(1).MinWidth(0)
+		} else {
+			head.Shrink(0)
+		}
+		head.Children(func() {
+			ui.Text(c, title).FontSize(TextBase).FontWeight(500).TextColor(p.Label).SingleLine().MinWidth(0).Shrink(1)
 			if detail != "" {
 				ui.Icon(c, infoIcon).FontSize(14).TextColor(p.Label3).Shrink(0).Label(detail).Tooltip(detail)
 			}
 		})
+		if value != nil {
+			ui.Row(c).Grow(1).MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Children(value)
+		}
 		if control != nil {
 			ui.Row(c).Shrink(0).Children(control) // the control keeps its room; the title gives way
 		}
@@ -322,27 +362,23 @@ func GroupDivider(c *ui.Context, t *ui.Theme, inset float32) {
 func Segmented(c *ui.Context, t *ui.Theme, labels []string, chosen int, fill bool) int {
 	p := P(t)
 	clicked := -1
-	track := ui.Row(c).Height(30).Padding(2).Gap(2).Radius(RadiusControl).Background(p.Fill).Shrink(0)
+	track := ui.Row(c).Height(ControlHeight).Padding(2).Gap(2).Radius(RadiusControl).Background(p.Fill).Shrink(0)
 	if fill {
 		track.FillWidth()
 	}
 	track.Children(func() {
 		for i, label := range labels {
 			seg := ui.ButtonBase(c.Key(i)).Label(label).Role(ui.RoleTab).Checked(i == chosen).
-				FillHeight().Padding(0, 10).Radius(6).Center().Cursor(ui.CursorPointer)
+				FillHeight().Padding(0, 8).Radius(RadiusMD).Center().Cursor(ui.CursorPointer)
 			if fill {
 				seg.Grow(1).Width(0)
 			}
 			if i == chosen {
-				seg.Background(p.Cell).TextColor(p.Label)
-				if t.Dark {
-					seg.Background(ui.Hex("#636366"))
-				}
-				Raised(seg)
+				Raised(seg.Background(p.Raise).TextColor(p.Label))
 			} else {
 				seg.TextColor(p.Label2)
 			}
-			seg.Children(func() { ui.Text(c, label).FontSize(12.5).FontWeight(500).SingleLine() })
+			seg.Children(func() { ui.Text(c, label).FontSize(TextBase).FontWeight(500).SingleLine() })
 			if seg.Clicked() {
 				clicked = i
 			}
@@ -387,7 +423,7 @@ func Avatar(c *ui.Context, number int, initials string, size float32) {
 	fill := SpeakerColors[max(number-1, 0)%len(SpeakerColors)]
 	ui.Column(c).Size(size, size).Shrink(0).Radius(size / 2).Center().Background(fill).Children(func() {
 		ui.Text(c, initials).FontSize(max(9, float32(int(size*0.4)))).FontWeight(600).
-			TextColor(ui.Hex("#1B1B1D")).SingleLine()
+			TextColor(ui.Hex("#111111")).SingleLine()
 	})
 }
 
@@ -395,32 +431,32 @@ func Avatar(c *ui.Context, number int, initials string, size float32) {
 func UnknownAvatar(c *ui.Context, t *ui.Theme, size float32) {
 	p := P(t)
 	ui.Column(c).Size(size, size).Shrink(0).Radius(size / 2).Center().Background(p.Fill).Children(func() {
-		ui.Text(c, "?").FontSize(11).FontWeight(600).TextColor(p.Label3)
+		ui.Text(c, "?").FontSize(TextXS).FontWeight(600).TextColor(p.Label3)
 	})
 }
 
 // ----------------------------------------------------------------- fields
 
-// Field is the bordered text input of the system (.field in tokens.css): a
-// 32px sheet with a control border that turns amber while it has focus, an
-// optional leading icon, and the bare input growing inside it. The input is
-// returned so the caller can add a placeholder, Password or a font.
+// Field is the text input of the system: a 28px control ground with 8px
+// corners whose border turns the accent, with a soft ring, while it has
+// focus, an optional leading icon, and the bare input growing inside it. The
+// input is returned so the caller can add a placeholder, Password or a font.
 func Field(c *ui.Context, t *ui.Theme, value *string, label string, icon *ui.SVG) ui.Element {
 	p := P(t)
 	var input ui.Element
+	fill, border := controlGround(t)
 	box := ui.Row(c).Height(ControlHeight).Grow(1).MinWidth(0).Padding(0, 10).Gap(8).
-		AlignItems(ui.Center).Radius(RadiusControl).Background(p.Grouped)
-	border := p.Separator
+		AlignItems(ui.Center).Radius(RadiusControl).Background(fill)
 	if box.FocusWithin() {
 		border = p.Accent
-		box.Background(p.Cell).Shadow(0, 0, 0, 3, p.AccentSoft)
+		box.Shadow(0, 0, 0, 2, p.AccentSoft)
 	}
 	box.Border(1, border).Children(func() {
 		if icon != nil {
 			ui.Icon(c, icon).FontSize(14).TextColor(p.Label3)
 		}
 		input = ui.TextInputBase(c, value).Label(label).PlaceholderColor(p.Label3).
-			TextColor(p.Label).FontSize(13).Grow(1).MinWidth(0)
+			TextColor(p.Label).FontSize(TextBase).Grow(1).MinWidth(0)
 	})
 	return input
 }
@@ -430,7 +466,7 @@ func Field(c *ui.Context, t *ui.Theme, value *string, label string, icon *ui.SVG
 func MenuStyle(t *ui.Theme) ui.PopoverMenuButtonOptions {
 	p := P(t)
 	return ui.PopoverMenuButtonOptions{Panel: func(panel ui.Element) {
-		panel.Background(p.Menu).Border(1, p.Separator).Radius(RadiusCard)
+		DialogShadow(panel.Background(p.Menu).Border(1, p.Separator).Radius(RadiusCard).Padding(4).ScrollbarStyle(PopupScrollbar), t)
 	}}
 }
 
@@ -490,10 +526,14 @@ func Select[T comparable](c *ui.Context, t *ui.Theme, selected *T, options []Sel
 			trigger.TextColor(p.Label)
 		}
 	} else {
-		trigger.Padding(0, 6, 0, 10).Radius(RadiusControl).Background(Chrome(t)).TextColor(p.Label)
+		fill, border := controlGround(t)
 		if sel.Trigger.Hovered() {
-			trigger.Background(p.Hover)
+			fill = fill.Mix(p.Hover, 0.6)
+			if t.Dark {
+				fill, border = p.Hover, p.Hover
+			}
 		}
+		trigger.Padding(0, 6, 0, 10).Background(fill).Border(1, border).TextColor(p.Label)
 	}
 	sel.Trigger.Children(func() {
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
@@ -501,7 +541,7 @@ func Select[T comparable](c *ui.Context, t *ui.Theme, selected *T, options []Sel
 				ui.Icon(c, style.Icon).FontSize(16).Shrink(0).TextColor(p.Label2)
 			}
 			name := nameOf(*selected, options)
-			text := ui.Text(c, name).FontSize(13).SingleLine().MinWidth(0).Tooltip(name)
+			text := ui.Text(c, name).FontSize(TextBase).SingleLine().MinWidth(0).Tooltip(name)
 			if style.Width == 0 {
 				text.Grow(1) // a select filling the row keeps its chevron at the end
 			}
@@ -513,13 +553,15 @@ func Select[T comparable](c *ui.Context, t *ui.Theme, selected *T, options []Sel
 		if style.Width == 0 {
 			w = max(sel.Trigger.Bounds().W, 200)
 		}
-		panel.Width(w).Padding(4).Radius(RadiusCard).Background(p.Menu).Border(1, p.Separator).Clip()
+		panel.Width(w).Radius(RadiusCard).Background(p.Menu).Border(1, p.Separator).Clip()
 		SelectShadow(panel, t)
-		ui.Scroll(c).MaxHeight(320).Children(func() {
-			ui.Column(c).Gap(2).Children(func() {
+		// The padding is inside the scroll, so its thin bar stands in it,
+		// clear of the options.
+		ui.Scroll(c).MaxHeight(320).ScrollbarStyle(PopupScrollbar).Children(func() {
+			ui.Column(c).Padding(4).Gap(2).Children(func() {
 				for _, option := range options {
 					chosen := option.Value == *selected
-					item := sel.Item(option.Value).Height(34).Padding(0, 10).Radius(RadiusControl).
+					item := sel.Item(option.Value).Height(30).Padding(0, 10).Radius(RadiusMD).
 						AlignItems(ui.Center).Gap(8)
 					switch {
 					case chosen && item.Highlighted():
@@ -534,7 +576,7 @@ func Select[T comparable](c *ui.Context, t *ui.Theme, selected *T, options []Sel
 						if chosen {
 							ink = p.AccentInk
 						}
-						ui.Text(c, option.Label).FontSize(13).TextColor(ink).SingleLine().Grow(1).MinWidth(0)
+						ui.Text(c, option.Label).FontSize(TextBase).TextColor(ink).SingleLine().Grow(1).MinWidth(0)
 						if chosen {
 							ui.Icon(c, selectCheckIcon).FontSize(15).Shrink(0).TextColor(p.Accent)
 						}

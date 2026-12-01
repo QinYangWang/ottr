@@ -409,7 +409,7 @@ func (a *App) searchBar(c *ui.Context, t *ui.Theme, hits []int64) {
 				if len(hits) == 0 {
 					count = a.tr("No matches")
 				}
-				mono(ui.Text(c, count)).FontSize(11.5).TextColor(p.Label3).SingleLine()
+				mono(ui.Text(c, count)).FontSize(12).TextColor(p.Label3).SingleLine()
 			}
 		})
 		kit.IconButton(c, t, iconArrowUp, a.tr("Previous match"), func() {
@@ -466,9 +466,9 @@ func (a *App) summaryTab(c *ui.Context, t *ui.Theme, m library.Media) {
 		// An AI provider writes the summary: without one, the way to choose
 		// it takes Generate's place.
 		if _, ok := a.summaryProvider(); !ok {
-			a.emptyTab(c, t, "No summary yet", "Summaries are written by an AI provider. Choose one in Settings › Translate.",
+			a.emptyTab(c, t, "No summary yet", "Summaries are written by an AI provider. Choose one in Settings › Speech & translation.",
 				[]action{{"Choose an AI provider", true, func() {
-					a.settingsTab = 2
+					a.settingsTab = tabSpeech
 					a.openSettings()
 				}}})
 			return
@@ -498,7 +498,7 @@ func (a *App) summaryTab(c *ui.Context, t *ui.Theme, m library.Media) {
 				ui.Column(c).Gap(0).Children(func() {
 					ui.Row(c).Padding(0, 0, 8, 0).Children(func() {
 						kit.Label(c, t, a.tr("Action items")).Grow(1)
-						mono(ui.Text(c, fmt.Sprintf("%d", len(a.sum.ActionItems)))).FontSize(10.5).TextColor(p.Label3)
+						mono(ui.Text(c, fmt.Sprintf("%d", len(a.sum.ActionItems)))).FontSize(11).TextColor(p.Label3)
 					})
 					for i, item := range a.sum.ActionItems {
 						ui.Row(c.Key(i)).FillWidth().Padding(8, 0).Gap(10).AlignItems(ui.Center).
@@ -529,7 +529,7 @@ func (a *App) summaryTab(c *ui.Context, t *ui.Theme, m library.Media) {
 	})
 	a.docFooter(c, t, func() {
 		ui.Icon(c, iconSparkles).FontSize(14).TextColor(p.Label3)
-		ui.Text(c, a.modelName(a.sum.Model, m.SummaryStatus)).FontSize(11.5).TextColor(p.Label3).
+		ui.Text(c, a.modelName(a.sum.Model, m.SummaryStatus)).FontSize(12).TextColor(p.Label3).
 			SingleLine().Grow(1).MinWidth(0)
 		kit.IconButton(c, t, iconCopy, a.tr("Copy the summary"), func() {
 			mygo.Clipboard.WriteText(a.sum.ContentMarkdown)
@@ -561,7 +561,7 @@ func (a *App) timedRow(c *ui.Context, t *ui.Theme, m library.Media, at int64, ti
 	}
 	row.Children(func() {
 		ui.Row(c).Gap(12).AlignItems(ui.Start).Children(func() {
-			mono(ui.Text(c, clock)).FontSize(11.5).TextColor(p.AccentInk).Width(44).Shrink(0)
+			mono(ui.Text(c, clock)).FontSize(12).TextColor(p.AccentInk).Width(44).Shrink(0)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 				ui.Text(c, title).FontSize(13).TextColor(p.Label)
 				if detail != "" {
@@ -586,7 +586,7 @@ func (a *App) highlight(c *ui.Context, t *ui.Theme, m library.Media, at int64, n
 	quote.Children(func() {
 		ui.Column(c).Gap(6).Children(func() {
 			ui.Text(c, "“"+note+"”").FontSize(13).TextColor(p.Label).Selectable()
-			mono(ui.Text(c, clock)).FontSize(11.5).TextColor(p.AccentInk)
+			mono(ui.Text(c, clock)).FontSize(12).TextColor(p.AccentInk)
 		})
 	})
 	if quote.Clicked() {
@@ -600,7 +600,7 @@ func (a *App) highlight(c *ui.Context, t *ui.Theme, m library.Media, at int64, n
 func (a *App) emptyTab(c *ui.Context, t *ui.Theme, title, detail string, actions []action) {
 	p := pal(t)
 	ui.Column(c).Grow(1).FillWidth().Center().Padding(24).Gap(8).Children(func() {
-		ui.Text(c, a.tr(title)).FontSize(16).FontWeight(600).TextColor(p.Label).TextAlign(ui.Center)
+		ui.Text(c, a.tr(title)).FontSize(15).FontWeight(600).TextColor(p.Label).TextAlign(ui.Center)
 		if detail != "" {
 			ui.Text(c, a.tr(detail)).FontSize(13).TextColor(p.Label3).MaxWidth(340).TextAlign(ui.Center)
 		}
@@ -624,7 +624,7 @@ func (a *App) working(c *ui.Context, t *ui.Theme, title, detail string) {
 	ui.Column(c).Grow(1).FillWidth().Center().Padding(24).Gap(8).Children(func() {
 		spinner(c, t, a.tr(title), 20)
 		ui.Text(c, a.tr(title)+"…").FontSize(13).FontWeight(500).TextColor(p.Label)
-		ui.Text(c, a.tr(detail)).FontSize(12.5).TextColor(p.Label3).MaxWidth(340).TextAlign(ui.Center)
+		ui.Text(c, a.tr(detail)).FontSize(13).TextColor(p.Label3).MaxWidth(340).TextAlign(ui.Center)
 		if !a.job.Running() {
 			return
 		}

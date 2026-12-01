@@ -96,8 +96,11 @@ func TestOnlyAIProvidersTakeThePrompt(t *testing.T) {
 	if _, _, body := index.last(); strings.Contains(userPrompt(t, body), "CUSTOM") || !strings.HasPrefix(userPrompt(t, body), "Translate the following subtitles from zh to en.") {
 		t.Errorf("Index-Translate was asked: %q", userPrompt(t, body))
 	}
+	if _, _, body := index.last(); strings.Contains(body, "reasoning_effort") {
+		t.Errorf("Index-Translate was asked to think: %s", body)
+	}
 
-	p, err := trSvc.AI().Save(providers.AI{Name: "Mine", BaseURL: aiURL + "/v1", APIKey: "sk-mine", Model: "my-model"})
+	p, err := trSvc.AI().Save(providers.AI{Name: "Mine", BaseURL: aiURL + "/v1", APIKey: "sk-mine", Model: "my-model", Thinking: "high"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,6 +113,9 @@ func TestOnlyAIProvidersTakeThePrompt(t *testing.T) {
 	url, header, body := ai.last()
 	if url != "/v1/chat/completions" || header.Get("Authorization") != "Bearer sk-mine" || !strings.HasPrefix(userPrompt(t, body), "CUSTOM zh to en.") {
 		t.Errorf("the AI provider was asked at %s with %q: %q", url, header.Get("Authorization"), userPrompt(t, body))
+	}
+	if !strings.Contains(body, `"reasoning_effort":"high"`) {
+		t.Errorf("the AI provider was not asked to think as it was saved: %s", body)
 	}
 	if !strings.Contains(body, `"model":"my-model"`) {
 		t.Errorf("the AI provider was not asked for its model: %s", body)
