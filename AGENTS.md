@@ -1,147 +1,97 @@
-# AGENTS.md
-<!-- repo-governance harness: v2 -->
+# Ottr — start here
+<!-- repo-governance: v3 -->
 
-Ottr is a local-first screen recorder with live and offline transcription, translation and
-AI summaries, plus a searchable media library. The window is native [MyGo]
-(https://github.com/egoist/mygo) UI written in Go — no webview, no HTML, no IPC. SQLite
-stores everything; Media Foundation encodes recordings and this repository muxes
-them, with no external program involved; sherpa-onnx (cgo) does ASR.
+Ottr is a local-first screen recorder for Windows with live and offline
+transcription, translation, AI summaries and a searchable media library, drawn
+as a native [MyGo](https://github.com/egoist/mygo) window in Go — no webview,
+no HTML, no external media program. Agents write and review here; the owner
+merges and guards the decisions below.
 
-Agents write and review changes here; the owner merges and settles what "Human gates"
-lists. Read this file once, start to end: the route table names at most one more document
-per task, so do not read the docs tree before your first edit.
+## Align before you work
 
-## Project facts
+Open with three lines: what the user gets, the smallest change that delivers it,
+and what will show it worked.
 
-| Fact | Value |
-|---|---|
-| Stack | Go 1.27; MyGo native UI; SQLite (`modernc.org/sqlite`, pure Go); Media Foundation and `internal/media` for all media; sherpa-onnx C API via cgo |
-| Module / entry | `ottr` / `cmd/studio` |
+- Anything a run can answer, answer by running it; only product and preference
+  calls go to the user.
+- Name the choices that are the user's, each with your default beside it.
+- Reversible, inside one module: restate, then go.
+- Irreversible, public, cross-module, spending or new surface: restate and wait.
+
+## The smallest complete change
+
+Take the first option that works: does it need to exist → is it already here →
+does the platform give it → is it an installed dependency → one line → the
+minimum. Never cut validation at trust boundaries, error handling that prevents
+data loss, security or accessibility. New non-trivial logic leaves one small
+test; trivial changes need none. A known limit gets
+`shortcut: <the limit>, <when to upgrade>`. End a report with what you skipped
+and the risk.
+
+## Modules
+
+Each module owns its docs; this table only points at them. Two hops: this row,
+the module's doc, the file. `—` under ADRs means no recorded decision governs
+it.
+
+| Module | What it owns | Docs | ADRs |
+| --- | --- | --- | --- |
+| `cmd/studio` | Composition root: opens the database, builds the view, opens the window | [docs/architecture.md](docs/architecture.md) | — |
+| `cmd/setup` | Fetches and verifies the pinned ASR runtime for packaging | [docs/models.md](docs/models.md) | `ADR-0001` |
+| `internal/native` | The window: `App` state, pages, i18n, player, `kit/` controls and palette | [docs/design/README.md](docs/design/README.md), [docs/native-playback.md](docs/native-playback.md) | `ADR-0002` (player) |
+| `internal/capture` | Capture backends, recording session, preview, WASAPI, PCM mixing | [docs/recording.md](docs/recording.md) | `ADR-0002` |
+| `internal/media` | Encoders, the MP4 writer, probing, posters | [docs/recording.md](docs/recording.md) | `ADR-0002` |
+| `internal/asr` | sherpa-onnx through cgo, PCM conversion, segmentation, speakers, export | [docs/transcription.md](docs/transcription.md) | `ADR-0001`, `ADR-0002` (audio extraction) |
+| `internal/models` | Model and runtime discovery, validation, download | [docs/models.md](docs/models.md) | — |
+| `internal/translate`, `internal/providers` | Translators, the AI providers shared with summaries, alignment, export | [docs/translation.md](docs/translation.md) | — |
+| `internal/summary` | Structured AI summaries, Markdown | [docs/summary.md](docs/summary.md) | — |
+| `internal/storage`, `migrations/` | SQLite open, the migration runner, the schema | [docs/storage.md](docs/storage.md) | — |
+| `internal/library`, `internal/jobs`, `internal/settings`, `internal/sysres` | Media records and import, background jobs, settings, system resources | [docs/architecture.md](docs/architecture.md) | — |
+
+## Commands
+
+Run from the repository root in Git Bash.
+
+| What | Command |
+| --- | --- |
+| Install | none: `go` fetches modules on first build. The ASR runtime: `go run ./cmd/setup -platform windows/amd64` |
 | Fast check | `go vet ./...` |
-| Full suite | `CGO_ENABLED=1 go test ./...`, local, ~50 s. CI runs `go test ./...` on `windows-latest` only (`.github/workflows/build.yml`) |
-| Commit-header lint | `bash scripts/verify.sh`, section `commit convention` |
-| Real use | `CGO_ENABLED=1 go run ./cmd/studio`; layout: `OTTR_PREVIEW=<dir> OTTR_PREVIEW_CJK=<cjk font> go test ./internal/native -run TestPreview` |
-| Branches | `main` only. Every change is a short-lived branch off it; the owner merges |
-| Release | `CGO_ENABLED=1 go tool mygo build -platform windows/amd64` (macOS: `darwin/arm64`); CI uploads `dist/<platform>/`. The sherpa-onnx library is found at runtime, never committed; nothing else is external |
-| Platforms | Windows 10/11 is the supported capture platform; the app still builds without cgo, and then says native ASR is unavailable |
-| Never touch without the owner | applied files in `migrations/`, `resources/<plat>/`, `.github/workflows/`, the model pins in `docs/models.md` |
+| Test | `CGO_ENABLED=1 go test ./...` |
+| Gates | `bash scripts/verify.sh` (commit-header lint, gofmt, vet, tests) |
+| Run | `CGO_ENABLED=1 go run ./cmd/studio` |
+| Render layouts | `OTTR_PREVIEW=<dir> OTTR_PREVIEW_CJK=<cjk font> go test ./internal/native -run TestPreview` |
+| Build | `CGO_ENABLED=1 go tool mygo build -platform windows/amd64` |
+| Other platforms compile | `GOOS=linux CGO_ENABLED=0 go build ./...`, `GOOS=darwin CGO_ENABLED=0 go build ./...` |
+| ADRs | `scripts/adr list`, `scripts/adr find <path or ADR-NNNN>` (`node scripts/adr …` from PowerShell) |
 
-The ASR library comes from `resources/<platform>/bin` or `%APPDATA%\Ottr\bin`;
-nothing else is looked for. Data lives in `%APPDATA%\Ottr` unless the user moved it
-(`location.json` there names the database's folder; models and recordings keep their own); the
-download-and-verify path is in [docs/development.md](docs/development.md).
+## Documents and skills
 
-## The loop
+| When | Read or run |
+| --- | --- |
+| Starting a change | [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) — branch, commit, evidence, PR, safety |
+| Before editing a module | its `ADRs` above, then those files — a decision that names no file still binds behaviour |
+| Before merging | `review` skill — checks the diff against [docs/REVIEW.md](docs/REVIEW.md), the ADRs and lint |
+| A choice looks settled, or is being re-argued | [docs/adr/](docs/adr/README.md) — do not reverse one; the `adr` skill writes a new one when the owner asks |
+| A choice is still open | [docs/research.md](docs/research.md) — comparisons and options, not rules |
+| "This broke before" | [docs/REVIEW.md](docs/REVIEW.md) — each incident row names its commit; `git show <sha>` has the story |
+| Something went wrong twice | `postmortem` skill — turns it into a check and starts `docs/POSTMORTEMS.md` |
+| Every week or release | `review` skill, period mode — finds the repeats |
+| What is not built yet | [docs/ROADMAP.md](docs/ROADMAP.md) |
+| Threading, layers, data flow | [docs/architecture.md](docs/architecture.md) |
+| Prerequisites, adding a page or a migration | [docs/development.md](docs/development.md) |
+| A full visual overhaul | [redesign skill](.agents/skills/ottr-redesign/SKILL.md) |
 
-1. **Branch off `main`.** One goal per branch; never a fix and a feature together.
-2. **Reproduce** the case on the surface the user has — or write the failing test first.
-3. **Map the whole path**: callers, sibling platform files, other providers, saved data,
-   tests, docs.
-4. **Make the smallest complete change.** No drive-by refactor, reformat or dependency bump.
-5. **Prove it**: red check, break check, full suite, real use, not-run list.6. **Record and merge**: the evidence block goes in the commit body; the owner merges the
-   reviewed head.
+## Safety
 
-## Rules that always apply
+- Kill only a PID you captured at spawn; leave the user's running Ottr alone.
+- Never write to, clean, or start anything against `%APPDATA%\Ottr\`; tests use
+  a temp database and a temp recording directory.
+- Do not print or commit tokens, API keys or personal paths.
 
-- The shipped app has **no web UI**: Go/MyGo only.
-- The UI layer never touches SQL, FFmpeg or WASAPI; it calls services.
-- Every user-facing string goes through `a.tr` / `a.trf` with an `i18n.go` entry in both
-  English and Chinese, same commit; model and provider names stay English.
-- Only SenseVoice, FunASR Nano and Qwen3 ASR are accepted models.
-- Speaker identities are never invented: `Speaker N`, renameable globally. No fake data.
-- Migrations are append-only; never edit an applied file.
-- Background work updates the view only through `a.update`.
-- View state lives on `App`; a local inside a page function is reset every frame.
-- Tests that need ffmpeg, a model, a device or the network call `t.Skip`, never fake it;
-  a bug fix's test fails on the parent commit.
-- A symbol read by shared code exists under every build tag; build the other platform.
-- An FFmpeg option goes on the input or output that reads it, never as a global.
-- A control a frame draws does something, or shows a disabled state saying why.
+## Needs the owner
 
-## Route by task
-
-Read the row that matches, then stop.
-
-| Task | Read |
-|---|---|
-| A rule you are unsure of | [code-standards.md](code-standards.md) — grep the rule |
-| "This went wrong before" | [LESSONS.md](LESSONS.md) — search the subsystem or symptom |
-| Gates, run them | [scripts/verify.sh](scripts/verify.sh) — run it, do not read it |
-| Layer boundaries, data flow, threading | [docs/architecture.md](docs/architecture.md) |
-| Prerequisites, run and test commands, adding a page or migration | [docs/development.md](docs/development.md) |
-| Recording, sources, capture lifecycle | [docs/recording.md](docs/recording.md) |
-| Native cgo capture, preview, encoding | [docs/native-capture.md](docs/native-capture.md) |
-| In-window playback | [docs/native-playback.md](docs/native-playback.md) |
-| ASR, segmentation, live subtitles | [docs/transcription.md](docs/transcription.md) |
-| sherpa-onnx C shim | [docs/asr-cgo.md](docs/asr-cgo.md) |
-| Translation providers, alignment, export | [docs/translation.md](docs/translation.md) |
-| Summarization, structured output | [docs/summary.md](docs/summary.md) |
-| Model discovery, validation, packaging | [docs/models.md](docs/models.md) |
-| Schema, migrations, cascades | [docs/storage.md](docs/storage.md) |
-| A screen, its tokens or its Go file | [docs/design/README.md](docs/design/README.md) |
-| What is not implemented yet | [docs/ROADMAP.md](docs/ROADMAP.md) |
-| Branch, commit and PR conventions | [CONTRIBUTING.md](CONTRIBUTING.md) |
-| The whole docs tree | [docs/README.md](docs/README.md) |
-
-## Repository map
-
-`cmd/studio` is the composition root, `cmd/setup` the packaging helper, `internal/native`
-the window (App state, pages, theme, i18n, player, `kit/`) and the other `internal/*`
-packages the services; `migrations/` holds the SQL, `resources/<plat>/` the libraries.
-The full tree is in [docs/development.md](docs/development.md).
-
-## The window is the design
-
-The Go window in `internal/native` is the design: the palette and controls are in
-`internal/native/kit`, the system is described in [docs/design/README.md](docs/design/README.md).
-Render a screen change with the `TestPreview` command above, before and after, at 1280×800,
-900×620 and 420×800, and keep the README true. A full visual overhaul:
-[redesign skill](.agents/skills/ottr-redesign/SKILL.md).
-
-## Branches and commits
-
-- Header: `<type>(<scope>): <subject>` (`feat|fix|perf|docs|refactor|test|build|ci|chore`)
-  or an imperative sentence; at most 72 characters, no trailing period.
-- The body says *why*, names the measurement or the failing case, and keeps `Refs #N`.
-- One goal per commit. A behavior change never hides under `chore` or a reformat.
-
-## Evidence
-
-Put this in the commit body and the PR; a merge at an unreviewed head starts over.
-
-```
-Ran at <pushed sha>:
-- Red check: <test> failed before with <output>; passes after.
-- Break check: <mutation> made <test> red.
-- Full suite: go test ./... locally -> <summary>, or the CI run at <sha>.
-- Real use: <what was opened, recorded, transcribed>.
-- Not run: <check> (<why>).
-Docs: <owning doc updated>.
-```
-
-Match the evidence to the change: a red test for logic, `OTTR_PREVIEW` before/after for
-layout, a real recording or model run for capture and ASR, the
-request pair for a network path, a measurement for a performance claim. Full matrix in
-[code-standards.md](code-standards.md).
-
-## Agent safety
-
-- Kill only a PID you captured at spawn, and stop what you started; leave the user's
-  running Ottr alone. Never `pkill -f`, `pgrep | kill`, or a PID found by matching a name.
-- Never write to, clean or start a server against `%APPDATA%\Ottr\`. Copy what you need
-  into a temp directory, one way.
-- Recordings, models and the database are user data: a test uses a temp DB and a temp
-  recording directory, and never the live ones.
-- Do not print tokens, API keys or personal paths, and do not commit them.
-
-If a rule here fights the task in front of you, say so and get the owner's sign-off
-before breaking it.
-
-## Human gates
-
-Stop and ask before: reversing a documented design decision or a rule in
-`code-standards.md`; changing CI, the release path, permissions or secrets; changing the
-branch model or the commit lint; accepting a new model family or a new API dependency;
-touching real credentials or a live user database; an irreversible migration or deletion;
-spending money, contacting users or making a public
-claim.
+- Applied files in `migrations/`, `resources/<platform>/`, `.github/workflows/`,
+  the model pins in `docs/models.md`.
+- A new model family (only SenseVoice, FunASR Nano and Qwen3 ASR are accepted)
+  or a new API dependency.
+- Anything under "Stop and ask" in [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).

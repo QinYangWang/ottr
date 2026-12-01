@@ -9,7 +9,7 @@ cmd/studio/main.go         composition root: opens the database, builds the view
             native/        the window, drawn by MyGo's toolkit: pages are Go functions of state
             library/       media records, import, remove
             capture/       capture.Backend + platform backends (cgo), recording session, preview
-            media/         ffprobe probing
+            media/         encoders, the MP4 writer, probing and posters, all in process
             asr/           sherpa-onnx through cgo (native/), PCM conversion, segmentation, export
             translate/     translators (Index-Translate, Google, Bing, AI providers), alignment, export
             providers/     the AI providers translation and summaries share
@@ -19,7 +19,7 @@ cmd/studio/main.go         composition root: opens the database, builds the view
             storage/       SQLite open + migration runner
 ```
 
-Capture is native: [Native capture and media redesign](native-capture.md)
+Capture is native: [Recording](recording.md)
 describes it. Phases 1 and 2 are implemented for Windows: the frame pipeline,
 the in-process preview, Media Foundation's encoders and this repository's MP4
 writer. Nothing external is spawned or searched for any more: an import's poster
@@ -31,7 +31,7 @@ Rules the code follows:
 
 - There is no web frontend and no IPC: `internal/native` calls the services directly,
   and the services call back into the window with `Window.Update`.
-- The UI layer never touches FFmpeg, WASAPI, or SQL.
+- The UI layer never touches media APIs, WASAPI, or SQL.
 - `capture` does not import `asr`; live recognition arrives through the
   one-value `LiveStarter` type and the `LiveWriter` interface it returns.
 - Platform-specific code is isolated by build tags: `*_windows.go` and

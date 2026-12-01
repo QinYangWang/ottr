@@ -7,6 +7,10 @@ Ottr starts and works without it; only transcription needs it.
 
 ## Decision: the C API through cgo, not a process
 
+Governed by: [ADR-0001](adr/ADR-0001-load-sherpa-onnx-at-run-time-through-our-own-cgo-shim.md)
+(run-time loading, no Go SDK) and
+[ADR-0002](adr/ADR-0002-keep-all-media-work-in-process-with-no-ffmpeg.md) (audio is decoded in process).
+
 `sherpa-onnx` used to be spawned as a process per transcription, with its stdout
 scraped for token JSON, and live audio cut into 3–5.5 s chunks, each with a fresh
 recognizer. That is gone:
@@ -31,19 +35,42 @@ recognizer. That is gone:
 Nothing above `internal/asr` sees a C type, and no ASR file calls
 `exec.Command`.
 
+## Rules for the native wrapper
+
+Carried from the migration plan that introduced `internal/asr/native`; they
+bind any change there.
+
+- All calls on one recognizer or stream are serialized by its single Go owner.
+  No recognizer method runs concurrently with `Destroy`.
+- C receives sample pointers only for the duration of a call that copies them.
+- Result text, tokens and timestamps are copied into Go before the native
+  result is destroyed. No C result pointer is kept in `Segment` or
+  `LiveSubtitle`.
+- Native errors name the operation and the model path, never audio contents.
+- `Close` is idempotent: it stops input, drains the owner, finishes pending
+  native calls, then destroys the stream before the recognizer. A failed create
+  cleans up every object created before the failure.
+- Cancellation is cooperative at read and decode boundaries. A job never frees
+  memory under an active decode, and no process is reintroduced to make
+  cancellation forceful.
+- If live inference falls behind, only provisional live audio is dropped,
+  never audio sent to the media writer.
+
 ## Pipeline
 
-```
-media file ─► ffmpeg ─► 16 kHz mono s16le WAV (temp) ─► Converter ─► recognizer ─► tokens ─► GroupTokens ─► segment rows
+```mermaid
+flowchart LR
+    F["media file"] --> D["Go decoders"] --> WAV["16 kHz mono s16le WAV<br/>temp"]
+    WAV --> C["Converter"] --> R["recognizer"] --> T["tokens"] --> G["GroupTokens"] --> S["segment rows"]
 ```
 
-1. `ExtractWav` runs `ffmpeg -vn -acodec pcm_s16le -ar 16000 -ac 1` into the
-   system temp directory.
+1. `ExtractWav` decodes the sound in Go to a 16 kHz mono 16-bit WAV in the
+   system temp directory; nothing is spawned.
 2. `readWav` reads it into float samples; `Converter` turns interleaved PCM at
    any rate or channel count into mono 16 kHz float32, keeping its fractional
    position across calls.
-3. `recognizeWav` feeds a streaming recognizer one second at a time, or an
-   offline recognizer ten seconds at a time. It checks the job's context between
+3. `recognizeWav` feeds the selected model's offline recognizer thirty
+   seconds at a time. It checks the job's context between
    pieces, so a cancelled job stops at a piece boundary.
 4. `GroupTokens` turns the token/timestamp arrays into subtitle lines.
 5. Segments are written in one transaction, and `media.transcript_status`

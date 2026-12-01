@@ -47,8 +47,8 @@ Screenshots for a layout change (`OTTR_PREVIEW` before/after at 1280×800, 900×
 - [ ] New behavior has a test that fails on the parent commit, or the body says why not
 - [ ] User-facing strings exist in `i18n.go` in English and Chinese
 - [ ] Schema changes are a new migration file; applied files are untouched
-- [ ] The owning doc under `docs/` (or `code-standards.md`) is updated
+- [ ] The owning doc under `docs/` is updated
 - [ ] No secrets, tokens, API keys or personal paths in the diff
 
-Full rules: [CONTRIBUTING.md](../CONTRIBUTING.md) and
-[code-standards.md](../code-standards.md).
+Full rules: [docs/CONTRIBUTING.md](../docs/CONTRIBUTING.md) and
+[docs/REVIEW.md](../docs/REVIEW.md).

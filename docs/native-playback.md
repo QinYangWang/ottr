@@ -70,20 +70,14 @@ What the player does now:
 
 ## Boundaries
 
-```text
-file path
-   │
-   ▼
-media.Decoder ─── encoded/demux/decode, native per OS
-   │ bounded VideoFrame queue       bounded PCM queue
-   ▼                                ▼
-player.Session                  audio.Output
-   │ latest display frame             │ actual render clock
-   │                                  │
-   └──────────── audio/video clock ───┘
-                   │
-                   ▼ (UI thread only)
-          internal/native player pane + ui.Bitmap
+```mermaid
+flowchart TD
+    FILE["file path"] --> DEC["media.Decoder<br/>demux and decode, native per OS"]
+    DEC -- "bounded VideoFrame queue" --> SES["player.Session"]
+    DEC -- "bounded PCM queue" --> OUT["audio.Output"]
+    SES -- "latest display frame" --> CLK["audio/video clock"]
+    OUT -- "actual render clock" --> CLK
+    CLK -- "UI thread only" --> PANE["internal/native player pane + ui.Bitmap"]
 ```
 
 Three packages have separate responsibilities:
