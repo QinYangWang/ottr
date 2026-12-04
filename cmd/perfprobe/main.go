@@ -27,11 +27,15 @@ import (
 	"runtime/pprof"
 	"time"
 
+	"ottr/internal/asr"
 	"ottr/internal/media"
 	"ottr/internal/sysres"
 )
 
 func main() {
+	if asr.MaybeRunWorker() {
+		return
+	}
 	seconds := flag.Int("seconds", 30, "how long the recording phase runs")
 	width := flag.Int("w", 1920, "canvas width")
 	height := flag.Int("h", 1080, "canvas height")

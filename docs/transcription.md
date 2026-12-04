@@ -105,6 +105,16 @@ whatever else Windows plays. It decoded the HE-AAC of a 61-minute MP4 in 8 s.
 Off Windows, and where Windows has no decoder either, the file is refused with
 what to convert its sound to: nothing is spawned either way.
 
+**Isolated worker subprocess**: in shipped binaries (`cmd/studio`,
+`cmd/perfprobe`), `internal/asr` runs `sherpa-onnx` (recognition, Silero VAD,
+diarization and runtime probing) inside a self-reexec child process
+(`OTTR_ASR_WORKER=1`) over binary-framed stdin/stdout pipes rather than
+mapping `onnxruntime` into the UI process. When idle for `recognizerIdle`
+(2 minutes) or on `Service.Close()`, the worker exits and the OS reclaims
+100% of ONNX Runtime's allocator arenas (in-process `Destroy()` left ~538 MB
+resident on macOS). Diarization uses an ephemeral worker that exits
+immediately after speaker labeling. See `ADR-0001`.
+
 Stopping a recording starts this job for the new file. The transcript tab shows
 the progress and the phases while it runs and the transcript when it ends; a
 failure on the media shown opens a dialog with the error, **Try again**,
