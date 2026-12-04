@@ -30,6 +30,10 @@ void *ottr_h264_open(int width, int height, int fps, int bitrate,
  * D3D11 MFT with GPU BGRA->NV12 conversion, or 0 on the software fallback. */
 int ottr_h264_is_hardware(void *enc);
 
+/* ottr_h264_backend_info returns a short static/owned diagnostic string naming
+ * the active backend or why hardware encoding fell back to software. */
+const char *ottr_h264_backend_info(void *enc);
+
 /* ottr_h264_parameter_sets copies the SPS and PPS the encoder settled on,
  * after at least one frame went through it. Returns 1 when both are known. */
 int ottr_h264_parameter_sets(void *enc, uint8_t *sps, int *sps_len,

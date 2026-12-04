@@ -16,6 +16,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -434,6 +435,9 @@ func (s *session) cleanup() {
 	s.cancel()
 	s.preview.close()
 	s.sink.close()
+	// Return the 4K WGC BGRA ring and canvas buffers to the OS promptly once
+	// the recording ends instead of waiting for Go's background scavenger.
+	go debug.FreeOSMemory()
 }
 
 func stopAudio(streams []*audioStream) {

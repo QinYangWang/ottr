@@ -55,6 +55,30 @@ static const GUID OTTR_IID_ICodecAPI = {
 static const GUID OTTR_CODECAPI_AVLowLatencyMode = {
 	0x9c27891a, 0xed7a, 0x40e1, {0x88, 0xe8, 0xb2, 0x27, 0x27, 0xa0, 0x24, 0xee}
 };
+static const GUID OTTR_CODECAPI_AVEncMPVDefaultBPictureCount = {
+	0x8d390aac, 0xdc5c, 0x4200, {0xb5, 0x7f, 0x81, 0x4d, 0x04, 0xba, 0xba, 0xb2}
+};
+static const GUID OTTR_CODECAPI_AVEncNumWorkerThreads = {
+	0xb0c8bf60, 0x16f7, 0x4951, {0xa3, 0xb9, 0x3f, 0x80, 0x26, 0x85, 0x35, 0x0c}
+};
+static const GUID OTTR_CODECAPI_AVEncCommonQualityVsSpeed = {
+	0x98332df8, 0x03cd, 0x476b, {0x89, 0xfa, 0x3f, 0x9e, 0x44, 0x2d, 0xec, 0x9f}
+};
+static const GUID OTTR_CODECAPI_AVEncMPVGOPSize = {
+	0x95f31b26, 0x95a4, 0x41aa, {0x93, 0x03, 0x24, 0x6a, 0x7f, 0xc6, 0xee, 0xf1}
+};
+static const GUID OTTR_MF_MT_MPEG2_PROFILE = {
+	0xad76a80b, 0x2d5c, 0x4e0b, {0xb3, 0x75, 0x64, 0xe5, 0x20, 0x13, 0x70, 0x36}
+};
+static const GUID OTTR_MFT_ENUM_ADAPTER_LUID = {
+	0x1d39518c, 0xe220, 0x4da8, {0xa0, 0x7f, 0xba, 0x17, 0x25, 0x52, 0xd6, 0xb1}
+};
+static const GUID OTTR_IID_IDXGIFactory1 = {
+	0x770aae78, 0xf26f, 0x4dba, {0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87}
+};
+#define OTTR_H264_PROFILE_MAIN 77
+#define OTTR_H264_PROFILE_HIGH 100
+#define SW_RING_SLOTS 2
 
 typedef HRESULT (WINAPI *pfn_MFCreateDXGIDeviceManager)(UINT *resetToken, IMFDXGIDeviceManager **ppDeviceManager);
 typedef HRESULT (WINAPI *pfn_MFCreateDXGISurfaceBuffer)(REFIID riid, IUnknown *punkSurface, UINT uSubresourceIndex, BOOL fBottomUpWhenLinear, IMFMediaBuffer **ppBuffer);
@@ -102,13 +126,14 @@ struct ottr_h264 {
 	int hw_at;
 
 	/* Software path: input pictures come from a small system-memory ring. */
-	IMFSample *ring[3];
-	IMFMediaBuffer *ring_buf[3];
-	uint8_t *ring_ptr[3];
+	IMFSample *ring[SW_RING_SLOTS];
+	IMFMediaBuffer *ring_buf[SW_RING_SLOTS];
+	uint8_t *ring_ptr[SW_RING_SLOTS];
 	int ring_at, ring_locked, ring_size;
 	int width, height, fps, bitrate;
 	int frame_dur; /* 100 ns */
 	int started;
+	char backend_info[128];
 	/* parameter sets, from the output type or from the first sample */
 	int sps_len, pps_len;
 	uint8_t sps[SPS_MAX], pps[PPS_MAX];
@@ -496,7 +521,47 @@ static void cleanup_hw(struct ottr_h264 *e)
 	e->is_async = 0;
 }
 
-static HRESULT configure_h264_types(struct ottr_h264 *e, IMFTransform *mft)
+static void configure_h264_codec_api(IMFTransform *mft, int fps, int is_hw)
+{
+	OttrCodecAPI *codec = NULL;
+	if (failed(IMFTransform_QueryInterface(mft, &OTTR_IID_ICodecAPI, (void **)&codec)) || !codec)
+		return;
+	VARIANT v;
+	/* Low-latency mode disables multi-frame lookahead and B-frame reordering,
+	 * slashing both software MFT (msmpeg2venc.dll) 4K frame-pool RAM and
+	 * hardware encoder buffering. */
+	memset(&v, 0, sizeof v);
+	v.vt = VT_BOOL;
+	v.boolVal = VARIANT_TRUE;
+	codec->lpVtbl->SetValue(codec, &OTTR_CODECAPI_AVLowLatencyMode, &v);
+
+	memset(&v, 0, sizeof v);
+	v.vt = VT_UI4;
+	v.ulVal = 0;
+	codec->lpVtbl->SetValue(codec, &OTTR_CODECAPI_AVEncMPVDefaultBPictureCount, &v);
+
+	memset(&v, 0, sizeof v);
+	v.vt = VT_UI4;
+	v.ulVal = (ULONG)(fps * 2);
+	codec->lpVtbl->SetValue(codec, &OTTR_CODECAPI_AVEncMPVGOPSize, &v);
+
+	if (!is_hw) {
+		/* Cap worker threads and bias toward speed on the software MFT so it
+		 * does not allocate per-thread 4K reference pools or saturate CPU. */
+		memset(&v, 0, sizeof v);
+		v.vt = VT_UI4;
+		v.ulVal = 2;
+		codec->lpVtbl->SetValue(codec, &OTTR_CODECAPI_AVEncNumWorkerThreads, &v);
+
+		memset(&v, 0, sizeof v);
+		v.vt = VT_UI4;
+		v.ulVal = 33;
+		codec->lpVtbl->SetValue(codec, &OTTR_CODECAPI_AVEncCommonQualityVsSpeed, &v);
+	}
+	codec->lpVtbl->Release(codec);
+}
+
+static HRESULT set_h264_output_type(struct ottr_h264 *e, IMFTransform *mft, int with_profile, int with_keyframe)
 {
 	IMFMediaType *out = NULL;
 	HRESULT hr = MFCreateMediaType(&out);
@@ -509,10 +574,27 @@ static HRESULT configure_h264_types(struct ottr_h264 *e, IMFTransform *mft)
 	IMFMediaType_SetUINT64(out, &MF_MT_FRAME_SIZE, ((UINT64)e->width << 32) | (UINT64)e->height);
 	IMFMediaType_SetUINT64(out, &MF_MT_FRAME_RATE, ((UINT64)e->fps << 32) | 1);
 	IMFMediaType_SetUINT64(out, &MF_MT_PIXEL_ASPECT_RATIO, ((UINT64)1 << 32) | 1);
-	/* A keyframe every two seconds, so a file cut short loses little. */
-	IMFMediaType_SetUINT32(out, &MF_MT_MAX_KEYFRAME_SPACING, (UINT32)e->fps * 2);
+	if (with_profile)
+		IMFMediaType_SetUINT32(out, &OTTR_MF_MT_MPEG2_PROFILE, OTTR_H264_PROFILE_MAIN);
+	if (with_keyframe)
+		IMFMediaType_SetUINT32(out, &MF_MT_MAX_KEYFRAME_SPACING, (UINT32)e->fps * 2);
 	hr = IMFTransform_SetOutputType(mft, 0, out, 0);
 	IMFMediaType_Release(out);
+	return hr;
+}
+
+static HRESULT configure_h264_types(struct ottr_h264 *e, IMFTransform *mft)
+{
+	/* Hardware H.264 MFTs (NVENC / QSV / AMF) often require MF_MT_MPEG2_PROFILE
+	 * explicitly and some reject MF_MT_MAX_KEYFRAME_SPACING on the output type.
+	 * Try Main profile first, then fall back to minimal attributes. */
+	HRESULT hr = set_h264_output_type(e, mft, 1, 0);
+	if (failed(hr))
+		hr = set_h264_output_type(e, mft, 1, 1);
+	if (failed(hr))
+		hr = set_h264_output_type(e, mft, 0, 1);
+	if (failed(hr))
+		hr = set_h264_output_type(e, mft, 0, 0);
 	if (failed(hr))
 		return hr;
 
@@ -528,6 +610,30 @@ static HRESULT configure_h264_types(struct ottr_h264 *e, IMFTransform *mft)
 	IMFMediaType_SetUINT64(in, &MF_MT_PIXEL_ASPECT_RATIO, ((UINT64)1 << 32) | 1);
 	hr = IMFTransform_SetInputType(mft, 0, in, 0);
 	IMFMediaType_Release(in);
+	if (SUCCEEDED(hr))
+		return hr;
+
+	/* Fallback for hardware MFTs that prefer their own enumerated NV12 template. */
+	for (DWORD idx = 0; idx < 32; idx++) {
+		IMFMediaType *avail = NULL;
+		HRESULT ahr = IMFTransform_GetInputAvailableType(mft, 0, idx, &avail);
+		if (failed(ahr) || !avail)
+			break;
+		GUID sub = {0};
+		if (SUCCEEDED(IMFMediaType_GetGUID(avail, &MF_MT_SUBTYPE, &sub)) &&
+			IsEqualGUID(&sub, &MFVideoFormat_NV12)) {
+			IMFMediaType_SetUINT32(avail, &MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
+			IMFMediaType_SetUINT64(avail, &MF_MT_FRAME_SIZE, ((UINT64)e->width << 32) | (UINT64)e->height);
+			IMFMediaType_SetUINT64(avail, &MF_MT_FRAME_RATE, ((UINT64)e->fps << 32) | 1);
+			IMFMediaType_SetUINT64(avail, &MF_MT_PIXEL_ASPECT_RATIO, ((UINT64)1 << 32) | 1);
+			hr = IMFTransform_SetInputType(mft, 0, avail, 0);
+			IMFMediaType_Release(avail);
+			if (SUCCEEDED(hr))
+				return hr;
+			continue;
+		}
+		IMFMediaType_Release(avail);
+	}
 	return hr;
 }
 
@@ -546,6 +652,34 @@ static void read_sequence_header(struct ottr_h264 *e)
 	}
 }
 
+/* find_adapter_by_luid returns the IDXGIAdapter1 whose AdapterLuid matches
+ * luid, or NULL when no match is found. Caller releases the returned adapter. */
+static IDXGIAdapter *find_adapter_by_luid(UINT64 luid_val)
+{
+	IDXGIFactory1 *factory = NULL;
+	if (failed(CreateDXGIFactory1(&OTTR_IID_IDXGIFactory1, (void **)&factory)) || !factory)
+		return NULL;
+	LUID target;
+	memcpy(&target, &luid_val, sizeof target);
+	IDXGIAdapter *matched = NULL;
+	for (UINT idx = 0; ; idx++) {
+		IDXGIAdapter1 *a1 = NULL;
+		if (failed(IDXGIFactory1_EnumAdapters1(factory, idx, &a1)) || !a1)
+			break;
+		DXGI_ADAPTER_DESC1 desc;
+		memset(&desc, 0, sizeof desc);
+		if (SUCCEEDED(IDXGIAdapter1_GetDesc1(a1, &desc)) &&
+			desc.AdapterLuid.LowPart == target.LowPart &&
+			desc.AdapterLuid.HighPart == target.HighPart) {
+			matched = (IDXGIAdapter *)a1;
+			break;
+		}
+		IDXGIAdapter1_Release(a1);
+	}
+	IDXGIFactory1_Release(factory);
+	return matched;
+}
+
 /* open_hardware_h264 sets up the OBS-style GPU recording pipeline (ADR-0004):
  * D3D11 device + IMFDXGIDeviceManager + ID3D11VideoProcessor (BGRA -> NV12 on
  * GPU) + hardware async H.264 MFT (NVENC / Intel QSV / AMD AMF). Returns 0 on
@@ -556,14 +690,18 @@ static int open_hardware_h264(struct ottr_h264 *e)
 	HMODULE mfplat = GetModuleHandleA("mfplat.dll");
 	if (!mfplat)
 		mfplat = LoadLibraryA("mfplat.dll");
-	if (!mfplat)
+	if (!mfplat) {
+		snprintf(e->backend_info, sizeof e->backend_info, "software (mfplat.dll unavailable)");
 		return -1;
+	}
 	pfn_MFCreateDXGIDeviceManager create_mgr =
 		(pfn_MFCreateDXGIDeviceManager)(void *)GetProcAddress(mfplat, "MFCreateDXGIDeviceManager");
 	pfn_MFCreateDXGISurfaceBuffer create_surf_buf =
 		(pfn_MFCreateDXGISurfaceBuffer)(void *)GetProcAddress(mfplat, "MFCreateDXGISurfaceBuffer");
-	if (!create_mgr || !create_surf_buf)
+	if (!create_mgr || !create_surf_buf) {
+		snprintf(e->backend_info, sizeof e->backend_info, "software (DXGI MF entrypoints missing)");
 		return -1;
+	}
 
 	/* 1. Enumerate hardware H.264 encoders first: on CI / headless VMs with no
 	 * hardware encoder this exits immediately without touching D3D11. */
@@ -576,20 +714,33 @@ static int open_hardware_h264(struct ottr_h264 *e)
 	if (failed(hr) || count == 0 || !acts) {
 		if (acts)
 			CoTaskMemFree(acts);
+		snprintf(e->backend_info, sizeof e->backend_info, "software (no hardware H.264 MFT)");
 		return -1;
 	}
 
-	/* 2. Create multithreaded D3D11 device with video support + DXGI manager. */
+	/* 2. Create multithreaded D3D11 device with video support + DXGI manager.
+	 * On hybrid-GPU machines (e.g. Intel iGPU + NVIDIA dGPU), match the first
+	 * hardware MFT's adapter LUID so SET_D3D_MANAGER binds to the right GPU. */
+	IDXGIAdapter *adapter = NULL;
+	UINT64 luid_val = 0;
+	if (SUCCEEDED(IMFActivate_GetUINT64(acts[0], &OTTR_MFT_ENUM_ADAPTER_LUID, &luid_val)))
+		adapter = find_adapter_by_luid(luid_val);
+
 	D3D_FEATURE_LEVEL levels[] = {
 		D3D_FEATURE_LEVEL_11_1,
 		D3D_FEATURE_LEVEL_11_0,
 		D3D_FEATURE_LEVEL_10_1,
 	};
-	hr = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL,
+	hr = D3D11CreateDevice(adapter,
+		adapter ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, NULL,
 		D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT,
 		levels, 3, D3D11_SDK_VERSION, &e->d3d_dev, NULL, &e->d3d_ctx);
-	if (failed(hr) || !e->d3d_dev || !e->d3d_ctx)
+	if (adapter)
+		IDXGIAdapter_Release(adapter);
+	if (failed(hr) || !e->d3d_dev || !e->d3d_ctx) {
+		snprintf(e->backend_info, sizeof e->backend_info, "software (D3D11CreateDevice %s)", hr_text(hr));
 		goto fail_acts;
+	}
 
 	ID3D10Multithread *mt = NULL;
 	if (SUCCEEDED(ID3D11Device_QueryInterface(e->d3d_dev, &OTTR_IID_ID3D10Multithread, (void **)&mt)) && mt) {
@@ -712,16 +863,11 @@ static int open_hardware_h264(struct ottr_h264 *e)
 		}
 
 		/* Low-latency mode keeps hardware encoder buffering to 1-2 frames. */
-		OttrCodecAPI *codec = NULL;
-		if (SUCCEEDED(IMFTransform_QueryInterface(mft, &OTTR_IID_ICodecAPI, (void **)&codec)) && codec) {
-			VARIANT v;
-			v.vt = VT_BOOL;
-			v.boolVal = VARIANT_TRUE;
-			codec->lpVtbl->SetValue(codec, &OTTR_CODECAPI_AVLowLatencyMode, &v);
-			codec->lpVtbl->Release(codec);
-		}
+		configure_h264_codec_api(mft, e->fps, 1);
 
-		if (failed(configure_h264_types(e, mft))) {
+		hr = configure_h264_types(e, mft);
+		if (failed(hr)) {
+			snprintf(e->backend_info, sizeof e->backend_info, "software (hw configure_types %s)", hr_text(hr));
 			if (evgen)
 				IMFMediaEventGenerator_Release(evgen);
 			IMFTransform_Release(mft);
@@ -738,6 +884,7 @@ static int open_hardware_h264(struct ottr_h264 *e)
 		e->events = evgen;
 		e->is_hw = 1;
 		e->is_async = is_async ? 1 : 0;
+		snprintf(e->backend_info, sizeof e->backend_info, "hardware D3D11 (%s)", is_async ? "async" : "sync");
 		read_sequence_header(e);
 		IMFTransform_ProcessMessage(e->mft, MFT_MESSAGE_COMMAND_FLUSH, 0);
 		IMFTransform_ProcessMessage(e->mft, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
@@ -747,6 +894,8 @@ static int open_hardware_h264(struct ottr_h264 *e)
 	}
 
 fail_acts:
+	if (e->backend_info[0] == '\0')
+		snprintf(e->backend_info, sizeof e->backend_info, "software (hw setup failed %s)", hr_text(hr));
 	for (UINT32 i = 0; i < count; i++) {
 		if (acts[i])
 			IMFActivate_Release(acts[i]);
@@ -792,6 +941,9 @@ void *ottr_h264_open(int width, int height, int fps, int bitrate, char *err, int
 		free(e);
 		return NULL;
 	}
+	/* Configure ICodecAPI BEFORE SetOutputType/SetInputType: msmpeg2venc.dll
+	 * locks its internal 4K reference/lookahead pool size during type setup. */
+	configure_h264_codec_api(e->mft, e->fps, 0);
 	hr = configure_h264_types(e, e->mft);
 	if (failed(hr)) {
 		set_err(err, errlen, "h264: the encoder refused H.264/NV12 %dx%d (%s)", width, height, hr_text(hr));
@@ -799,7 +951,7 @@ void *ottr_h264_open(int width, int height, int fps, int bitrate, char *err, int
 		return NULL;
 	}
 	e->ring_size = width * height * 3 / 2;
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < SW_RING_SLOTS; i++) {
 		if (failed(MFCreateSample(&e->ring[i])) ||
 			failed(MFCreateMemoryBuffer((DWORD)e->ring_size, &e->ring_buf[i]))) {
 			set_err(err, errlen, "h264: out of memory for an input picture");
@@ -821,6 +973,12 @@ int ottr_h264_is_hardware(void *enc)
 {
 	struct ottr_h264 *e = enc;
 	return (e && e->is_hw) ? 1 : 0;
+}
+
+const char *ottr_h264_backend_info(void *enc)
+{
+	struct ottr_h264 *e = enc;
+	return (e && e->backend_info[0]) ? e->backend_info : "software";
 }
 
 int ottr_h264_parameter_sets(void *enc, uint8_t *sps, int *sps_len, uint8_t *pps, int *pps_len)
@@ -862,7 +1020,7 @@ int ottr_h264_submit_frame(void *enc, int64_t pts, ot_sample_cb cb,
 		set_err(err, errlen, "h264: ProcessInput %s", hr_text(hr));
 		return -1;
 	}
-	e->ring_at = (e->ring_at + 1) % 3;
+	e->ring_at = (e->ring_at + 1) % SW_RING_SLOTS;
 	if (failed(pull(e, cb, ctx, err, errlen)))
 		return -1;
 	return 0;
@@ -988,7 +1146,7 @@ void ottr_h264_close(void *enc)
 			IMFTransform_ProcessMessage(e->mft, MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
 		IMFTransform_Release(e->mft);
 	}
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < SW_RING_SLOTS; i++) {
 		if (e->ring_buf[i])
 			IMFMediaBuffer_Release(e->ring_buf[i]);
 		if (e->ring[i])
