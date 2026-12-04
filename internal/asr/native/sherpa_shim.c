@@ -464,21 +464,22 @@ int32_t sherpa_offline_result(const void *s, char *text, int32_t text_len,
 const void *sherpa_diarization_process(const char *segmentation,
                                        const char *embedding,
                                        const float *samples, int32_t n,
+                                       int32_t num_threads,
                                        int32_t *out_count) {
   SherpaOnnxOfflineSpeakerDiarizationConfig c;
   const SherpaOnnxOfflineSpeakerDiarization *sd;
   const SherpaOnnxOfflineSpeakerDiarizationResult *res;
   const SherpaOnnxOfflineSpeakerDiarizationSegment *segments;
   OttrDiarizationSegment *out;
-  int32_t i, count;
+  int32_t i, count, threads = num_threads > 0 ? num_threads : 2;
   if (out_count) *out_count = 0;
   if (!g_api || !samples || n <= 0) return NULL;
   memset(&c, 0, sizeof(c));
   c.segmentation.pyannote.model = segmentation;
-  c.segmentation.num_threads = 2;
+  c.segmentation.num_threads = threads;
   c.segmentation.provider = "cpu";
   c.embedding.model = embedding;
-  c.embedding.num_threads = 2;
+  c.embedding.num_threads = threads;
   c.embedding.provider = "cpu";
   c.clustering.num_clusters = 0;
   c.clustering.threshold = 0.5f;
@@ -508,28 +509,34 @@ const void *sherpa_diarization_process(const char *segmentation,
   return out;
 }
 
-const float *sherpa_speaker_embedding(const char *model,
-                                      const float *samples, int32_t n,
-                                      int32_t *out_dim) {
+const void *sherpa_speaker_extractor_create(const char *model,
+                                            int32_t num_threads) {
   SherpaOnnxSpeakerEmbeddingExtractorConfig c;
-  const SherpaOnnxSpeakerEmbeddingExtractor *ex;
+  if (!g_api || !model || !model[0]) return NULL;
+  memset(&c, 0, sizeof(c));
+  c.model = model;
+  c.num_threads = num_threads > 0 ? num_threads : 2;
+  c.provider = "cpu";
+  return g_api->embedding_create(&c);
+}
+
+void sherpa_speaker_extractor_destroy(const void *extractor) {
+  if (g_api && extractor) g_api->embedding_destroy(extractor);
+}
+
+const float *sherpa_speaker_extractor_compute(const void *extractor,
+                                              const float *samples, int32_t n,
+                                              int32_t *out_dim) {
+  const SherpaOnnxSpeakerEmbeddingExtractor *ex =
+      (const SherpaOnnxSpeakerEmbeddingExtractor *)extractor;
   const SherpaOnnxOnlineStream *stream;
   const float *computed;
   float *out;
   int32_t dim;
   if (out_dim) *out_dim = 0;
-  if (!g_api || !samples || n <= 0) return NULL;
-  memset(&c, 0, sizeof(c));
-  c.model = model;
-  c.num_threads = 2;
-  c.provider = "cpu";
-  ex = g_api->embedding_create(&c);
-  if (!ex) return NULL;
+  if (!g_api || !ex || !samples || n <= 0) return NULL;
   stream = g_api->embedding_stream(ex);
-  if (!stream) {
-    g_api->embedding_destroy(ex);
-    return NULL;
-  }
+  if (!stream) return NULL;
   g_api->online_stream_accept(stream, 16000, samples, n);
   g_api->online_stream_finish(stream);
   computed = NULL;
@@ -546,7 +553,21 @@ const float *sherpa_speaker_embedding(const char *model,
   }
   if (computed) g_api->embedding_free(computed);
   g_api->online_stream_destroy(stream);
-  g_api->embedding_destroy(ex);
+  return out;
+}
+
+const float *sherpa_speaker_embedding(const char *model,
+                                      const float *samples, int32_t n,
+                                      int32_t num_threads,
+                                      int32_t *out_dim) {
+  const void *ex = sherpa_speaker_extractor_create(model, num_threads);
+  const float *out;
+  if (!ex) {
+    if (out_dim) *out_dim = 0;
+    return NULL;
+  }
+  out = sherpa_speaker_extractor_compute(ex, samples, n, out_dim);
+  sherpa_speaker_extractor_destroy(ex);
   return out;
 }
 

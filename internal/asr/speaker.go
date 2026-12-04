@@ -26,18 +26,19 @@ func (s *Service) diarizeFor(libPath string, samples []float32) (diarization, er
 		return diarization{}, nil
 	}
 	var ranges []native.SpeakerSegment
+	threads := diarizeThreads()
 	if workerSupported.Load() && libPath != "" {
 		w, err := startWorker()
 		if err != nil {
 			return diarization{}, err
 		}
 		defer w.close()
-		ranges, err = w.diarize(libPath, segmentation, embedding, samples)
+		ranges, err = w.diarize(libPath, segmentation, embedding, samples, threads)
 		if err != nil {
 			return diarization{}, err
 		}
 	} else {
-		ranges, err = native.Diarize(segmentation, embedding, samples)
+		ranges, err = native.Diarize(segmentation, embedding, samples, threads)
 		if err != nil {
 			return diarization{}, err
 		}
@@ -56,6 +57,8 @@ func (s *Service) assignSpeakers(libPath string, samples []float32, d diarizatio
 	s.speakerMu.Lock()
 	defer s.speakerMu.Unlock()
 	var embedWorker *workerClient
+	var localEx *native.SpeakerExtractor
+	threads := asrThreads()
 	if workerSupported.Load() && libPath != "" {
 		w, err := startWorker()
 		if err != nil {
@@ -63,6 +66,13 @@ func (s *Service) assignSpeakers(libPath string, samples []float32, d diarizatio
 		}
 		embedWorker = w
 		defer w.close()
+	} else {
+		ex, err := native.NewSpeakerExtractor(d.embedding, threads)
+		if err != nil {
+			return nil, err
+		}
+		localEx = ex
+		defer ex.Destroy()
 	}
 	localIDs := make([]int, len(segments))
 	for i := range segments {
@@ -75,7 +85,7 @@ func (s *Service) assignSpeakers(libPath string, samples []float32, d diarizatio
 			continue
 		}
 		seen[local] = true
-		vector, err := speakerVector(embedWorker, libPath, d.embedding, samples, ranges, local)
+		vector, err := speakerVector(embedWorker, localEx, libPath, d.embedding, samples, ranges, local, threads)
 		if err != nil {
 			return nil, err
 		}
@@ -112,8 +122,15 @@ func speakerRanges(segments []Segment, ranges []native.SpeakerSegment) []Segment
 	return segments
 }
 
-func speakerVector(w *workerClient, libPath, model string, samples []float32, ranges []native.SpeakerSegment, speaker int) ([]float32, error) {
-	var audio []float32
+// maxSpeakerEmbedSamples caps how much audio is fed to the speaker embedding
+// model per cluster (20 s at 16 kHz). Voiceprint embeddings converge within
+// 10-20 s; feeding 20 minutes of concatenated speech is ~60x slower with no
+// accuracy gain.
+const maxSpeakerEmbedSamples = 16000 * 20
+
+func collectSpeakerAudio(samples []float32, ranges []native.SpeakerSegment, speaker int) []float32 {
+	type segSlice struct{ start, end int64 }
+	var segs []segSlice
 	for _, r := range ranges {
 		if r.Speaker != speaker {
 			continue
@@ -121,16 +138,40 @@ func speakerVector(w *workerClient, libPath, model string, samples []float32, ra
 		start := max(int64(0), r.StartMs*16)
 		end := min(int64(len(samples)), r.EndMs*16)
 		if start < end {
-			audio = append(audio, samples[start:end]...)
+			segs = append(segs, segSlice{start: start, end: end})
 		}
 	}
+	if len(segs) == 0 {
+		return nil
+	}
+	// Prefer the longest uninterrupted turns so the 20 s cap captures clean speech.
+	sort.SliceStable(segs, func(i, j int) bool {
+		return (segs[i].end - segs[i].start) > (segs[j].end - segs[j].start)
+	})
+	audio := make([]float32, 0, min(len(samples), maxSpeakerEmbedSamples))
+	for _, seg := range segs {
+		rem := maxSpeakerEmbedSamples - len(audio)
+		if rem <= 0 {
+			break
+		}
+		take := min(int64(rem), seg.end-seg.start)
+		audio = append(audio, samples[seg.start:seg.start+take]...)
+	}
+	return audio
+}
+
+func speakerVector(w *workerClient, ex *native.SpeakerExtractor, libPath, model string, samples []float32, ranges []native.SpeakerSegment, speaker, threads int) ([]float32, error) {
+	audio := collectSpeakerAudio(samples, ranges, speaker)
 	if len(audio) == 0 {
 		return nil, fmt.Errorf("speaker %d has no audio", speaker+1)
 	}
 	if w != nil {
-		return w.speakerEmbedding(libPath, model, audio)
+		return w.speakerEmbedding(libPath, model, audio, threads)
 	}
-	return native.SpeakerEmbedding(model, audio)
+	if ex != nil {
+		return ex.Compute(audio)
+	}
+	return native.SpeakerEmbedding(model, audio, threads)
 }
 
 func (s *Service) matchSpeaker(vector []float32) (int, error) {

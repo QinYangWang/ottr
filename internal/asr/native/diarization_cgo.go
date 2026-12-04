@@ -20,7 +20,7 @@ type SpeakerSegment struct {
 	Speaker int
 }
 
-func Diarize(segmentation, embedding string, samples []float32) ([]SpeakerSegment, error) {
+func Diarize(segmentation, embedding string, samples []float32, threads int) ([]SpeakerSegment, error) {
 	if !loaded {
 		return nil, ErrUnavailable
 	}
@@ -32,7 +32,7 @@ func Diarize(segmentation, embedding string, samples []float32) ([]SpeakerSegmen
 		withCString(embedding, func(embedding *C.char) {
 			var count C.int32_t
 			ptr := C.sherpa_diarization_process(segmentation, embedding,
-				(*C.float)(unsafe.Pointer(&samples[0])), C.int32_t(len(samples)), &count)
+				(*C.float)(unsafe.Pointer(&samples[0])), C.int32_t(len(samples)), C.int32_t(threads), &count)
 			if ptr == nil {
 				return
 			}
