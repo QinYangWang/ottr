@@ -18,7 +18,7 @@ incident that taught the rule (`git show <sha>`); `verify.sh` is a section of
 | Check | Run or judge by | Source |
 | --- | --- | --- |
 | sherpa-onnx is not linked at build time and the no-cgo build compiles | `CGO_ENABLED=0 go build ./...`; `rg 'sherpa-onnx-go\|#cgo LDFLAGS.*sherpa' --glob '*.go' --glob go.mod .` prints nothing; every export in `native_cgo.go` has a stub | `← ADR-0001` |
-| No code runs or links FFmpeg or any other media program | `rg -n 'os/exec\|exec\.Command' --glob '*.go' .` prints nothing | `← ADR-0002` |
+| No code runs or links FFmpeg or any other media program | `rg -n 'os/exec\|exec\.Command' --glob '*.go' --glob '!internal/asr/worker_client.go' .` prints nothing (`worker_client.go` only self-reexecs `os.Executable()` per `ADR-0001`) | `← ADR-0002`, `ADR-0001` |
 | A symbol shared code reads exists under every build tag | `GOOS=linux CGO_ENABLED=0 go build ./...` and `GOOS=darwin CGO_ENABLED=0 go build ./...` | `← 6c950d9` |
 | A recording cut short keeps its complete fragments | `go test ./internal/media -run TestMP4CutShortKeepsCompleteFragments` | `← 900956f` |
 | View state is a field on `App`, not a local in a page function | Read the diff of any page function for a local that must survive a frame | `← ac9c105` |

@@ -21,6 +21,9 @@ import (
 )
 
 func main() {
+	if asr.MaybeRunWorker() {
+		return
+	}
 	mygo.App.SetName("Ottr")
 
 	lib := &library.Service{}
@@ -28,6 +31,7 @@ func main() {
 	mm := models.NewManager("", "")
 	js := &jobs.Service{}
 	asrSvc := asr.NewService(lib, mm, js)
+	defer asrSvc.Close()
 	trSvc := translate.NewService(lib, asrSvc, js)
 	sumSvc := summary.NewService(lib, asrSvc, js)
 	// One capture backend serves the three products: recording, the idle

@@ -10,7 +10,6 @@ import (
 	"sync"
 	"unicode"
 
-	"ottr/internal/asr/native"
 	"ottr/internal/models"
 )
 
@@ -261,36 +260,38 @@ func (s *Service) newStreamer(mdl models.ASRModel) (*streamer, error) {
 		// still decides when a pause ends a line. A threshold of 0.6 rather
 		// than Silero's 0.5 cut lines under loud music a third more often
 		// and changed nothing over speech alone (0.7 was later and worse).
-		if vad, err := native.NewVAD(path, 0.6, 2*liveWindow/16000.0, liveWindow/16000.0, liveWindow); err == nil {
-			st.voice = func(w []float32) bool { vad.Accept(w); return vad.Speech() }
-			st.vadClose = vad.Destroy
+		if vad := s.pool.openVAD(path); vad != nil {
+			st.voice = func(w []float32) bool {
+				if speech, err := vad.Accept(w); err == nil && len(speech) > 0 {
+					return speech[0]
+				}
+				return !silent(w)
+			}
+			st.vadClose = vad.Close
 		}
 	}
 	return st, nil
 }
 
 // offlineDecoder recognizes a stretch of audio with a fresh stream of rec.
-func offlineDecoder(rec *native.OfflineRecognizer) func([]float32) []piece {
+func offlineDecoder(rec recognizer) func([]float32) []piece {
 	return func(samples []float32) []piece {
-		stream := rec.Stream()
-		if stream == nil {
+		results, err := rec.DecodeBatch(16000, [][]float32{samples})
+		if err != nil || len(results) == 0 {
 			return nil
 		}
-		defer stream.Destroy()
-		stream.Accept(16000, samples)
-		stream.Decode()
-		text, tokens, stamps := stream.Result()
-		if len(tokens) == 0 {
-			if text = strings.TrimSpace(text); text == "" {
-				return nil
+		res := results[0]
+		if len(res.Tokens) == 0 {
+			if text := strings.TrimSpace(res.Text); text != "" {
+				return []piece{{text: text}}
 			}
-			return []piece{{text: text}}
+			return nil
 		}
-		out := make([]piece, len(tokens))
-		for i, t := range tokens {
+		out := make([]piece, len(res.Tokens))
+		for i, t := range res.Tokens {
 			out[i].text = t
-			if len(stamps) == len(tokens) {
-				out[i].at = stamps[i]
+			if len(res.Stamps) == len(res.Tokens) {
+				out[i].at = res.Stamps[i]
 			}
 		}
 		return out
