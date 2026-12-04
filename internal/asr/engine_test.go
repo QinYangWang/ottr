@@ -99,7 +99,7 @@ func TestGroupTokensCutsLongLines(t *testing.T) {
 		t.Fatalf("the sentence was not cut at its comma: %+v", segs)
 	}
 	for _, s := range segs {
-		if cells(s.Text) > liveMaxWidth {
+		if cells(s.Text) > offlineMaxWidth {
 			t.Errorf("a line is %d cells: %q", cells(s.Text), s.Text)
 		}
 	}

@@ -361,7 +361,7 @@ func (s *streamer) step(loud bool) []LiveSubtitle {
 		}
 		// Speech that runs on without a full stop or a pause is cut where a
 		// line is full, at a comma or between words, and goes on from there.
-		if n := clauseCut(agreed); n > 0 {
+		if n := clauseCutAt(agreed, liveMaxWidth); n > 0 {
 			return s.split(agreed, n, s.start+int64(agreed[n].at*16000))
 		}
 		// If an early unstable token froze settle() while the recognizer's
@@ -371,7 +371,7 @@ func (s *streamer) step(loud bool) []LiveSubtitle {
 			if n := sentences(cur); n > 0 {
 				return s.split(cur, n, s.start+int64((cur[n-1].at+cur[n].at)/2*16000))
 			}
-			if n := clauseCut(cur); n > 0 {
+			if n := clauseCutAt(cur, liveMaxWidth); n > 0 {
 				return s.split(cur, n, s.start+int64(cur[n].at*16000))
 			}
 		}
@@ -419,7 +419,7 @@ func (s *streamer) long() []LiveSubtitle {
 // utterance, cut as clauseCut cuts them.
 func (s *streamer) commit(pieces []piece, end int64, still bool) []LiveSubtitle {
 	var out []LiveSubtitle
-	for n := clauseCut(pieces); n > 0; n = clauseCut(pieces) {
+	for n := clauseCutAt(pieces, liveMaxWidth); n > 0; n = clauseCutAt(pieces, liveMaxWidth) {
 		out = append(out, s.finalLine(pieces[:n], s.start+int64(pieces[n].at*16000))...)
 		pieces = pieces[n:]
 	}
@@ -585,23 +585,30 @@ func unspaced(r rune) bool {
 	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana) || r >= 0x3000 && r <= 0x303F || r >= 0xFF00 && r <= 0xFFEF
 }
 
-// liveMaxWidth is how wide a line grows before it is cut, in cells: a
-// Chinese, Japanese or Korean character takes two, so it is 30 of them, or
-// about 60 letters — one crisp subtitle row that finalizes promptly for
-// translation.
-const liveMaxWidth = 60
+// offlineMaxWidth is the line width offline transcription uses when cutting
+// long sentences. liveMaxWidth is tighter (30 CJK chars / 60 letters) so live
+// subtitles finalize promptly and fit cleanly with their translation.
+const (
+	offlineMaxWidth = 90
+	liveMaxWidth    = 60
+)
 
-// clauseCut is how many of ps make a line of their own when they are too wide
-// for one: up to the last comma (or other clause mark) that fits, or the last
-// space between words, as Tomoru cuts a long line, else at the widest gap
-// between two tokens. A comma is preferred when what comes before it fills a
-// third of the line. 0 when ps fit, or carry no times to find a gap by.
+// clauseCut cuts ps at offlineMaxWidth for offline transcript grouping.
 func clauseCut(ps []piece) int {
-	if cells(joinPieces(ps)) <= liveMaxWidth {
+	return clauseCutAt(ps, offlineMaxWidth)
+}
+
+// clauseCutAt is how many of ps make a line of their own when they are wider
+// than maxWidth: up to the last comma (or other clause mark) that fits, or the
+// last space between words, else at the widest gap between two tokens. A comma
+// is preferred when what comes before it fills a third of the line. 0 when ps
+// fit, or carry no times to find a gap by.
+func clauseCutAt(ps []piece, maxWidth int) int {
+	if cells(joinPieces(ps)) <= maxWidth {
 		return 0
 	}
 	fits := 0
-	for fits < len(ps) && cells(joinPieces(ps[:fits+1])) <= liveMaxWidth {
+	for fits < len(ps) && cells(joinPieces(ps[:fits+1])) <= maxWidth {
 		fits++
 	}
 	clause, word, breath := 0, 0, 0
@@ -620,7 +627,7 @@ func clauseCut(ps []piece) int {
 		}
 	}
 	switch {
-	case clause > 0 && cells(joinPieces(ps[:clause]))*3 >= liveMaxWidth:
+	case clause > 0 && cells(joinPieces(ps[:clause]))*3 >= maxWidth:
 		return clause
 	case word > 0:
 		return word
