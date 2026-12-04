@@ -403,7 +403,7 @@ func (a *App) syncPreview() {
 		if wasActive {
 			a.Preview.Stop()
 		}
-		if a.preview != nil || a.previewImg != nil {
+		if !a.recording && (a.preview != nil || a.previewImg != nil) {
 			a.preview, a.previewImg, a.previewW, a.previewH = nil, nil, 0, 0
 		}
 		if wasActive {

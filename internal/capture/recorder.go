@@ -282,7 +282,11 @@ func (r *Recorder) Start(cfg Config) error {
 		}
 		audio = append(audio, as)
 	}
-	preview := r.startPreview(cfg.SourceID)
+	// Share the recording's own capture stream with the preview instead of
+	// opening a second full-resolution WGC session + D3D11 staging buffer +
+	// Go BGRA ring on the same display.
+	preview := newPreview()
+	preview.offer(frame)
 	// A source that dies ends the recording the same way a failing writer does
 	// — one owner, one outcome, never a partial file reported as a success.
 	var fail func(error)
@@ -320,6 +324,7 @@ func (r *Recorder) Start(cfg Config) error {
 				}
 				return
 			}
+			preview.offer(f)
 			if !sess.sink.paused.Load() {
 				pump.offer(canvas.fit(f))
 			}
@@ -327,34 +332,6 @@ func (r *Recorder) Start(cfg Config) error {
 	}()
 	StateChanged.Broadcast(State{Recording: true, StartedAt: sess.started})
 	return nil
-}
-
-// startPreview runs the recording's own preview: a second native stream of the
-// same source, encoded at the preview's slow rate. It is a picture only, so a
-// source that cannot be previewed does not stop the recording.
-func (r *Recorder) startPreview(sourceID string) *preview {
-	pv := newPreview()
-	if r.Backend == nil || sourceID == "" {
-		return pv
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	stream, err := r.Backend.Open(ctx, StreamConfig{SourceID: sourceID, FPS: previewFPS, Cursor: true})
-	if err != nil {
-		cancel()
-		return pv
-	}
-	pv.own(cancel)
-	go func() {
-		defer stream.Close()
-		for {
-			f, err := stream.Next(ctx)
-			if err != nil {
-				return
-			}
-			pv.offer(f)
-		}
-	}()
-	return pv
 }
 
 // Stop finishes the recording, verifies the file and adds it to the
