@@ -1055,18 +1055,18 @@ static HRESULT async_wait_need_input(struct ottr_h264 *e, ot_sample_cb cb,
 	}
 }
 
-int ottr_h264_submit_bgra(void *enc, const uint8_t *bgra, int stride,
-	int64_t pts, ot_sample_cb cb, uintptr_t ctx, char *err, int errlen)
+void *ottr_h264_d3d_device(void *enc)
 {
 	struct ottr_h264 *e = enc;
-	if (!e || !e->is_hw || !bgra || stride <= 0)
-		return -1;
+	return (e && e->is_hw) ? (void *)e->d3d_dev : NULL;
+}
+
+static int submit_hw_bgra_ready(struct ottr_h264 *e, int64_t pts,
+	ot_sample_cb cb, uintptr_t ctx, char *err, int errlen)
+{
 	int slot = e->hw_at;
 	e->hw_at = (e->hw_at + 1) % 3;
 
-	/* Upload BGRA to GPU texture and run hardware BGRA -> NV12 blit. */
-	ID3D11DeviceContext_UpdateSubresource(e->d3d_ctx,
-		(ID3D11Resource *)e->bgra_tex, 0, NULL, bgra, (UINT)stride, 0);
 	D3D11_VIDEO_PROCESSOR_STREAM stream;
 	memset(&stream, 0, sizeof stream);
 	stream.Enable = TRUE;
@@ -1099,6 +1099,42 @@ int ottr_h264_submit_bgra(void *enc, const uint8_t *bgra, int stride,
 	if (failed(pull(e, cb, ctx, err, errlen)))
 		return -1;
 	return 0;
+}
+
+int ottr_h264_submit_bgra(void *enc, const uint8_t *bgra, int stride,
+	int64_t pts, ot_sample_cb cb, uintptr_t ctx, char *err, int errlen)
+{
+	struct ottr_h264 *e = enc;
+	if (!e || !e->is_hw || !bgra || stride <= 0)
+		return -1;
+	/* Upload BGRA to GPU texture and run hardware BGRA -> NV12 blit. */
+	ID3D11DeviceContext_UpdateSubresource(e->d3d_ctx,
+		(ID3D11Resource *)e->bgra_tex, 0, NULL, bgra, (UINT)stride, 0);
+	return submit_hw_bgra_ready(e, pts, cb, ctx, err, errlen);
+}
+
+int ottr_h264_submit_d3d11_texture(void *enc, uintptr_t tex, int src_w, int src_h,
+	int64_t pts, ot_sample_cb cb, uintptr_t ctx, char *err, int errlen)
+{
+	struct ottr_h264 *e = enc;
+	if (!e || !e->is_hw || !tex || src_w <= 0 || src_h <= 0)
+		return -1;
+	if (src_w == e->width && src_h == e->height) {
+		ID3D11DeviceContext_CopyResource(e->d3d_ctx,
+			(ID3D11Resource *)e->bgra_tex, (ID3D11Resource *)tex);
+	} else {
+		D3D11_BOX box;
+		box.left = 0;
+		box.top = 0;
+		box.front = 0;
+		box.right = (UINT)(src_w < e->width ? src_w : e->width);
+		box.bottom = (UINT)(src_h < e->height ? src_h : e->height);
+		box.back = 1;
+		ID3D11DeviceContext_CopySubresourceRegion(e->d3d_ctx,
+			(ID3D11Resource *)e->bgra_tex, 0, 0, 0, 0,
+			(ID3D11Resource *)tex, 0, &box);
+	}
+	return submit_hw_bgra_ready(e, pts, cb, ctx, err, errlen);
 }
 
 int ottr_h264_drain(void *enc, ot_sample_cb cb, uintptr_t ctx, char *err, int errlen)

@@ -36,6 +36,14 @@ type bgraVideoEncoder interface {
 	submitBGRA(bgra []byte, stride int, pts time.Duration, sink sampleSink) error
 }
 
+// gpuTextureEncoder is an optional OBS-style zero-copy fast path (ADR-0004):
+// it exposes the encoder's native GPU device (ID3D11Device* on Windows) so the
+// capture backend can hand off GPU textures without any CPU staging readback.
+type gpuTextureEncoder interface {
+	gpuDevice() uintptr
+	submitGPUTexture(tex uintptr, width, height int, pts time.Duration, sink sampleSink) error
+}
+
 // audioEncoder is the platform's AAC encoder.
 type audioEncoder interface {
 	// blockSize is how many frames one call takes.
