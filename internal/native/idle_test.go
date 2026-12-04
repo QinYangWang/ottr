@@ -5,7 +5,10 @@ import (
 	"image"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"ottr/internal/capture"
+	"ottr/internal/library"
 )
 
 type stubBackend struct{}
@@ -74,5 +77,26 @@ func TestSyncPreviewOnlyRunsOnNewRecording(t *testing.T) {
 	a.syncPreview()
 	if pv.Active() {
 		t.Fatal("preview should stop when returning to All Media")
+	}
+}
+
+func TestPruneThumbnailsBoundsCache(t *testing.T) {
+	a := &App{
+		thumbs: make(map[int64]*ui.Bitmap),
+	}
+	for i := int64(1); i <= maxCachedThumbs+10; i++ {
+		a.media = append(a.media, library.Media{ID: i, HasVideo: true})
+		a.thumbs[i] = nil
+	}
+	a.thumbs[9999] = nil // deleted item
+	a.pruneThumbnails()
+	if len(a.thumbs) != maxCachedThumbs {
+		t.Fatalf("thumbs len = %d, want %d", len(a.thumbs), maxCachedThumbs)
+	}
+	if _, ok := a.thumbs[9999]; ok {
+		t.Fatal("deleted media thumbnail was not pruned")
+	}
+	if _, ok := a.thumbs[maxCachedThumbs+1]; ok {
+		t.Fatal("overflow thumbnail beyond maxCachedThumbs was not pruned")
 	}
 }

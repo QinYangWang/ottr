@@ -65,6 +65,8 @@ struct Stream {
 	ottr_frame_cb fcb;
 	uintptr_t ctx;
 	int width, height;
+	int64_t min_frame_ns;
+	int64_t last_frame_pts;
 };
 
 static void handler_free(Handler *h);
@@ -205,7 +207,9 @@ static HRESULT STDMETHODCALLTYPE h_invoke(void *t,
 			s->staging = NULL;
 			s->width = size.Width;
 			s->height = size.Height;
-		} else {
+		} else if (s->min_frame_ns <= 0 || s->last_frame_pts == 0 ||
+			(pts - s->last_frame_pts) >= s->min_frame_ns) {
+			s->last_frame_pts = pts;
 			readback(s, frame, size.Width, size.Height, pts);
 		}
 		IDirect3D11CaptureFrame_Release(frame);
@@ -355,7 +359,7 @@ static int parse_id(const char *id, HWND *hwnd, HMONITOR *monitor) {
 
 void ottr_wgc_close(void *p);
 
-void *ottr_wgc_open(const char *id, int cursor, ottr_frame_cb fcb, uintptr_t ctx,
+void *ottr_wgc_open(const char *id, int cursor, int max_fps, ottr_frame_cb fcb, uintptr_t ctx,
 	int *width, int *height, int *code, char *err, int errlen) {
 	ensure_ro();
 
@@ -372,6 +376,9 @@ void *ottr_wgc_open(const char *id, int cursor, ottr_frame_cb fcb, uintptr_t ctx
 	InitializeCriticalSection(&s->lock);
 	s->fcb = fcb;
 	s->ctx = ctx;
+	if (max_fps > 0) {
+		s->min_frame_ns = 1000000000LL / (int64_t)max_fps;
+	}
 
 	HRESULT hr = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
 		NULL, 0, D3D11_SDK_VERSION, &s->device, NULL, &s->context);

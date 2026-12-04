@@ -13,7 +13,37 @@ import (
 	"ottr/internal/media"
 )
 
-const thumbnailWidth = 320
+const (
+	thumbnailWidth  = 320
+	maxCachedThumbs = 60
+	maxThumbWorkers = 4
+)
+
+// thumbSem bounds concurrent poster/image decoding so opening a large library
+// does not spike memory with dozens of full-resolution images in flight.
+var thumbSem = make(chan struct{}, maxThumbWorkers)
+
+// pruneThumbnails drops cached bitmaps for deleted items and caps the cache at
+// maxCachedThumbs (keeping the newest items in a.media) so memory stays bounded.
+func (a *App) pruneThumbnails() {
+	if len(a.thumbs) == 0 {
+		return
+	}
+	keep := make(map[int64]struct{}, min(len(a.media), maxCachedThumbs))
+	for _, m := range a.media {
+		if len(keep) >= maxCachedThumbs {
+			break
+		}
+		if m.Source == "screenshot" || m.HasVideo {
+			keep[m.ID] = struct{}{}
+		}
+	}
+	for id := range a.thumbs {
+		if _, ok := keep[id]; !ok {
+			delete(a.thumbs, id)
+		}
+	}
+}
 
 // ensureThumbnails decodes each visible item once, in the background. Video
 // uses its first frame; screenshots use the image itself.
@@ -24,20 +54,32 @@ func (a *App) ensureThumbnails() {
 	if a.thumbLoading == nil {
 		a.thumbLoading = make(map[int64]bool)
 	}
+	a.pruneThumbnails()
+	queued := 0
 	for _, m := range a.media {
 		if m.Source != "screenshot" && !m.HasVideo {
 			continue
+		}
+		queued++
+		if queued > maxCachedThumbs {
+			break
 		}
 		if _, done := a.thumbs[m.ID]; done || a.thumbLoading[m.ID] {
 			continue
 		}
 		a.thumbLoading[m.ID] = true
 		go func(m library.Media) {
+			thumbSem <- struct{}{}
 			img := stillOf(m)
+			var scaled image.Image
+			if img != nil {
+				scaled = scaleToWidth(img, thumbnailWidth)
+			}
+			<-thumbSem
 			a.update(func() {
 				delete(a.thumbLoading, m.ID)
-				if img != nil {
-					a.thumbs[m.ID] = ui.NewBitmap(scaleToWidth(img, thumbnailWidth))
+				if scaled != nil {
+					a.thumbs[m.ID] = ui.NewBitmap(scaled)
 				} else {
 					a.thumbs[m.ID] = nil // do not retry a missing/corrupt file every reload
 				}

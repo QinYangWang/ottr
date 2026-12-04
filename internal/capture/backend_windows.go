@@ -68,7 +68,7 @@ func (b *windowsBackend) Open(ctx context.Context, cfg StreamConfig) (Stream, er
 	var width, height, code C.int
 	errBuf := (*C.char)(C.malloc(256))
 	defer C.free(unsafe.Pointer(errBuf))
-	stream := C.ottr_wgc_open(id, boolInt(cfg.Cursor), (C.ottr_frame_cb)(C.goWGCFrame),
+	stream := C.ottr_wgc_open(id, boolInt(cfg.Cursor), C.int(cfg.FPS), (C.ottr_frame_cb)(C.goWGCFrame),
 		C.uintptr_t(st.handle), &width, &height, &code, errBuf, 256)
 	if stream == nil {
 		st.handle.Delete()

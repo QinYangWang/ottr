@@ -146,6 +146,9 @@ func (a *App) openPlaybackAt(m library.Media, position time.Duration, resume boo
 			a.playback = playback{id: m.ID, video: video, audio: sound, offset: position, seekSeconds: position.Seconds(), paused: !resume}
 			a.applyVolume() // the level and mute chosen hold for the next media too
 			if video != nil {
+				// The live video player replaces the pre-play poster; drop it
+				// (keeping posterID so ensurePoster does not reload it).
+				a.poster = nil
 				if position > 0 {
 					video.Seek(position)
 				}
