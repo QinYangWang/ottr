@@ -15,6 +15,7 @@ import "C"
 import (
 	"errors"
 	"fmt"
+	"log"
 	"runtime/cgo"
 	"time"
 	"unsafe"
@@ -50,12 +51,14 @@ func newH264(width, height, fps, bitrate int) (*h264, error) {
 	if ptr == nil {
 		return nil, fmt.Errorf("media: %s", C.GoString(&errbuf[0]))
 	}
-	return &h264{
+	enc := &h264{
 		ptr:    ptr,
 		width:  width,
 		height: height,
 		hw:     C.ottr_h264_is_hardware(ptr) != 0,
-	}, nil
+	}
+	log.Printf("media: h264 encoder %dx%d@%dfps using %s", width, height, fps, C.GoString(C.ottr_h264_backend_info(ptr)))
+	return enc, nil
 }
 
 func (e *h264) hardware() bool { return e.hw }

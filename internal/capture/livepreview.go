@@ -305,8 +305,40 @@ func taps(n, m int) [][]tap {
 // shrinkBGRA averages the BGRA frame into dst, smaller, as RGBA, a row of dst
 // at a time.
 func shrinkBGRA(dst *image.RGBA, f Frame) {
-	dw := dst.Rect.Dx()
-	xs, ys := taps(f.Width, dw), taps(f.Height, dst.Rect.Dy())
+	dw, dh := dst.Rect.Dx(), dst.Rect.Dy()
+	// Fast zero-alloc integer box-filter path when source is an exact multiple
+	// of dst (e.g. 4K 3840x2160 -> 960x540 is 4x4; 1080p -> 960x540 is 2x2).
+	if dw > 0 && dh > 0 && f.Width%dw == 0 && f.Height%dh == 0 {
+		sx, sy := f.Width/dw, f.Height/dh
+		area := uint32(sx * sy)
+		half := area / 2
+		srcStride := f.Width * 4
+		for y := 0; y < dh; y++ {
+			out := dst.Pix[y*dst.Stride : y*dst.Stride+dw*4]
+			y0 := y * sy
+			for x := 0; x < dw; x++ {
+				var b, g, r, a uint32
+				x0 := x * sx * 4
+				for dy := 0; dy < sy; dy++ {
+					row := f.Data[(y0+dy)*srcStride+x0:]
+					for dx := 0; dx < sx; dx++ {
+						p := row[dx*4:]
+						b += uint32(p[0])
+						g += uint32(p[1])
+						r += uint32(p[2])
+						a += uint32(p[3])
+					}
+				}
+				k := x * 4
+				out[k] = uint8((r + half) / area)
+				out[k+1] = uint8((g + half) / area)
+				out[k+2] = uint8((b + half) / area)
+				out[k+3] = uint8((a + half) / area)
+			}
+		}
+		return
+	}
+	xs, ys := taps(f.Width, dw), taps(f.Height, dh)
 	acc := make([]float32, dw*4)
 	for y, rows := range ys {
 		clear(acc)
