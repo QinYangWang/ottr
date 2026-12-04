@@ -196,7 +196,16 @@ func serveWorker(in io.Reader, out io.Writer) {
 				resp.Err = err.Error()
 				break
 			}
-			segs, err := native.Diarize(req.SegModel, req.EmbModel, floats, req.Threads)
+			samples := floats
+			if req.AudioPath != "" {
+				loaded, err := readPCMFloat32File(req.AudioPath)
+				if err != nil {
+					resp.Err = err.Error()
+					break
+				}
+				samples = loaded
+			}
+			segs, err := native.Diarize(req.SegModel, req.EmbModel, samples, req.Threads)
 			if err != nil {
 				resp.Err = err.Error()
 			} else {

@@ -200,6 +200,11 @@ func (c *workerClient) diarize(libPath, segModel, embModel string, samples []flo
 	return resp.Segments, err
 }
 
+func (c *workerClient) diarizeFile(libPath, segModel, embModel, audioPath string, threads int) ([]native.SpeakerSegment, error) {
+	resp, _, err := c.call(workerReq{Op: opDiarize, LibPath: libPath, SegModel: segModel, EmbModel: embModel, AudioPath: audioPath, Threads: threads}, nil)
+	return resp.Segments, err
+}
+
 func (c *workerClient) speakerEmbedding(libPath, embModel string, samples []float32, threads int) ([]float32, error) {
 	_, vec, err := c.call(workerReq{Op: opSpeakerEmbed, LibPath: libPath, EmbModel: embModel, Threads: threads}, samples)
 	return vec, err
