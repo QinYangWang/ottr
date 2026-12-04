@@ -72,10 +72,19 @@ typedef struct OttrDiarizationSegment {
 const void *sherpa_diarization_process(const char *segmentation,
                                        const char *embedding,
                                        const float *samples, int32_t n,
+                                       int32_t num_threads,
                                        int32_t *out_count);
+
+const void *sherpa_speaker_extractor_create(const char *model,
+                                            int32_t num_threads);
+void sherpa_speaker_extractor_destroy(const void *extractor);
+const float *sherpa_speaker_extractor_compute(const void *extractor,
+                                              const float *samples, int32_t n,
+                                              int32_t *out_dim);
 
 const float *sherpa_speaker_embedding(const char *model,
                                       const float *samples, int32_t n,
+                                      int32_t num_threads,
                                       int32_t *out_dim);
 
 // --- voice activity detection (Silero VAD), used to cut live audio at pauses.

@@ -19,6 +19,15 @@ func asrThreadsFor(cpus int) int {
 	return min(8, max(2, cpus*3/4))
 }
 
+// diarizeThreads picks the ONNX Runtime thread count for speaker diarization
+// when running concurrently alongside ASR: half the logical cores (capped at 6)
+// so both workers saturate the CPU without oversubscribing.
+func diarizeThreads() int { return diarizeThreadsFor(runtime.NumCPU()) }
+
+func diarizeThreadsFor(cpus int) int {
+	return min(6, max(2, cpus/2))
+}
+
 // recognizerIdle is how long a loaded model is kept for the next job: long
 // enough that a recording and the full pass over it share one load, short enough
 // that an app left open does not keep a gigabyte for nothing.

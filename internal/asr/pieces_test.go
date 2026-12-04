@@ -1,10 +1,12 @@
 package asr
 
 import (
+	"context"
 	"math"
 	"slices"
 	"testing"
 
+	"ottr/internal/asr/native"
 	"ottr/internal/models"
 )
 
@@ -116,10 +118,111 @@ func TestASRThreadsAndBatchSize(t *testing.T) {
 			t.Errorf("asrThreadsFor(%d) = %d, want %d", tc[0], got, tc[1])
 		}
 	}
-	if offlineBatchSize(models.KindSenseVoice) != 4 {
-		t.Errorf("SenseVoice batch = %d, want 4", offlineBatchSize(models.KindSenseVoice))
+	diarCases := [][2]int{{1, 2}, {2, 2}, {4, 2}, {8, 4}, {12, 6}, {32, 6}}
+	for _, tc := range diarCases {
+		if got := diarizeThreadsFor(tc[0]); got != tc[1] {
+			t.Errorf("diarizeThreadsFor(%d) = %d, want %d", tc[0], got, tc[1])
+		}
+	}
+	if offlineBatchSize(models.KindSenseVoice) != 8 {
+		t.Errorf("SenseVoice batch = %d, want 8", offlineBatchSize(models.KindSenseVoice))
 	}
 	if offlineBatchSize(models.KindQwen3ASR) != 1 || offlineBatchSize(models.KindFunASRNano) != 1 {
 		t.Errorf("LLM decoders must stay at batch 1")
+	}
+}
+
+func TestCollectSpeakerAudioCapsAt20sAndPrefersLongest(t *testing.T) {
+	// 60 s of audio tagged with position values so we can verify which ranges were chosen.
+	samples := make([]float32, 16000*60)
+	for i := range samples {
+		samples[i] = float32(i)
+	}
+	ranges := []native.SpeakerSegment{
+		{StartMs: 0, EndMs: 5000, Speaker: 1},      // 5 s
+		{StartMs: 10000, EndMs: 25000, Speaker: 1}, // 15 s (longest)
+		{StartMs: 30000, EndMs: 42000, Speaker: 1}, // 12 s (second longest)
+		{StartMs: 45000, EndMs: 55000, Speaker: 2}, // different speaker
+	}
+	got := collectSpeakerAudio(samples, ranges, 1)
+	if len(got) != maxSpeakerEmbedSamples {
+		t.Fatalf("got %d samples, want cap %d", len(got), maxSpeakerEmbedSamples)
+	}
+	// First sample should come from the 15 s segment starting at 10000 ms.
+	if got[0] != float32(10000*16) {
+		t.Errorf("first sample = %v, want start of longest segment %v", got[0], float32(10000*16))
+	}
+	// After the 15 s segment, the remaining 5 s should come from the 12 s segment at 30000 ms.
+	if got[15*16000] != float32(30000*16) {
+		t.Errorf("sample at 15 s = %v, want start of second-longest segment %v", got[15*16000], float32(30000*16))
+	}
+}
+
+type stubChunkVAD struct {
+	calls int
+	maxIn int
+}
+
+func (v *stubChunkVAD) Accept(windows []float32) ([]bool, error) {
+	v.calls++
+	if len(windows) > v.maxIn {
+		v.maxIn = len(windows)
+	}
+	n := len(windows) / liveWindow
+	out := make([]bool, n)
+	for i := range out {
+		out[i] = true
+	}
+	return out, nil
+}
+
+func (v *stubChunkVAD) Close() {}
+
+func TestVoicedWindowsWithVADChunksLargeInput(t *testing.T) {
+	// 150 s of audio (> 2 chunks of 60 s).
+	samples := make([]float32, 16000*150)
+	vad := &stubChunkVAD{}
+	got := voicedWindowsWithVAD(samples, vad)
+	wantN := len(samples) / liveWindow
+	if len(got) != wantN {
+		t.Fatalf("len(got) = %d, want %d", len(got), wantN)
+	}
+	if vad.calls != 3 {
+		t.Fatalf("VAD calls = %d, want 3 (60s+60s+30s)", vad.calls)
+	}
+	if vad.maxIn > vadChunkWindows*liveWindow {
+		t.Fatalf("max chunk = %d samples, want <= %d", vad.maxIn, vadChunkWindows*liveWindow)
+	}
+}
+
+type countingRec struct {
+	calls int
+}
+
+func (r *countingRec) DecodeBatch(_ int, pieces [][]float32) ([]decodeResult, error) {
+	r.calls++
+	out := make([]decodeResult, len(pieces))
+	for i := range pieces {
+		// Return sparse text ("hi") for a 10 s piece.
+		out[i] = decodeResult{Text: "hi"}
+	}
+	return out, nil
+}
+
+func TestDecodePiecesSparseRetryOnlyWhenEnabled(t *testing.T) {
+	piece := audioPiece{start: 0, end: 16000 * 10, samples: make([]float32, 16000*10)}
+	noRetry := &countingRec{}
+	if _, err := decodePieces(context.Background(), noRetry, 16000, []audioPiece{piece}, len(piece.samples), false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if noRetry.calls != 1 {
+		t.Fatalf("SenseVoice (retrySparse=false) called DecodeBatch %d times, want 1", noRetry.calls)
+	}
+	withRetry := &countingRec{}
+	if _, err := decodePieces(context.Background(), withRetry, 16000, []audioPiece{piece}, len(piece.samples), true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if withRetry.calls <= 1 {
+		t.Fatalf("Qwen3 (retrySparse=true) called DecodeBatch %d times, want recursive retry", withRetry.calls)
 	}
 }

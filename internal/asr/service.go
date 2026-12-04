@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -281,6 +282,8 @@ func (s *Service) recognize(ctx context.Context, r recognition, progress func(fl
 				segments = labeled
 			}
 		}
+		samples = nil
+		go debug.FreeOSMemory()
 	}
 	progress(PhaseSaving)
 	if err := s.saveTranscript(r.mediaID, segments); err != nil {
