@@ -47,8 +47,9 @@ does the reason still hold?
 
 | # | Decision | Status | Owner | Date |
 | --- | --- | --- | --- | --- |
-| ADR-0001 | [Load sherpa-onnx at run time through our own cgo shim](ADR-0001-load-sherpa-onnx-at-run-time-through-our-own-cgo-shim.md) | accepted | QinYangWang | 2026-11-29 |
+| ADR-0001 | [Load sherpa-onnx at run time through our own cgo shim](ADR-0001-load-sherpa-onnx-at-run-time-through-our-own-cgo-shim.md) | superseded by ADR-0003 | QinYangWang | 2026-11-29 |
 | ADR-0002 | [Keep all media work in process, with no FFmpeg](ADR-0002-keep-all-media-work-in-process-with-no-ffmpeg.md) | accepted | QinYangWang | 2026-11-29 |
+| ADR-0003 | [Run the runtime-loaded sherpa-onnx cgo shim in an isolated self-reexec worker](ADR-0003-isolate-sherpa-onnx-in-self-reexec-worker.md) | accepted | QinYangWang | 2026-12-04 |
 
 Add the row in the same commit as the ADR, and update it whenever the status
 changes. An index that disagrees with the directory sends readers to the wrong
