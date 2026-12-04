@@ -279,6 +279,9 @@ func (a *App) translateLiveLine(utterance int64, text string) {
 				a.liveTrans = map[int64]liveTranslation{}
 			}
 			a.liveTrans[utterance] = liveTranslation{text: text, translated: out[0]}
+			if i := a.liveIndex(utterance); i >= 0 && a.late[i].final && a.late[i].text != text {
+				a.translateLiveLine(utterance, a.late[i].text)
+			}
 		})
 	}()
 }
