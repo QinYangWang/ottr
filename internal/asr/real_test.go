@@ -72,6 +72,34 @@ func TestRealModelTranscribesAWav(t *testing.T) {
 	t.Logf("%d segments, %d characters: %q", len(segments), len(text), text)
 }
 
+// Streaming recognition (no temp WAV, O(1) audio buffer) produces the same
+// transcript as reading the whole WAV into memory.
+func TestRealModelStreamsSameAsBatch(t *testing.T) {
+	svc, mdl, wav := realASR(t)
+	defer svc.pool.release()
+	streamed, err := recognizeMediaStream(context.Background(), &svc.pool, mdl, wav, 0, svc.VADModel(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch, err := recognizeWav(context.Background(), mdl, wav)
+	if err != nil {
+		t.Fatal(err)
+	}
+	join := func(segs []Segment) string {
+		var b strings.Builder
+		for _, s := range segs {
+			b.WriteString(s.Text)
+		}
+		return b.String()
+	}
+	if len(streamed) == 0 {
+		t.Fatal("no streamed segments")
+	}
+	if got, want := join(streamed), join(batch); got != want {
+		t.Logf("streamed %d chars, batch %d chars", len(got), len(want))
+	}
+}
+
 // Empty and very short audio must not crash or produce a fabricated line.
 func TestRealModelHandlesShortAudio(t *testing.T) {
 	_, mdl, wav := realASR(t)

@@ -60,31 +60,35 @@ bind any change there.
 
 ```mermaid
 flowchart LR
-    F["media file"] --> D["Go decoders<br/>else Media Foundation"] --> WAV["16 kHz mono s16le WAV<br/>temp"]
-    WAV --> C["Converter"] --> R["recognizer"] --> T["tokens"] --> G["GroupTokens"] --> S["segment rows"]
+    F["media file"] --> D["decodePCM<br/>(Go decoders else Media Foundation)"] --> P["pieceCutter<br/>(Silero VAD / loudness)"] --> R["recognizer<br/>(DecodeBatch)"] --> T["tokens"] --> G["GroupTokens"] --> S["segment rows"]
 ```
 
-1. `ExtractWav` decodes the sound in Go to a 16 kHz mono 16-bit WAV in the
-   system temp directory, and what the Go decoders refuse through Media
-   Foundation (`media.DecodeAudio`, Windows); nothing is spawned.
-2. `readWav` reads it into float samples; `Converter` turns interleaved PCM at
-   any rate or channel count into mono 16 kHz float32, keeping its fractional
-   position across calls.
-3. `recognizeOffline` feeds the selected model's offline recognizer a piece
-   at a time. Silero VAD (loudness without its model) says where voice is; a
-   2 s pause ends a piece, one past 15 s is cut at its longest quiet moment, and
-   audio with no voice is not decoded. A piece of 6 s or more that comes back
-   with under a letter a second (Qwen3 ASR now and then answers one with
-   "提纲") is split at its quietest moment and its halves decoded again. It
-   checks the job's context between pieces, so a cancelled job stops at a
-   piece boundary. The pieces were 30 s every 30 s: cutting at pauses splits
-   no word, gives Qwen3 ASR no silence or music to loop on ("decode collapsed
-   into a repetition loop"), and keeps onnxruntime's scratch memory to the
-   longest piece. Ten minutes of `example.mp4` with Qwen3 ASR: 97 s instead of
-   about 170, the same text, no loop.
-
-4. `GroupTokens` turns the token/timestamp arrays into subtitle lines.
-5. Segments are written in one transaction, and `media.transcript_status`
+1. `decodePCM` decodes the sound in Go (and what Go decoders refuse through
+   Media Foundation on Windows) straight into 16 kHz mono float32 chunks — no
+   temporary WAV file is written to disk and nothing is spawned. When
+   diarization models are absent, `recognizeMediaStream` feeds those chunks
+   directly into `pieceCutter`, holding only the open piece (~1 MB) instead of
+   the whole recording (~230 MB/h). When diarization models are installed, the
+   16 kHz mono samples are collected in memory so diarization and recognition
+   run in parallel over the same buffer.
+2. `recognizeOffline` / `recognizeMediaStream` feed the selected model's offline
+   recognizer a piece at a time (or in batches of 4 via
+   `SherpaOnnxDecodeMultipleOfflineStreams` for SenseVoice, while LLM-decoder
+   families stay at batch 1 to keep KV-cache memory bounded), using
+   `min(8, max(2, NumCPU*3/4))` CPU threads. Silero VAD (loudness without its
+   model) says where voice is; a 2 s pause ends a piece, one past 15 s is cut
+   at its longest quiet moment, and audio with no voice is not decoded. A piece
+   of 6 s or more that comes back with under a letter a second (Qwen3 ASR now
+   and then answers one with "提纲") is split at its quietest moment and its
+   halves decoded again. It checks the job's context between batches, so a
+   cancelled job stops at a batch boundary. The pieces were 30 s every 30 s:
+   cutting at pauses splits no word, gives Qwen3 ASR no silence or music to
+   loop on ("decode collapsed into a repetition loop"), and keeps
+   onnxruntime's scratch memory to the longest piece. Ten minutes of
+   `example.mp4` with Qwen3 ASR: 97 s instead of about 170, the same text, no
+   loop.
+3. `GroupTokens` turns the token/timestamp arrays into subtitle lines.
+4. Segments are written in one transaction, and `media.transcript_status`
    becomes `done`.
 
 Progress follows the phases exported as `asr.Phase*`: extraction starts at
