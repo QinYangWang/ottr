@@ -168,3 +168,50 @@ func benchmarkWriter(b *testing.B, width, height int) {
 		b.Fatal(err)
 	}
 }
+
+type fakeBGRAPathEncoder struct {
+	hw         bool
+	bgraCalls  int
+	nv12Calls  int
+	lastStride int
+	nv12Buf    []byte
+}
+
+func (f *fakeBGRAPathEncoder) parameterSets() ([]byte, []byte, bool) { return nil, nil, false }
+func (f *fakeBGRAPathEncoder) frame() ([]byte, error)                { return f.nv12Buf, nil }
+func (f *fakeBGRAPathEncoder) submit(time.Duration, sampleSink) error {
+	f.nv12Calls++
+	return nil
+}
+func (f *fakeBGRAPathEncoder) hardware() bool { return f.hw }
+func (f *fakeBGRAPathEncoder) submitBGRA(_ []byte, stride int, _ time.Duration, _ sampleSink) error {
+	f.bgraCalls++
+	f.lastStride = stride
+	return nil
+}
+func (f *fakeBGRAPathEncoder) drain(sampleSink) error { return nil }
+func (f *fakeBGRAPathEncoder) close()                 {}
+
+func TestWriterPrefersHardwareBGRAPath(t *testing.T) {
+	bgra := make([]byte, 16*16*4)
+
+	hwEnc := &fakeBGRAPathEncoder{hw: true, nv12Buf: make([]byte, 16*16*3/2)}
+	hwWriter := &Writer{cfg: WriterConfig{Width: 16, Height: 16, FPS: 30}, video: hwEnc}
+	if err := hwWriter.WriteVideo(bgra, 0, time.Second/30); err != nil {
+		t.Fatal(err)
+	}
+	if hwEnc.bgraCalls != 1 || hwEnc.nv12Calls != 0 || hwEnc.lastStride != 16*4 {
+		t.Fatalf("hw path: bgraCalls=%d nv12Calls=%d stride=%d, want 1/0/64",
+			hwEnc.bgraCalls, hwEnc.nv12Calls, hwEnc.lastStride)
+	}
+
+	swEnc := &fakeBGRAPathEncoder{hw: false, nv12Buf: make([]byte, 16*16*3/2)}
+	swWriter := &Writer{cfg: WriterConfig{Width: 16, Height: 16, FPS: 30}, video: swEnc}
+	if err := swWriter.WriteVideo(bgra, 0, time.Second/30); err != nil {
+		t.Fatal(err)
+	}
+	if swEnc.bgraCalls != 0 || swEnc.nv12Calls != 1 {
+		t.Fatalf("sw path: bgraCalls=%d nv12Calls=%d, want 0/1",
+			swEnc.bgraCalls, swEnc.nv12Calls)
+	}
+}

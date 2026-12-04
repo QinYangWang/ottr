@@ -21,6 +21,7 @@ incident that taught the rule (`git show <sha>`); `verify.sh` is a section of
 | No code runs or links FFmpeg or any other media program | `rg -n 'os/exec\|exec\.Command' --glob '*.go' --glob '!internal/asr/worker_client.go' .` prints nothing (`worker_client.go` only self-reexecs `os.Executable()` per `ADR-0003`) | `← ADR-0002`, `ADR-0003` |
 | A symbol shared code reads exists under every build tag | `GOOS=linux CGO_ENABLED=0 go build ./...` and `GOOS=darwin CGO_ENABLED=0 go build ./...` | `← 6c950d9` |
 | A recording cut short keeps its complete fragments | `go test ./internal/media -run TestMP4CutShortKeepsCompleteFragments` | `← 900956f` |
+| Hardware H.264 MFT falls back cleanly to software MFT when no GPU encoder exists | `CGO_ENABLED=1 go test ./internal/media/...` on Windows CI (no GPU) and real Windows GPU | `← ADR-0004` |
 | View state is a field on `App`, not a local in a page function | Read the diff of any page function for a local that must survive a frame | `← ac9c105` |
 | A control a frame draws does something, or is disabled with a tooltip saying why | Click every new control in the running window, including in its empty state | `← 2b42ad4` |
 | A custom child inside a rounded, bordered root is clipped | `OTTR_PREVIEW` render of the hovered state | `← 25801e5` |

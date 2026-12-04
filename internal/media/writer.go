@@ -86,18 +86,26 @@ func (w *Writer) WriteVideo(bgra []byte, pts, dur time.Duration) error {
 	if len(bgra) < need {
 		return fmt.Errorf("media: a picture needs %d bytes, got %d", need, len(bgra))
 	}
-	// The encoder hands over its own input picture: converting straight into it
-	// keeps a frame at one copy instead of two, and allocates nothing.
+	if dur <= 0 {
+		dur = time.Second / time.Duration(w.cfg.FPS)
+	}
+	w.videoDur = dur
+	// Hardware D3D11 encoders (ADR-0004) accept BGRA directly and perform
+	// BGRA->NV12 conversion on the GPU via ID3D11VideoProcessor.
+	if hw, ok := w.video.(bgraVideoEncoder); ok && hw.hardware() {
+		if err := hw.submitBGRA(bgra, w.cfg.Width*4, pts, w.videoSample); err != nil {
+			w.failed = err
+		}
+		return w.failed
+	}
+	// Software fallback: the encoder hands over its own NV12 input picture so
+	// converting straight into it keeps a frame at one copy and allocates nothing.
 	nv12, err := w.video.frame()
 	if err != nil {
 		w.failed = err
 		return err
 	}
 	bgraToNV12(nv12, bgra, w.cfg.Width, w.cfg.Height)
-	if dur <= 0 {
-		dur = time.Second / time.Duration(w.cfg.FPS)
-	}
-	w.videoDur = dur
 	if err := w.video.submit(pts, w.videoSample); err != nil {
 		w.failed = err
 	}
