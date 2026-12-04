@@ -37,8 +37,10 @@ type Runtime struct {
 // OK reports whether native ASR can run.
 func (r Runtime) OK() bool { return r.Err == "" && r.Path != "" }
 
-// RuntimeStatus loads the native library and reports what happened. It is cheap
-// after the first call: the library stays loaded for the life of the process.
+// RuntimeStatus verifies the native library and reports what happened. When
+// worker mode is enabled, the probe runs in a short-lived worker subprocess so
+// the parent process never maps libonnxruntime, and the result is cached by
+// library path.
 func (s *Service) RuntimeStatus() Runtime {
 	if !native.Available {
 		return Runtime{Err: native.ErrUnavailable.Error()}
@@ -47,6 +49,44 @@ func (s *Service) RuntimeStatus() Runtime {
 	if len(paths) == 0 {
 		return Runtime{Err: fmt.Sprintf("the sherpa-onnx library is not in %s: put %s there with onnxruntime beside it",
 			dir, strings.Join(libraryNames, " / "))}
+	}
+	if workerSupported.Load() {
+		s.rtMu.Lock()
+		cached := s.rtCache
+		s.rtMu.Unlock()
+		if cached.OK() {
+			for _, p := range paths {
+				if p == cached.Path {
+					s.pool.setLibPath(cached.Path)
+					setDefaultWorkerLib(cached.Path)
+					return cached
+				}
+			}
+		}
+		w, err := startWorker()
+		if err != nil {
+			return Runtime{Err: err.Error()}
+		}
+		defer w.close()
+		var lastErr string
+		for _, p := range paths {
+			v, err := w.loadLib(p)
+			if err != nil {
+				lastErr = err.Error()
+				continue
+			}
+			if v == "" {
+				v = "unknown version"
+			}
+			rt := Runtime{Path: p, Version: v}
+			s.rtMu.Lock()
+			s.rtCache = rt
+			s.rtMu.Unlock()
+			s.pool.setLibPath(p)
+			setDefaultWorkerLib(p)
+			return rt
+		}
+		return Runtime{Err: lastErr}
 	}
 	var lastErr string
 	for _, p := range paths {
@@ -66,10 +106,17 @@ func (s *Service) RuntimeStatus() Runtime {
 // ready fails with the runtime's own error when native ASR cannot run, so that
 // every entry point that needs it gives the same answer.
 func (s *Service) ready() error {
-	if rt := s.RuntimeStatus(); !rt.OK() {
-		return errors.New(rt.Err)
+	_, err := s.readyLib()
+	return err
+}
+
+func (s *Service) readyLib() (string, error) {
+	rt := s.RuntimeStatus()
+	if !rt.OK() {
+		return "", errors.New(rt.Err)
 	}
-	return nil
+	s.pool.setLibPath(rt.Path)
+	return rt.Path, nil
 }
 
 // libraryCandidates lists the library files to try, and the directory they are

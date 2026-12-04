@@ -17,22 +17,37 @@ type diarization struct {
 }
 
 // diarizeFor runs the local diarizer over the samples. Missing models mean no
-// speaker labels, which is not an error.
-func (s *Service) diarizeFor(samples []float32) (diarization, error) {
+// speaker labels, which is not an error. When worker mode is enabled, an
+// ephemeral worker subprocess runs diarization so its ONNX memory is reclaimed
+// as soon as diarization finishes while running in parallel with ASR.
+func (s *Service) diarizeFor(libPath string, samples []float32) (diarization, error) {
 	segmentation, embedding, err := s.models.DiarizationModels()
 	if err != nil {
 		return diarization{}, nil
 	}
-	ranges, err := native.Diarize(segmentation, embedding, samples)
-	if err != nil {
-		return diarization{}, err
+	var ranges []native.SpeakerSegment
+	if workerSupported.Load() && libPath != "" {
+		w, err := startWorker()
+		if err != nil {
+			return diarization{}, err
+		}
+		defer w.close()
+		ranges, err = w.diarize(libPath, segmentation, embedding, samples)
+		if err != nil {
+			return diarization{}, err
+		}
+	} else {
+		ranges, err = native.Diarize(segmentation, embedding, samples)
+		if err != nil {
+			return diarization{}, err
+		}
 	}
 	return diarization{ranges: ranges, embedding: embedding}, nil
 }
 
 // assignSpeakers labels subtitles locally, then maps each cluster to the
 // persistent speaker library using its embedding.
-func (s *Service) assignSpeakers(samples []float32, d diarization, segments []Segment) ([]Segment, error) {
+func (s *Service) assignSpeakers(libPath string, samples []float32, d diarization, segments []Segment) ([]Segment, error) {
 	if len(segments) == 0 || len(d.ranges) == 0 {
 		return segments, nil
 	}
@@ -40,6 +55,15 @@ func (s *Service) assignSpeakers(samples []float32, d diarization, segments []Se
 	segments = speakerRanges(segments, ranges)
 	s.speakerMu.Lock()
 	defer s.speakerMu.Unlock()
+	var embedWorker *workerClient
+	if workerSupported.Load() && libPath != "" {
+		w, err := startWorker()
+		if err != nil {
+			return nil, err
+		}
+		embedWorker = w
+		defer w.close()
+	}
 	localIDs := make([]int, len(segments))
 	for i := range segments {
 		localIDs[i] = segments[i].Speaker
@@ -51,7 +75,7 @@ func (s *Service) assignSpeakers(samples []float32, d diarization, segments []Se
 			continue
 		}
 		seen[local] = true
-		vector, err := speakerVector(d.embedding, samples, ranges, local)
+		vector, err := speakerVector(embedWorker, libPath, d.embedding, samples, ranges, local)
 		if err != nil {
 			return nil, err
 		}
@@ -88,7 +112,7 @@ func speakerRanges(segments []Segment, ranges []native.SpeakerSegment) []Segment
 	return segments
 }
 
-func speakerVector(model string, samples []float32, ranges []native.SpeakerSegment, speaker int) ([]float32, error) {
+func speakerVector(w *workerClient, libPath, model string, samples []float32, ranges []native.SpeakerSegment, speaker int) ([]float32, error) {
 	var audio []float32
 	for _, r := range ranges {
 		if r.Speaker != speaker {
@@ -102,6 +126,9 @@ func speakerVector(model string, samples []float32, ranges []native.SpeakerSegme
 	}
 	if len(audio) == 0 {
 		return nil, fmt.Errorf("speaker %d has no audio", speaker+1)
+	}
+	if w != nil {
+		return w.speakerEmbedding(libPath, model, audio)
 	}
 	return native.SpeakerEmbedding(model, audio)
 }

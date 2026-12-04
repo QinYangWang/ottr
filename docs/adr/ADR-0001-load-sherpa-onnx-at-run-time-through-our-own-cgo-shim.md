@@ -7,7 +7,7 @@ SDK and against spawning the `sherpa-onnx` program — to achieve an app that
 starts, records and builds without the library, accepting that we maintain the
 shim and a vendored header.
 
-- **Status**: accepted
+- **Status**: superseded by ADR-0003
 - **Date**: 2026-11-29
 - **Deciders**: QinYangWang (owner)
 - **Owner**: QinYangWang

@@ -36,7 +36,15 @@ type Service struct {
 	models    *models.Manager
 	jobs      *jobs.Service
 	speakerMu sync.Mutex
+	rtMu      sync.Mutex
+	rtCache   Runtime
 	pool      recognizers
+}
+
+// Close releases any pooled recognizer or worker subprocess so all native
+// memory is returned to the OS.
+func (s *Service) Close() {
+	s.pool.release()
 }
 
 // NewService creates a transcription service.
@@ -186,6 +194,7 @@ type recognition struct {
 	mediaID    int64
 	path       string
 	durationMs int64
+	libPath    string
 	model      models.ASRModel
 }
 
@@ -199,7 +208,8 @@ func (s *Service) prepare(mediaID int64) (recognition, error) {
 	if !m.HasAudio {
 		return recognition{}, errors.New("this media file has no audio stream to transcribe")
 	}
-	if err := s.ready(); err != nil {
+	libPath, err := s.readyLib()
+	if err != nil {
 		return recognition{}, err
 	}
 	mdl, err := s.models.FindASRModel()
@@ -214,7 +224,7 @@ func (s *Service) prepare(mediaID int64) (recognition, error) {
 		return recognition{}, err
 	}
 	library.Changed.Broadcast(struct{}{})
-	return recognition{mediaID: mediaID, path: m.Path, durationMs: m.DurationMs, model: *mdl}, nil
+	return recognition{mediaID: mediaID, path: m.Path, durationMs: m.DurationMs, libPath: libPath, model: *mdl}, nil
 }
 
 // recognize turns the audio into segments and stores them.
@@ -253,7 +263,7 @@ func (s *Service) recognize(ctx context.Context, r recognition, progress func(fl
 		// of the two, not their sum.
 		diar := make(chan diarization, 1)
 		go func() {
-			found, _ := s.diarizeFor(samples)
+			found, _ := s.diarizeFor(r.libPath, samples)
 			diar <- found
 		}()
 		var err error
@@ -267,7 +277,7 @@ func (s *Service) recognize(ctx context.Context, r recognition, progress func(fl
 		if found := <-diar; len(found.ranges) > 0 {
 			// Speaker labels enrich the transcript; failing to place them must not
 			// throw the recognized text away.
-			if labeled, err := s.assignSpeakers(samples, found, segments); err == nil {
+			if labeled, err := s.assignSpeakers(r.libPath, samples, found, segments); err == nil {
 				segments = labeled
 			}
 		}

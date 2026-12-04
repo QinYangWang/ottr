@@ -29,22 +29,29 @@ type span struct{ start, end int }
 // voicedWindows says, for each liveWindow of 16 kHz samples, whether it holds
 // voice: Silero VAD's answer when vadPath is its model, else loudness.
 func voicedWindows(samples []float32, vadPath string) []bool {
-	out := make([]bool, len(samples)/liveWindow)
-	var vad *native.VAD
+	var vad voiceDetector
 	if vadPath != "" {
 		if v, err := native.NewVAD(vadPath, 0.6, 2*liveWindow/16000.0, liveWindow/16000.0, liveWindow); err == nil {
-			vad = v
-			defer vad.Destroy()
+			vad = &inProcessVAD{vad: v, windowSize: liveWindow}
+			defer vad.Close()
 		}
 	}
-	for i := range out {
-		w := samples[i*liveWindow : (i+1)*liveWindow]
-		if vad != nil {
-			vad.Accept(w)
-			out[i] = vad.Speech()
-		} else {
-			out[i] = !silent(w)
+	return voicedWindowsWithVAD(samples, vad)
+}
+
+func voicedWindowsWithVAD(samples []float32, vad voiceDetector) []bool {
+	n := len(samples) / liveWindow
+	if n == 0 {
+		return nil
+	}
+	if vad != nil {
+		if speech, err := vad.Accept(samples[:n*liveWindow]); err == nil && len(speech) == n {
+			return speech
 		}
+	}
+	out := make([]bool, n)
+	for i := range out {
+		out[i] = !silent(samples[i*liveWindow : (i+1)*liveWindow])
 	}
 	return out
 }
@@ -146,7 +153,7 @@ type audioPiece struct {
 // and length rules as voicedWindows + pieces, holding at most one open piece in
 // memory (~1 MB) regardless of total recording length.
 type pieceCutter struct {
-	vad     *native.VAD
+	vad     voiceDetector
 	winIdx  int
 	total   int
 	winBuf  [liveWindow]float32
@@ -160,52 +167,82 @@ type pieceCutter struct {
 }
 
 func newPieceCutter(vadPath string) *pieceCutter {
-	c := &pieceCutter{from: -1, last: -1}
+	var vad voiceDetector
 	if vadPath != "" {
 		if v, err := native.NewVAD(vadPath, 0.6, 2*liveWindow/16000.0, liveWindow/16000.0, liveWindow); err == nil {
-			c.vad = v
+			vad = &inProcessVAD{vad: v, windowSize: liveWindow}
 		}
 	}
-	return c
+	return newPieceCutterWithVAD(vad)
+}
+
+func newPieceCutterWithVAD(vad voiceDetector) *pieceCutter {
+	return &pieceCutter{vad: vad, from: -1, last: -1}
 }
 
 func (c *pieceCutter) close() {
 	if c.vad != nil {
-		c.vad.Destroy()
+		c.vad.Close()
 		c.vad = nil
 	}
 }
 
 func (c *pieceCutter) feed(samples []float32, emit func(audioPiece) error) error {
 	c.total += len(samples)
-	for len(samples) > 0 {
+	// Batch full windows into a single VAD call per chunk to minimize IPC
+	// round-trips when VAD runs in the isolated worker subprocess.
+	var batch []float32
+	if c.winLen > 0 {
 		take := min(liveWindow-c.winLen, len(samples))
 		copy(c.winBuf[c.winLen:], samples[:take])
 		c.winLen += take
 		samples = samples[take:]
 		if c.winLen < liveWindow {
-			break
+			return nil
 		}
 		c.winLen = 0
-		if err := c.pushWindow(c.winBuf[:], emit); err != nil {
+		batch = append(batch, c.winBuf[:]...)
+	}
+	full := (len(samples) / liveWindow) * liveWindow
+	if full > 0 {
+		if len(batch) == 0 {
+			batch = samples[:full]
+		} else {
+			batch = append(batch, samples[:full]...)
+		}
+		samples = samples[full:]
+	}
+	if len(samples) > 0 {
+		copy(c.winBuf[:], samples)
+		c.winLen = len(samples)
+	}
+	nWin := len(batch) / liveWindow
+	if nWin == 0 {
+		return nil
+	}
+	var speech []bool
+	if c.vad != nil {
+		if s, err := c.vad.Accept(batch); err == nil && len(s) == nWin {
+			speech = s
+		}
+	}
+	for k := 0; k < nWin; k++ {
+		w := batch[k*liveWindow : (k+1)*liveWindow]
+		v := !silent(w)
+		if speech != nil {
+			v = speech[k]
+		}
+		if err := c.pushWindow(w, v, emit); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (c *pieceCutter) pushWindow(w []float32, emit func(audioPiece) error) error {
+func (c *pieceCutter) pushWindow(w []float32, v bool, emit func(audioPiece) error) error {
 	i := c.winIdx
 	c.winIdx++
 	at := i * liveWindow
-
-	var v bool
-	if c.vad != nil {
-		c.vad.Accept(w)
-		v = c.vad.Speech()
-	} else {
-		v = !silent(w)
-	}
 
 	if c.from >= 0 && !v && at-(c.last+1)*liveWindow >= pieceGap {
 		end := (c.last+1)*liveWindow + piecePad
