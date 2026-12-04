@@ -163,13 +163,16 @@ func wordsOf(text string) []piece {
 // between words; one that fits, or has nowhere to cut, is left whole.
 func TestClauseCut(t *testing.T) {
 	ja := "食べ物だけじゃなくって、他のことも全部終わらせてからやるのが好きなんだけど、それでも今日はちょっと時間がなくて大変"
-	if n := clauseCut(piecesOf(ja)); joinPieces(piecesOf(ja)[:n]) != "食べ物だけじゃなくって、" {
-		t.Errorf("Japanese cut after %q", joinPieces(piecesOf(ja)[:n]))
+	if n := clauseCut(piecesOf(ja)); joinPieces(piecesOf(ja)[:n]) != "食べ物だけじゃなくって、他のことも全部終わらせてからやるのが好きなんだけど、" {
+		t.Errorf("Japanese offline cut after %q", joinPieces(piecesOf(ja)[:n]))
+	}
+	if n := clauseCutAt(piecesOf(ja), liveMaxWidth); joinPieces(piecesOf(ja)[:n]) != "食べ物だけじゃなくって、" {
+		t.Errorf("Japanese live cut after %q", joinPieces(piecesOf(ja)[:n]))
 	}
 	en := "so the export dialog is the last thing that is blocking the release and I think we should take it tomorrow morning together"
 	ps := wordsOf(en)
 	n := clauseCut(ps)
-	if n == 0 || cells(joinPieces(ps[:n])) > liveMaxWidth || strings.HasSuffix(joinPieces(ps[:n]), " ") {
+	if n == 0 || cells(joinPieces(ps[:n])) > offlineMaxWidth || strings.HasSuffix(joinPieces(ps[:n]), " ") {
 		t.Errorf("English cut after %q", joinPieces(ps[:n]))
 	}
 	if n := clauseCut(piecesOf("短い文です。")); n != 0 {
