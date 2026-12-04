@@ -57,6 +57,8 @@ void sherpa_offline_stream_destroy(const void *stream);
 void sherpa_offline_stream_accept(const void *stream, int32_t rate,
                                   const float *samples, int32_t n);
 void sherpa_offline_stream_decode(const void *recognizer, const void *stream);
+void sherpa_offline_streams_decode(const void *recognizer,
+                                   const void *const *streams, int32_t n);
 int32_t sherpa_offline_result(const void *stream, char *text,
                               int32_t text_len, char ***tokens, float **stamps,
                               int32_t *count);

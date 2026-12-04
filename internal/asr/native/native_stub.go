@@ -73,8 +73,9 @@ func (r *OfflineRecognizer) Destroy() {}
 
 type OfflineStream struct{}
 
-func (r *OfflineRecognizer) Stream() *OfflineStream            { return nil }
-func (s *OfflineStream) Accept(rate int, samples []float32)    {}
-func (s *OfflineStream) Decode()                               {}
-func (s *OfflineStream) Result() (string, []string, []float64) { return "", nil, nil }
-func (s *OfflineStream) Destroy()                              {}
+func (r *OfflineRecognizer) Stream() *OfflineStream               { return nil }
+func (r *OfflineRecognizer) DecodeBatch(streams []*OfflineStream) {}
+func (s *OfflineStream) Accept(rate int, samples []float32)       {}
+func (s *OfflineStream) Decode()                                  {}
+func (s *OfflineStream) Result() (string, []string, []float64)    { return "", nil, nil }
+func (s *OfflineStream) Destroy()                                 {}
