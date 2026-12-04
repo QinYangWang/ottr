@@ -46,6 +46,7 @@ func startWorker() (*workerClient, error) {
 	cmd := exec.Command(exe)
 	cmd.Env = append(os.Environ(), workerEnv+"=1")
 	cmd.Stderr = os.Stderr
+	configureWorkerCmd(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, fmt.Errorf("asr worker: stdin pipe: %w", err)

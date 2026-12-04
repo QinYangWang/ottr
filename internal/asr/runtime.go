@@ -148,9 +148,12 @@ func (s *Service) libraryCandidates() ([]string, string) {
 func (s *Service) binDirs() []string {
 	var dirs []string
 	if res, err := mygo.App.Path(mygo.PathResources); err == nil {
+		plat := runtime.GOOS + "-" + runtime.GOARCH
 		dirs = append(dirs,
 			filepath.Join(res, "bin"),
-			filepath.Join(res, runtime.GOOS+"-"+runtime.GOARCH, "bin"),
+			filepath.Join(res, plat, "bin"),
+			filepath.Join(res, "resources", "bin"),
+			filepath.Join(res, "resources", plat, "bin"),
 		)
 	}
 	if s.models != nil {

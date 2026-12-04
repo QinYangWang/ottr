@@ -10,22 +10,21 @@ import (
 )
 
 // asrThreads picks the ONNX Runtime intra-op thread count for this machine:
-// enough cores to saturate matrix ops without oversubscribing and causing
-// thread-pool contention (benchmarked on 12-core Apple Silicon where 8 threads
-// beats both 2 and 12).
+// enough cores to keep throughput high without saturating 100% of the CPU or
+// starving the desktop when diarization runs alongside it.
 func asrThreads() int { return asrThreadsFor(runtime.NumCPU()) }
 
 func asrThreadsFor(cpus int) int {
-	return min(8, max(2, cpus*3/4))
+	return min(6, max(2, cpus/2))
 }
 
 // diarizeThreads picks the ONNX Runtime thread count for speaker diarization
-// when running concurrently alongside ASR: half the logical cores (capped at 6)
-// so both workers saturate the CPU without oversubscribing.
+// when running concurrently alongside ASR so combined threads stay below the
+// machine's logical core count.
 func diarizeThreads() int { return diarizeThreadsFor(runtime.NumCPU()) }
 
 func diarizeThreadsFor(cpus int) int {
-	return min(6, max(2, cpus/2))
+	return min(4, max(2, cpus/3))
 }
 
 // recognizerIdle is how long a loaded model is kept for the next job: long
