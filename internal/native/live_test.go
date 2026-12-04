@@ -173,3 +173,33 @@ func TestLiveTranslationPausesWhenLimited(t *testing.T) {
 		t.Errorf("after the pause: paused %v, error %q", a.liveTransPaused, a.liveTransErr)
 	}
 }
+
+// If a final revision updates an utterance's text while an earlier translation
+// for that utterance is still in flight, the updated text is translated once
+// the in-flight request returns rather than dropped.
+func TestLiveTranslationRetranslatesUpdatedFinalText(t *testing.T) {
+	a := &App{trLang: "en", liveTranslate: true}
+	release := make(chan struct{})
+	firstStarted := make(chan struct{})
+	var mu sync.Mutex
+	calls := 0
+	a.liveTranslator = func(_ context.Context, texts []string, _, _ string) ([]string, error) {
+		mu.Lock()
+		calls++
+		n := calls
+		mu.Unlock()
+		if n == 1 {
+			close(firstStarted)
+			<-release
+		}
+		return []string{"T:" + texts[0]}, nil
+	}
+	a.reviseLive(asr.LiveSubtitle{Utterance: 1, Text: "初版", Final: true})
+	<-firstStarted
+	a.reviseLive(asr.LiveSubtitle{Utterance: 1, Text: "终版", Final: true})
+	close(release)
+	waitLive(t, a, func() bool { return a.liveTrans[1].translated == "T:终版" })
+	if got := callCount(&mu, &calls); got != 2 {
+		t.Fatalf("expected 2 translation calls, got %d", got)
+	}
+}

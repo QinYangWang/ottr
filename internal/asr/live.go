@@ -202,13 +202,14 @@ func f32le(b []byte) []float32 {
 // it, or at liveLongest, whichever comes first. Every value is in 16 kHz
 // samples.
 const (
-	liveWindow   = 512           // what one loudness decision covers, 32 ms
-	livePreroll  = 16000 * 2 / 5 // kept before the first loud window, a word's onset
-	liveMinVoice = 16000 / 4     // loud audio an utterance needs to be decoded at all
-	liveStep     = 16000 * 2 / 5 // between provisional decodes
-	liveGap      = 16000 / 2     // quiet that ends an utterance
-	liveLongest  = 16000 * 12    // an utterance longer than this is cut
-	liveBehind   = 3             // queued buffers at which a provisional decode is skipped
+	liveWindow   = 512              // what one loudness decision covers, 32 ms
+	livePreroll  = 16000 * 2 / 5    // kept before the first loud window, a word's onset
+	liveMinVoice = 16000 / 4        // loud audio an utterance needs to be decoded at all
+	liveStep     = 16000 * 2 / 5    // between provisional decodes
+	liveGap      = 16000 * 38 / 100 // quiet that ends an utterance (380 ms)
+	liveLongest  = 16000 * 6        // an utterance longer than this is cut (6 s)
+	liveBehind   = 8                // queued buffers at which a provisional decode may be deferred
+	liveMaxSkip  = 16000 * 6 / 5    // max audio skipped while behind before forcing a decode (1.2 s)
 )
 
 // piece is one recognized token and where it starts, in seconds from the
@@ -234,15 +235,16 @@ type streamer struct {
 	total   int64     // samples fed
 	stepped int64     // samples whose loudness is decided
 
-	open      bool
-	start     int64 // where the open utterance begins
-	lastLoud  int64 // where the last loud window ended
-	loud      int64 // loud samples in the open utterance
-	decoded   int64 // where the last provisional decode ended
-	last      []piece
-	agreed    []piece
-	utterance int64 // 1 for the first utterance, then counting up
-	published LiveSubtitle
+	open       bool
+	start      int64 // where the open utterance begins
+	lastLoud   int64 // where the last loud window ended
+	loud       int64 // loud samples in the open utterance
+	decoded    int64 // where the last provisional step ran
+	lastDecode int64 // where the last actual provisional decode ran
+	last       []piece
+	agreed     []piece
+	utterance  int64 // 1 for the first utterance, then counting up
+	published  LiveSubtitle
 }
 
 // newStreamer borrows a recognizer from the service pool: the full pass over the
@@ -331,7 +333,7 @@ func (s *streamer) step(loud bool) []LiveSubtitle {
 		}
 		s.open, s.loud = true, liveWindow
 		s.start = max(s.base, s.stepped-liveWindow-livePreroll)
-		s.decoded = s.stepped
+		s.decoded, s.lastDecode = s.stepped, s.stepped
 		s.last, s.agreed = nil, nil
 		return nil
 	}
@@ -345,10 +347,15 @@ func (s *streamer) step(loud bool) []LiveSubtitle {
 		return s.long()
 	case s.stepped-s.decoded >= liveStep:
 		s.decoded = s.stepped
-		if s.loud < liveMinVoice || s.behind != nil && s.behind() {
+		if s.loud < liveMinVoice {
 			return nil
 		}
-		agreed := s.settle(s.decodeRange(s.start, s.stepped))
+		if s.behind != nil && s.behind() && s.stepped-s.lastDecode < liveMaxSkip {
+			return nil
+		}
+		s.lastDecode = s.stepped
+		cur := s.decodeRange(s.start, s.stepped)
+		agreed := s.settle(cur)
 		if n := sentences(agreed); n > 0 {
 			return s.split(agreed, n, s.start+int64((agreed[n-1].at+agreed[n].at)/2*16000))
 		}
@@ -356,6 +363,17 @@ func (s *streamer) step(loud bool) []LiveSubtitle {
 		// line is full, at a comma or between words, and goes on from there.
 		if n := clauseCut(agreed); n > 0 {
 			return s.split(agreed, n, s.start+int64(agreed[n].at*16000))
+		}
+		// If an early unstable token froze settle() while the recognizer's
+		// current hypothesis already exceeds a full line, split on cur so the
+		// caption never stalls silently until liveLongest.
+		if cells(joinPieces(cur)) > liveMaxWidth {
+			if n := sentences(cur); n > 0 {
+				return s.split(cur, n, s.start+int64((cur[n-1].at+cur[n].at)/2*16000))
+			}
+			if n := clauseCut(cur); n > 0 {
+				return s.split(cur, n, s.start+int64(cur[n].at*16000))
+			}
 		}
 		return s.revision(agreed, s.stepped, false)
 	}
@@ -408,7 +426,7 @@ func (s *streamer) commit(pieces []piece, end int64, still bool) []LiveSubtitle 
 	out = append(out, s.finalLine(pieces, end)...)
 	s.cut(end)
 	if still {
-		s.start, s.decoded = end, s.stepped
+		s.start, s.decoded, s.lastDecode = end, s.stepped, s.stepped
 		s.last, s.agreed = nil, nil
 	}
 	return out
@@ -419,6 +437,7 @@ func (s *streamer) commit(pieces []piece, end int64, still bool) []LiveSubtitle 
 // on those words already, and making them agree again hid the words on screen
 // for two decodes.
 func (s *streamer) split(agreed []piece, n int, end int64) []LiveSubtitle {
+	end = min(max(end, s.start), s.stepped)
 	rest, shift := slices.Clone(agreed[n:]), float64(end-s.start)/16000
 	out := s.commit(agreed[:n], end, true)
 	for i := range rest {
@@ -567,9 +586,10 @@ func unspaced(r rune) bool {
 }
 
 // liveMaxWidth is how wide a line grows before it is cut, in cells: a
-// Chinese, Japanese or Korean character takes two, so it is 45 of them, or
-// about 90 letters. It is Tomoru's, and about one row of the overlay.
-const liveMaxWidth = 90
+// Chinese, Japanese or Korean character takes two, so it is 30 of them, or
+// about 60 letters — one crisp subtitle row that finalizes promptly for
+// translation.
+const liveMaxWidth = 60
 
 // clauseCut is how many of ps make a line of their own when they are too wide
 // for one: up to the last comma (or other clause mark) that fits, or the last
