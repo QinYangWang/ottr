@@ -1,6 +1,12 @@
 package asr
 
-import "testing"
+import (
+	"math"
+	"slices"
+	"testing"
+
+	"ottr/internal/models"
+)
 
 // windows makes a voice map from seconds: true for voice from each pair's
 // first value to its second.
@@ -53,5 +59,67 @@ func TestVoicedClockSkipsPauses(t *testing.T) {
 	}
 	if got := clock(3); got < 6.9 || got > 7.1 {
 		t.Errorf("3 s of voice is at %.2f s, want past the pause, at 7 s", got)
+	}
+}
+
+// Streaming pieceCutter fed ragged chunks produces the exact same spans and
+// samples as running voicedWindows + pieces over the full recording.
+func TestPieceCutterMatchesOfflinePieces(t *testing.T) {
+	const total = 60 * 16000
+	samples := make([]float32, total)
+	addTone := func(fromSec, toSec float64) {
+		for i := int(fromSec * 16000); i < int(toSec*16000) && i < total; i++ {
+			samples[i] = float32(0.3 * math.Sin(2*math.Pi*440*float64(i)/16000))
+		}
+	}
+	addTone(1, 4)
+	addTone(4.5, 6)
+	addTone(10, 12)
+	addTone(20, 31)
+	addTone(31.6, 40)
+
+	want := pieces(voicedWindows(samples, ""), len(samples))
+
+	cutter := newPieceCutter("")
+	defer cutter.close()
+	var got []audioPiece
+	emit := func(p audioPiece) error {
+		got = append(got, p)
+		return nil
+	}
+	for i := 0; i < len(samples); i += 777 {
+		if err := cutter.feed(samples[i:min(i+777, len(samples))], emit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := cutter.flush(emit); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got) != len(want) {
+		t.Fatalf("got %d streamed pieces, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i].start != want[i].start || got[i].end != want[i].end {
+			t.Errorf("piece %d: got [%d,%d), want [%d,%d)", i, got[i].start, got[i].end, want[i].start, want[i].end)
+		}
+		if !slices.Equal(got[i].samples, samples[want[i].start:want[i].end]) {
+			t.Errorf("piece %d: samples differ (got len %d, want %d)", i, len(got[i].samples), want[i].end-want[i].start)
+		}
+	}
+}
+
+func TestASRThreadsAndBatchSize(t *testing.T) {
+	cases := [][2]int{{1, 2}, {2, 2}, {4, 3}, {8, 6}, {12, 8}, {32, 8}}
+	for _, tc := range cases {
+		if got := asrThreadsFor(tc[0]); got != tc[1] {
+			t.Errorf("asrThreadsFor(%d) = %d, want %d", tc[0], got, tc[1])
+		}
+	}
+	if offlineBatchSize(models.KindSenseVoice) != 4 {
+		t.Errorf("SenseVoice batch = %d, want 4", offlineBatchSize(models.KindSenseVoice))
+	}
+	if offlineBatchSize(models.KindQwen3ASR) != 1 || offlineBatchSize(models.KindFunASRNano) != 1 {
+		t.Errorf("LLM decoders must stay at batch 1")
 	}
 }

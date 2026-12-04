@@ -183,9 +183,10 @@ func RecognizedShare(p float64) float64 {
 // recognition is what one transcription needs: where the media is, and which
 // model reads it.
 type recognition struct {
-	mediaID int64
-	path    string
-	model   models.ASRModel
+	mediaID    int64
+	path       string
+	durationMs int64
+	model      models.ASRModel
 }
 
 // prepare checks that the media can be transcribed and marks it pending, so
@@ -213,46 +214,62 @@ func (s *Service) prepare(mediaID int64) (recognition, error) {
 		return recognition{}, err
 	}
 	library.Changed.Broadcast(struct{}{})
-	return recognition{mediaID: mediaID, path: m.Path, model: *mdl}, nil
+	return recognition{mediaID: mediaID, path: m.Path, durationMs: m.DurationMs, model: *mdl}, nil
 }
 
 // recognize turns the audio into segments and stores them.
 func (s *Service) recognize(ctx context.Context, r recognition, progress func(float64)) error {
-	tmpWav := filepath.Join(os.TempDir(), fmt.Sprintf("ottr-asr-%d-%d.wav", r.mediaID, time.Now().UnixNano()))
-	defer os.Remove(tmpWav)
+	_, _, diarErr := s.models.DiarizationModels()
+	hasDiarization := diarErr == nil
 
-	progress(PhaseExtracting)
-	if err := ExtractWav(ctx, r.path, tmpWav); err != nil {
-		return s.endFailed(r.mediaID, ctx, err)
-	}
-	samples, rate, err := readWav(tmpWav)
-	if err != nil {
-		return s.endFailed(r.mediaID, ctx, err)
-	}
-	if rate <= 0 {
-		return s.endFailed(r.mediaID, ctx, fmt.Errorf("read %s: no sample rate", tmpWav))
-	}
-	progress(PhaseRecognizing)
-	// Diarization and recognition both read the same samples and neither needs
-	// the other's result: run them side by side so the wall time is the longer
-	// of the two, not their sum.
-	diar := make(chan diarization, 1)
-	go func() {
-		found, _ := s.diarizeFor(samples)
-		diar <- found
-	}()
-	segments, err := recognizeOffline(ctx, &s.pool, r.model, samples, rate, s.VADModel(), func(share float64) {
-		progress(PhaseRecognizing + share*(PhaseSpeakers-PhaseRecognizing))
-	})
-	if err != nil {
-		return s.endFailed(r.mediaID, ctx, err)
-	}
-	progress(PhaseSpeakers)
-	if found := <-diar; len(found.ranges) > 0 {
-		// Speaker labels enrich the transcript; failing to place them must not
-		// throw the recognized text away.
-		if labeled, err := s.assignSpeakers(samples, found, segments); err == nil {
-			segments = labeled
+	var segments []Segment
+	if !hasDiarization {
+		// Stream 16 kHz PCM directly into the piece cutter and batch decoder:
+		// no temporary WAV file and O(1) audio memory regardless of duration.
+		progress(PhaseRecognizing)
+		var err error
+		segments, err = recognizeMediaStream(ctx, &s.pool, r.model, r.path, r.durationMs, s.VADModel(), func(share float64) {
+			progress(PhaseRecognizing + share*(PhaseSpeakers-PhaseRecognizing))
+		})
+		if err != nil {
+			return s.endFailed(r.mediaID, ctx, err)
+		}
+		progress(PhaseSpeakers)
+	} else {
+		progress(PhaseExtracting)
+		var samples []float32
+		if r.durationMs > 0 {
+			samples = make([]float32, 0, int(r.durationMs*16))
+		}
+		if err := decodePCM(ctx, r.path, func(chunk []float32) error {
+			samples = append(samples, chunk...)
+			return nil
+		}); err != nil {
+			return s.endFailed(r.mediaID, ctx, err)
+		}
+		progress(PhaseRecognizing)
+		// Diarization and recognition both read the same samples and neither needs
+		// the other's result: run them side by side so the wall time is the longer
+		// of the two, not their sum.
+		diar := make(chan diarization, 1)
+		go func() {
+			found, _ := s.diarizeFor(samples)
+			diar <- found
+		}()
+		var err error
+		segments, err = recognizeOffline(ctx, &s.pool, r.model, samples, 16000, s.VADModel(), func(share float64) {
+			progress(PhaseRecognizing + share*(PhaseSpeakers-PhaseRecognizing))
+		})
+		if err != nil {
+			return s.endFailed(r.mediaID, ctx, err)
+		}
+		progress(PhaseSpeakers)
+		if found := <-diar; len(found.ranges) > 0 {
+			// Speaker labels enrich the transcript; failing to place them must not
+			// throw the recognized text away.
+			if labeled, err := s.assignSpeakers(samples, found, segments); err == nil {
+				segments = labeled
+			}
 		}
 	}
 	progress(PhaseSaving)

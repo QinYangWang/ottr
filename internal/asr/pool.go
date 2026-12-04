@@ -1,12 +1,23 @@
 package asr
 
 import (
+	"runtime"
 	"sync"
 	"time"
 
 	"ottr/internal/asr/native"
 	"ottr/internal/models"
 )
+
+// asrThreads picks the ONNX Runtime intra-op thread count for this machine:
+// enough cores to saturate matrix ops without oversubscribing and causing
+// thread-pool contention (benchmarked on 12-core Apple Silicon where 8 threads
+// beats both 2 and 12).
+func asrThreads() int { return asrThreadsFor(runtime.NumCPU()) }
+
+func asrThreadsFor(cpus int) int {
+	return min(8, max(2, cpus*3/4))
+}
 
 // recognizerIdle is how long a loaded model is kept for the next job: long
 // enough that a recording and the full pass over it share one load, short enough
@@ -40,7 +51,7 @@ func (p *recognizers) borrow(mdl models.ASRModel) (*native.OfflineRecognizer, fu
 		p.rec, p.dir = nil, ""
 	}
 	if p.rec == nil {
-		rec, err := native.NewOfflineRecognizer(mdl, 2)
+		rec, err := native.NewOfflineRecognizer(mdl, asrThreads())
 		if err != nil {
 			return nil, nil, err
 		}

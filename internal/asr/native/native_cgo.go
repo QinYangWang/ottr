@@ -263,6 +263,28 @@ func (s *OfflineStream) Accept(rate int, samples []float32) {
 
 func (s *OfflineStream) Decode() { C.sherpa_offline_stream_decode(s.r.h, s.h) }
 
+// DecodeBatch decodes several streams in one sherpa-onnx call so encoder work
+// can run as a batch while keeping a single recognizer instance.
+func (r *OfflineRecognizer) DecodeBatch(streams []*OfflineStream) {
+	if r == nil || r.h == nil || len(streams) == 0 {
+		return
+	}
+	if len(streams) == 1 {
+		streams[0].Decode()
+		return
+	}
+	ptrs := make([]unsafe.Pointer, 0, len(streams))
+	for _, s := range streams {
+		if s != nil && s.h != nil {
+			ptrs = append(ptrs, s.h)
+		}
+	}
+	if len(ptrs) == 0 {
+		return
+	}
+	C.sherpa_offline_streams_decode(r.h, &ptrs[0], C.int32_t(len(ptrs)))
+}
+
 func (s *OfflineStream) Result() (text string, tokens []string, timestamps []float64) {
 	buf := make([]byte, 256)
 	for {

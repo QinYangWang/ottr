@@ -64,6 +64,9 @@ typedef struct {
                                 const float *, int32_t);
   void (*offline_stream_decode)(const SherpaOnnxOfflineRecognizer *,
                                 const SherpaOnnxOfflineStream *);
+  void (*offline_streams_decode)(const SherpaOnnxOfflineRecognizer *,
+                                 const SherpaOnnxOfflineStream *const *,
+                                 int32_t);
   const SherpaOnnxOfflineRecognizerResult *(*offline_stream_result)(
       const SherpaOnnxOfflineStream *);
   void (*offline_result_destroy)(const SherpaOnnxOfflineRecognizerResult *);
@@ -189,6 +192,7 @@ const api_t *sherpa_api_load(const char *path) {
   RESOLVE(offline_stream_destroy, "SherpaOnnxDestroyOfflineStream");
   RESOLVE(offline_stream_accept, "SherpaOnnxAcceptWaveformOffline");
   RESOLVE(offline_stream_decode, "SherpaOnnxDecodeOfflineStream");
+  RESOLVE(offline_streams_decode, "SherpaOnnxDecodeMultipleOfflineStreams");
   RESOLVE(offline_stream_result, "SherpaOnnxGetOfflineStreamResult");
   RESOLVE(offline_result_destroy, "SherpaOnnxDestroyOfflineRecognizerResult");
   RESOLVE(diarization_create, "SherpaOnnxCreateOfflineSpeakerDiarization");
@@ -433,6 +437,13 @@ void sherpa_offline_stream_accept(const void *s, int32_t sample_rate,
 
 void sherpa_offline_stream_decode(const void *r, const void *s) {
   if (g_api && r && s) g_api->offline_stream_decode(r, s);
+}
+
+void sherpa_offline_streams_decode(const void *r, const void *const *streams,
+                                   int32_t n) {
+  if (!g_api || !r || !streams || n <= 0) return;
+  g_api->offline_streams_decode(
+      r, (const SherpaOnnxOfflineStream *const *)streams, n);
 }
 
 int32_t sherpa_offline_result(const void *s, char *text, int32_t text_len,
