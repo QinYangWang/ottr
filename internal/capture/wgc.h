@@ -21,7 +21,7 @@ typedef void (*ottr_frame_cb)(uintptr_t ctx, const uint8_t *bgra, int width,
 
 int ottr_wgc_list(ottr_source_cb cb, uintptr_t ctx, char *err, int errlen);
 
-void *ottr_wgc_open(const char *id, int cursor, ottr_frame_cb fcb, uintptr_t ctx,
+void *ottr_wgc_open(const char *id, int cursor, int max_fps, ottr_frame_cb fcb, uintptr_t ctx,
 	int *width, int *height, int *code, char *err, int errlen);
 
 /* ottr_wgc_alive reports whether the source an id names still exists: a
