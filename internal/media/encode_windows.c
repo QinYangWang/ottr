@@ -59,6 +59,23 @@ static const GUID OTTR_CODECAPI_AVLowLatencyMode = {
 typedef HRESULT (WINAPI *pfn_MFCreateDXGIDeviceManager)(UINT *resetToken, IMFDXGIDeviceManager **ppDeviceManager);
 typedef HRESULT (WINAPI *pfn_MFCreateDXGISurfaceBuffer)(REFIID riid, IUnknown *punkSurface, UINT uSubresourceIndex, BOOL fBottomUpWhenLinear, IMFMediaBuffer **ppBuffer);
 
+/* Minimal ICodecAPI vtable (strmif.h is not pulled in by codecapi.h on MinGW). */
+typedef struct OttrCodecAPIVtbl {
+	HRESULT (STDMETHODCALLTYPE *QueryInterface)(void *, REFIID, void **);
+	ULONG   (STDMETHODCALLTYPE *AddRef)(void *);
+	ULONG   (STDMETHODCALLTYPE *Release)(void *);
+	HRESULT (STDMETHODCALLTYPE *IsSupported)(void *, const GUID *);
+	HRESULT (STDMETHODCALLTYPE *IsModifiable)(void *, const GUID *);
+	HRESULT (STDMETHODCALLTYPE *GetParameterRange)(void *, const GUID *, VARIANT *, VARIANT *, VARIANT *);
+	HRESULT (STDMETHODCALLTYPE *GetParameterValues)(void *, const GUID *, VARIANT **, ULONG *);
+	HRESULT (STDMETHODCALLTYPE *GetDefaultValue)(void *, const GUID *, VARIANT *);
+	HRESULT (STDMETHODCALLTYPE *GetValue)(void *, const GUID *, VARIANT *);
+	HRESULT (STDMETHODCALLTYPE *SetValue)(void *, const GUID *, VARIANT *);
+} OttrCodecAPIVtbl;
+typedef struct OttrCodecAPI {
+	const OttrCodecAPIVtbl *lpVtbl;
+} OttrCodecAPI;
+
 #define NAL_MAX 256
 #define SPS_MAX 128
 #define PPS_MAX 64
@@ -695,13 +712,13 @@ static int open_hardware_h264(struct ottr_h264 *e)
 		}
 
 		/* Low-latency mode keeps hardware encoder buffering to 1-2 frames. */
-		ICodecAPI *codec = NULL;
+		OttrCodecAPI *codec = NULL;
 		if (SUCCEEDED(IMFTransform_QueryInterface(mft, &OTTR_IID_ICodecAPI, (void **)&codec)) && codec) {
 			VARIANT v;
 			v.vt = VT_BOOL;
 			v.boolVal = VARIANT_TRUE;
-			ICodecAPI_SetValue(codec, &OTTR_CODECAPI_AVLowLatencyMode, &v);
-			ICodecAPI_Release(codec);
+			codec->lpVtbl->SetValue(codec, &OTTR_CODECAPI_AVLowLatencyMode, &v);
+			codec->lpVtbl->Release(codec);
 		}
 
 		if (failed(configure_h264_types(e, mft))) {
