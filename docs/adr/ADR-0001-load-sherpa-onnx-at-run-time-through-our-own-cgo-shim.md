@@ -7,11 +7,11 @@ SDK and against spawning the `sherpa-onnx` program — to achieve an app that
 starts, records and builds without the library, accepting that we maintain the
 shim and a vendored header.
 
-- **Status**: amended (2026-12-04: isolated self-reexec worker subprocess)
-- **Date**: 2026-11-29 (amended 2026-12-04)
+- **Status**: superseded by ADR-0003
+- **Date**: 2026-11-29
 - **Deciders**: QinYangWang (owner)
 - **Owner**: QinYangWang
-- **Applies to**: `internal/asr/native/**`, `internal/asr/runtime.go`, `internal/asr/worker*.go`
+- **Applies to**: `internal/asr/native/**`, `internal/asr/runtime.go`
 - **Related**: [research.md#sherpa-onnx-go-sdk](../research.md#sherpa-onnx-go-sdk), [transcription.md](../transcription.md)
 
 ## Context
@@ -83,35 +83,10 @@ type, and every exported function in `native_cgo.go` has a counterpart in
 
 - None found.
 
-## Amendment (2026-12-04): Run the cgo shim in an isolated self-reexec worker
-
-Measured on macOS 26.6.2 (arm64) with SenseVoice Small int8: loading the model
-in-process raised RSS to 552.9 MB, and calling `SherpaOnnxDestroyOfflineRecognizer`
-left 538.4 MB permanently retained in the app's process because ONNX Runtime's
-C++ allocator does not return arenas to the OS. A crash inside native inference
-also took down the desktop window.
-
-To reclaim 100% of native memory when idle while keeping all three original
-requirements (no build-time linking, `CGO_ENABLED=0` stub, single packaged
-binary with no external `sherpa-onnx` CLI):
-
-- `cmd/studio` and `cmd/perfprobe` invoke `asr.MaybeRunWorker()` at the very top
-  of `main` before touching GUI or SQLite state.
-- When ASR, VAD, diarization or runtime probing runs, `internal/asr` spawns
-  `os.Executable()` with `OTTR_ASR_WORKER=1` and talks to it over length-prefixed
-  binary-framed stdin/stdout pipes (`internal/asr/worker_proto.go`, `worker.go`,
-  `worker_client.go`). The worker still loads `sherpa-onnx-c-api` at run time
-  through `internal/asr/native`.
-- After `recognizerIdle` (2 minutes) or `Service.Close()`, the worker exits and
-  the OS reclaims 100% of ONNX Runtime and model memory. Diarization runs in an
-  ephemeral worker that exits as soon as speaker labels finish.
-- The parent UI process never calls `dlopen`/`LoadLibraryExW` on `onnxruntime`.
-
 ## Implementation and enforcement
 
 - [`internal/asr/native/sherpa_shim.c`](../../internal/asr/native/sherpa_shim.c) — run-time loading and the function table.
 - [`internal/asr/native/native_stub.go`](../../internal/asr/native/native_stub.go) — the no-cgo build.
 - [`internal/asr/runtime.go`](../../internal/asr/runtime.go) — where the library is looked for.
-- [`internal/asr/worker.go`](../../internal/asr/worker.go), [`internal/asr/worker_client.go`](../../internal/asr/worker_client.go) — isolated self-reexec worker and lifecycle.
 - Check: `docs/REVIEW.md` — "sherpa-onnx is not linked at build time and the no-cgo build compiles".
 - Mechanical: `CGO_ENABLED=0 go build ./...`; `rg 'sherpa-onnx-go|#cgo LDFLAGS.*sherpa' --glob '*.go' --glob go.mod .` prints nothing.

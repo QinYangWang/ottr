@@ -37,11 +37,11 @@ it.
 | Module | What it owns | Docs | ADRs |
 | --- | --- | --- | --- |
 | `cmd/studio` | Composition root: opens the database, builds the view, opens the window | [docs/architecture.md](docs/architecture.md) | — |
-| `cmd/setup` | Fetches and verifies the pinned ASR runtime for packaging | [docs/models.md](docs/models.md) | `ADR-0001` |
+| `cmd/setup` | Fetches and verifies the pinned ASR runtime for packaging | [docs/models.md](docs/models.md) | `ADR-0003` |
 | `internal/native` | The window: `App` state, pages, i18n, player, `kit/` controls and palette | [docs/design/README.md](docs/design/README.md), [docs/native-playback.md](docs/native-playback.md) | `ADR-0002` (player) |
 | `internal/capture` | Capture backends, recording session, preview, WASAPI, PCM mixing | [docs/recording.md](docs/recording.md) | `ADR-0002` |
 | `internal/media` | Encoders, the MP4 writer, probing, posters | [docs/recording.md](docs/recording.md) | `ADR-0002` |
-| `internal/asr` | sherpa-onnx through cgo, PCM conversion, segmentation, speakers, export | [docs/transcription.md](docs/transcription.md) | `ADR-0001`, `ADR-0002` (audio extraction) |
+| `internal/asr` | sherpa-onnx through cgo, PCM conversion, segmentation, speakers, export | [docs/transcription.md](docs/transcription.md) | `ADR-0003`, `ADR-0002` (audio extraction) |
 | `internal/models` | Model and runtime discovery, validation, download | [docs/models.md](docs/models.md) | — |
 | `internal/translate`, `internal/providers` | Translators, the AI providers shared with summaries, alignment, export | [docs/translation.md](docs/translation.md) | — |
 | `internal/summary` | Structured AI summaries, Markdown | [docs/summary.md](docs/summary.md) | — |
