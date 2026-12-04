@@ -30,12 +30,27 @@ func (m *audioMonitor) push(level float32) {
 	m.levels = append(m.levels, level)
 }
 
+const silentLevelThreshold = 1e-4
+
+func (m *audioMonitor) allSilent() bool {
+	for _, v := range m.levels {
+		if v >= silentLevelThreshold {
+			return false
+		}
+	}
+	return true
+}
+
 // syncAudioMonitors listens only while New Recording is visible. Selection
 // changes restart the affected endpoint; every other page is silent. While a
 // recording starts, runs or stops, the recording reports its own levels
 // (recordingLevels) and no monitor is opened beside it.
 func (a *App) syncAudioMonitors() {
 	if a.recording || a.busy {
+		return
+	}
+	if a.win != nil && (a.win.IsMinimized() || !a.win.IsVisible()) {
+		a.stopAudioMonitors()
 		return
 	}
 	_, detail := a.current()
@@ -58,9 +73,21 @@ func (a *App) syncAudioMonitor(m *audioMonitor, loopback bool, id string) {
 		return
 	}
 	gen := m.gen
+	var silentStreak int
 	stop, err := a.Monitor(loopback, id, func(level float32) {
+		if level < silentLevelThreshold {
+			silentStreak++
+			if silentStreak > audioWaveSamples {
+				return
+			}
+		} else {
+			silentStreak = 0
+		}
 		a.update(func() {
 			if m.gen != gen || m.id != id {
+				return
+			}
+			if level < silentLevelThreshold && m.allSilent() && len(m.levels) == audioWaveSamples {
 				return
 			}
 			m.push(level)

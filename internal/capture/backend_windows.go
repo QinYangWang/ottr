@@ -141,6 +141,7 @@ func (s *wgcStream) Close() error {
 	C.ottr_wgc_close(stream)
 	s.handle.Delete()
 	s.queue.close(nil)
+	s.ring = [ringFrames][]byte{}
 	return nil
 }
 

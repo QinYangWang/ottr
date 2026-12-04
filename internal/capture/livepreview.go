@@ -9,11 +9,12 @@ import (
 	"time"
 )
 
-// previewFPS is how often the preview refreshes its picture. The 1600-pixel
-// source keeps text readable when a large desktop fits in the window.
+// previewFPS is how often the preview refreshes its picture. 960 pixels fits
+// the desktop preview pane crisply while cutting per-frame pixel work and
+// buffer memory by ~2.8x compared to 1600.
 const (
 	previewFPS   = 5
-	previewWidth = 1600
+	previewWidth = 960
 )
 
 // preview keeps the newest raw frame of a capture and scales a picture from it at
@@ -57,6 +58,11 @@ func (p *preview) offer(f Frame) {
 func (p *preview) encodeLoop() {
 	interval := time.Second / previewFPS
 	var last time.Time
+	// Ping-pong two RGBA buffers so the UI can read the previous frame while
+	// the next one is scaled into the other slot, eliminating per-frame heap
+	// churn while keeping pointer-inequality change detection in grabPreview.
+	var bufs [2]*image.RGBA
+	slot := 0
 	for {
 		select {
 		case <-p.stop:
@@ -78,7 +84,9 @@ func (p *preview) encodeLoop() {
 			continue
 		}
 		last = time.Now()
-		img := scaleFrame(f, previewWidth)
+		img := scaleFrameInto(bufs[slot], f, previewWidth)
+		bufs[slot] = img
+		slot ^= 1
 		p.mu.Lock()
 		if !p.closed {
 			p.img = img
@@ -214,6 +222,13 @@ func (p *Previewer) Err() error {
 	return p.err
 }
 
+// Active reports whether a background preview capture stream is running.
+func (p *Previewer) Active() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.cancel != nil
+}
+
 // Stop ends the preview.
 func (p *Previewer) Stop() {
 	p.mu.Lock()
@@ -237,12 +252,32 @@ func (p *Previewer) stopLocked() {
 // have the window decode it again, five times a second: that churn was most of
 // the memory an idle window held.
 func scaleFrame(f Frame, maxWidth int) *image.RGBA {
+	return scaleFrameInto(nil, f, maxWidth)
+}
+
+func scaleFrameInto(dst *image.RGBA, f Frame, maxWidth int) *image.RGBA {
 	if f.Width <= maxWidth {
-		return rgbaOf(f)
+		if dst == nil || dst.Rect.Dx() != f.Width || dst.Rect.Dy() != f.Height {
+			return rgbaOf(f)
+		}
+		copyBGRAToRGBA(dst, f)
+		return dst
 	}
-	dst := image.NewRGBA(image.Rect(0, 0, maxWidth, max(1, f.Height*maxWidth/f.Width)))
+	dh := max(1, f.Height*maxWidth/f.Width)
+	if dst == nil || dst.Rect.Dx() != maxWidth || dst.Rect.Dy() != dh {
+		dst = image.NewRGBA(image.Rect(0, 0, maxWidth, dh))
+	}
 	shrinkBGRA(dst, f)
 	return dst
+}
+
+func copyBGRAToRGBA(dst *image.RGBA, f Frame) {
+	for i := 0; i+3 < len(f.Data) && i+3 < len(dst.Pix); i += 4 {
+		dst.Pix[i] = f.Data[i+2]
+		dst.Pix[i+1] = f.Data[i+1]
+		dst.Pix[i+2] = f.Data[i]
+		dst.Pix[i+3] = f.Data[i+3]
+	}
 }
 
 // tap is one source pixel of a destination pixel and its share of it.
