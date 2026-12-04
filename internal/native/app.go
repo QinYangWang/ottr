@@ -5,6 +5,7 @@ package native
 import (
 	"context"
 	"fmt"
+	"image"
 	"strconv"
 	"sync"
 	"time"
@@ -53,9 +54,12 @@ type App struct {
 
 	// Live Subtitles: the page is open, it listens (subStop ends it), the
 	// overlay window shows the lines, and its two options.
-	subtitlesOpen   bool
-	subtitling      bool
-	subStop         func()
+	subtitlesOpen bool
+	subtitling    bool
+	subStop       func()
+	// subGen counts Live Subtitles sessions: what a stopped one still sends
+	// (closing its listener decodes the last of its audio) is dropped.
+	subGen          int64
 	subErr          string
 	subHideOriginal bool
 	subLocked       bool
@@ -170,6 +174,7 @@ type App struct {
 	previewW        int
 	previewH        int
 	previewAt       time.Time
+	previewImg      *image.RGBA // the picture preview shows, to skip one shown already
 
 	// Playback belongs to the selected media and is closed before switching.
 	playback    playback
@@ -420,7 +425,7 @@ func (a *App) view(c *ui.Context) {
 	a.poll(c)
 	a.frame(c, t)
 	if a.overlay != nil {
-		a.overlay.Update(func() {}) // the overlay shows the lines this frame drew
+		a.overlay.Invalidate() // the overlay shows the lines this frame drew
 	}
 }
 
@@ -528,11 +533,17 @@ func fmtClock(ms int64) string {
 }
 
 // update runs fn in a frame, from any goroutine: through the window when
-// there is one, else on the next frame the view builds.
+// there is one, else on the next frame the view builds. The overlay draws
+// what changed too: it is otherwise redrawn with the window's frames, which a
+// minimized window does not draw, and the subtitles over a video stopped while
+// Ottr was minimized, then jumped to a whole sentence.
 func (a *App) update(fn func()) {
 	if a.win != nil {
 		a.win.Update(func() {
 			fn()
+			if a.overlay != nil {
+				a.overlay.Invalidate()
+			}
 		})
 		return
 	}

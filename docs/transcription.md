@@ -20,9 +20,9 @@ recognizer. That is gone:
   entry points once; the configuration structs come from the vendored header
   `native/sherpa_c_api_v2.0.1.h`, so their layout is sherpa-onnx's own, never
   guessed.
-- File transcription uses the selected offline recognizer in thirty-second
-  chunks; live text uses the same model in four-second chunks, returning final
-  lines.
+- File transcription uses the selected offline recognizer on pieces cut at
+  pauses (`pieces.go`); live text uses the smallest installed model (SenseVoice when it is
+  there), re-decoding the utterance being spoken every 0.4 s.
 - Diarization runs alongside recognition on the same decoded samples, so the
   wall time is the slower of the two rather than their sum. A diarizer that
   cannot label the audio leaves the transcript unlabeled instead of failing the
@@ -60,31 +60,46 @@ bind any change there.
 
 ```mermaid
 flowchart LR
-    F["media file"] --> D["Go decoders"] --> WAV["16 kHz mono s16le WAV<br/>temp"]
+    F["media file"] --> D["Go decoders<br/>else Media Foundation"] --> WAV["16 kHz mono s16le WAV<br/>temp"]
     WAV --> C["Converter"] --> R["recognizer"] --> T["tokens"] --> G["GroupTokens"] --> S["segment rows"]
 ```
 
 1. `ExtractWav` decodes the sound in Go to a 16 kHz mono 16-bit WAV in the
-   system temp directory; nothing is spawned.
+   system temp directory, and what the Go decoders refuse through Media
+   Foundation (`media.DecodeAudio`, Windows); nothing is spawned.
 2. `readWav` reads it into float samples; `Converter` turns interleaved PCM at
    any rate or channel count into mono 16 kHz float32, keeping its fractional
    position across calls.
-3. `recognizeWav` feeds the selected model's offline recognizer thirty
-   seconds at a time. It checks the job's context between
-   pieces, so a cancelled job stops at a piece boundary.
+3. `recognizeOffline` feeds the selected model's offline recognizer a piece
+   at a time. Silero VAD (loudness without its model) says where voice is; a
+   2 s pause ends a piece, one past 15 s is cut at its longest quiet moment, and
+   audio with no voice is not decoded. A piece of 6 s or more that comes back
+   with under a letter a second (Qwen3 ASR now and then answers one with
+   "提纲") is split at its quietest moment and its halves decoded again. It
+   checks the job's context between pieces, so a cancelled job stops at a
+   piece boundary. The pieces were 30 s every 30 s: cutting at pauses splits
+   no word, gives Qwen3 ASR no silence or music to loop on ("decode collapsed
+   into a repetition loop"), and keeps onnxruntime's scratch memory to the
+   longest piece. Ten minutes of `example.mp4` with Qwen3 ASR: 97 s instead of
+   about 170, the same text, no loop.
+
 4. `GroupTokens` turns the token/timestamp arrays into subtitle lines.
 5. Segments are written in one transaction, and `media.transcript_status`
    becomes `done`.
 
 Progress follows the phases exported as `asr.Phase*`: extraction starts at
 `PhaseExtracting`, recognition runs from `PhaseRecognizing` to `PhaseSpeakers`
-and reports after every 30 s chunk, speaker matching runs to `PhaseSaving`, and
+and reports after every piece, speaker matching runs to `PhaseSaving`, and
 saving ends the job. `RecognizedShare(p)` turns a job's progress back into the
 share of the audio read, which is how the window says "1:55 of 3:00 processed",
 estimates the time left, and says where a failed transcription stopped.
 Extraction itself is still one step: it decodes in Go with MyGo's decoders for
-mp4, m4a, mp3, wav, flac and ogg, and refuses mkv and webm with what to do about
-their sound: nothing is spawned either way.
+mp4, m4a, mp3, wav, flac and ogg. What they refuse goes to Windows' own decoders
+through Media Foundation's source reader, as the player does: HE-AAC (AAC with
+SBR, the sound of much downloaded video), which go-aac does not decode, and
+whatever else Windows plays. It decoded the HE-AAC of a 61-minute MP4 in 8 s.
+Off Windows, and where Windows has no decoder either, the file is refused with
+what to convert its sound to: nothing is spawned either way.
 
 Stopping a recording starts this job for the new file. The transcript tab shows
 the progress and the phases while it runs and the transcript when it ends; a
@@ -98,12 +113,19 @@ marks the file Failed.
 
 - Break when the gap since the previous token exceeds **750 ms** (a pause).
 - Break after a token containing `。！？!?`.
-- Hard cap at 25 tokens per line.
+- A line wider than **90 cells** (a Chinese or Japanese character is two) is
+  cut as a live line is (`clauseCut`): after its last comma that fits, else
+  between words, else at the widest gap between tokens. It was 25 tokens,
+  which let Qwen3 ASR, whose tokens are words, write 64-character lines.
+- Qwen3 ASR gives its tokens no times (all 0): they are spread over the voice
+  of their piece by letters (`spreadTokens`, `voicedClock`), and no gap is read as a pause, so its
+  lines have near times rather than one start time for the whole piece.
 - Each segment's `StartMs` is the timestamp of its first token; `EndMs` is the
   last token's time plus a small tail so subtitles stay legible.
 - Empty results are dropped; a text-less group never reaches the database.
 - Fragments shorter than four runes merge with an adjacent row when they are
-  close enough, unless the preceding row ends a sentence. Offline chunk edges
+  close enough, unless the preceding row ends a sentence or the joined row would
+  be wider than 90 cells. Offline chunk edges
   use a wider merge gap so Japanese characters do not become one row each.
 
 This is deliberately simple. It is not sentence-level punctuation restoration —
@@ -216,13 +238,31 @@ sink.
 1. `Write` converts the interleaved f32le buffer to mono 16 kHz and queues it to
    the sink's single owner goroutine. The queue is bounded by audio duration
    (`liveQueueAudio`); capture never waits.
-2. The owner feeds the samples to the recognizer and runs every available decode
-   step, then reads the current result as a **partial revision**.
-3. On an endpoint it publishes the final revision, resets the decoder and
-   remembers where the utterance began, so native timestamps — which restart at
-   zero after a reset — land back on the recording's own timeline.
-4. `Close` flushes the converter, publishes the last final revision and waits for
-   the stream and recognizer to be destroyed.
+2. The owner asks Silero VAD whether each 32 ms window holds speech (by
+   loudness, `silent`, when `silero_vad.onnx` is not installed; see
+   [Models](models.md#silero-vad)). The first voiced window opens an utterance,
+   with 0.4 s kept before it for the word's onset; audio without voice is never
+   decoded.
+3. While the utterance goes on, every 0.4 s the audio from its start is decoded
+   again, and the words two decodes in a row agree on are published as a
+   **partial revision**. A decode is skipped while audio is queued behind it
+   (`liveBehind`), so only the line ends have to keep up.
+4. The utterance is made final at 0.5 s without voice, at the end of a sentence with
+   speech after it (the next line starts there), or at 12 s, cut before its last
+   word. A line wider than 90 cells (a Chinese or Japanese character is two, so
+   45 of them) is cut as Tomoru cuts one: after its last comma that fits, or
+   between words, and with neither at the widest gap between two tokens. The
+   words after a cut stay on screen as the next line (`split`), and a final
+   result too wide for one line becomes several (`clauseCut`). One with under 0.25 s of voice (a click) is dropped undecoded.
+   Times are the recording's: each decode starts where its utterance began.
+5. `Close` flushes the converter, publishes the last final revision and gives
+   the recognizer back to the pool.
+
+The Live Subtitles overlay shows the last two lines, the older fainter, each
+glyph outlined in dark (`subStroke`). The overlay is a Windows tool window
+(`toolWindow`): otherwise, once it takes the mouse and a click makes it the
+foreground window, Chromium counts it as an opaque window over its pages, hides
+them, and the video under it goes white.
 
 If the recognizer falls behind, live audio is dropped (never the audio written
 to the media file) and, past `liveWarnAudio`, a warning revision says the live
@@ -248,3 +288,15 @@ sentence: convert the file to MP4 first. Their metadata reader went with them �
 `git log` has it if an import like that is ever wanted.
 - Real language identification (sherpa-onnx LID): the language is guessed from
   the script the transcript is written in, and the user can overrule it.
+
+## Memory
+
+Qwen3 ASR's decoder keeps an attention cache `max_total_len` tokens long and
+sets it aside on every decode. The shim asked for 32768, which is about 7 GB
+on each piece, whatever its length: a transcription peaked at 10.5 GB. It is
+1024 now (a 15 s piece is about 190 audio tokens, a short prompt and at most
+`max_new_tokens` of text), and the same ten minutes recognize to the same text
+with a 2.5 GB peak. The model itself holds about 1.1 GB once loaded and is
+freed two minutes after its last use (`recognizerIdle`); SenseVoice holds about
+300 MB. That gap is the model, not Ottr: an LLM decoder of 0.6 B parameters
+against a CTC model of 230 MB.

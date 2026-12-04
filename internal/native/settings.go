@@ -472,6 +472,7 @@ func (a *App) downloadModel(offer models.Offer) {
 			if err != nil {
 				a.modelDLErrID, a.modelDLErr = id, err.Error()
 			}
+			a.details.loaded = false // the download may be the model chosen now
 			a.loadModels()
 		})
 	}()
@@ -487,6 +488,9 @@ func (a *App) useModel(offer models.Offer) {
 				return
 			}
 			a.modelLoaded = false // read the list again with the choice applied
+			// The model named in "Transcribing with" and the details card is
+			// read once; read it again, or it names the model chosen before.
+			a.details.loaded = false
 		})
 	}()
 }

@@ -121,6 +121,9 @@ func (a *App) openPlaybackAt(m library.Media, position time.Duration, resume boo
 				sound, err = audio.OpenStream(f)
 				if err != nil {
 					f.Close()
+					// The Go decoders refuse HE-AAC: the system's engine,
+					// which plays video, plays the sound alone too.
+					video, err = vid.Open(m.Path)
 				}
 			}
 		} else {
@@ -194,7 +197,7 @@ func (a *App) playbackPosition(m library.Media) time.Duration {
 	duration := time.Duration(m.DurationMs) * time.Millisecond
 	// The players know their own position; the offset math is the fallback
 	// for a video whose engine has not produced its first frame yet.
-	if p.video != nil && p.video.Ready() {
+	if p.video != nil && (p.video.Ready() || !m.HasVideo) { // sound alone has no picture to be ready with
 		return min(p.video.Position(), duration)
 	}
 	if p.audio != nil {
@@ -277,6 +280,11 @@ func (a *App) playerSurface(c *ui.Context, t *ui.Theme, m library.Media, full bo
 	controls := m.Source != "screenshot" && (stage.Hovered() || a.playback.seeking)
 	stage.Children(func() {
 		switch {
+		case a.playback.id == m.ID && a.playback.video != nil && !m.HasVideo:
+			// Sound through the engine: it plays while a Video shows it, so
+			// one the size of a pixel sits under the waveform.
+			ui.Video(c, a.playback.video).Size(1, 1).Absolute()
+			ui.Icon(c, iconWaveform).FontSize(28).TextColor(onMedia()).Opacity(0.6)
 		case a.playback.id == m.ID && a.playback.video != nil:
 			ui.Video(c, a.playback.video).Fill().Fit(ui.Contain)
 		case m.Source == "screenshot":

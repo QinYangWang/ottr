@@ -11,6 +11,7 @@ and a local video knowledge base.
 - **Audio:** MyGo's Go decoders — mp3, flac, ogg-vorbis, wav and ALAC in m4a; AAC in
   m4a and ADTS comes from `tphakala/go-aac`, which is **LGPL 2.1 or later** unlike
   the rest of MyGo (MIT). It is linked into the binary, not run as a program.
+  What they refuse (HE-AAC) is decoded by Media Foundation on Windows.
 - **Capture:** Windows Graphics Capture + WASAPI audio (Windows)
 
 ## Contents

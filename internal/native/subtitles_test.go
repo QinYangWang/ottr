@@ -183,3 +183,55 @@ func TestSubtitleTextShadowsOnlyAtRest(t *testing.T) {
 		t.Errorf("the shadow darkens %d pixels, the plain text %d", shadowed, plain)
 	}
 }
+
+// The overlay shows the line being spoken under the one before it, each with
+// its own translation, and skips lines without text.
+func TestSubtitleLinesShowsTheLastTwo(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.late = []liveLine{
+		{utterance: 1, text: "最近か", final: true},
+		{utterance: 2, text: "食べ物だけじゃなくって", final: true},
+		{utterance: 3, text: "", final: false},
+		{utterance: 4, text: "他のこと", final: false},
+	}
+	a.liveTrans = map[int64]liveTranslation{2: {text: "食べ物だけじゃなくって", translated: "不光是吃的"}}
+	got := a.subtitleLines()
+	want := []subtitlePair{{"食べ物だけじゃなくって", "不光是吃的"}, {"他のこと", ""}}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("subtitleLines() = %+v, want %+v", got, want)
+	}
+}
+
+// What Live Subtitles heard is not the recording's: once they stop, the
+// recording's live captions start empty, and a line the stopped listener still
+// sends (closing it decodes the last of its audio) is dropped.
+func TestLiveSubtitlesLeaveNothingInTheRecordingsCaptions(t *testing.T) {
+	a, _ := newTestApp(t)
+	var emit func(asr.LiveSubtitle)
+	a.Listen = func(deviceID string, e func(asr.LiveSubtitle)) (func(), error) {
+		emit = e
+		return func() {}, nil
+	}
+	a.showSubtitles()
+	a.startSubtitles()
+	emit(asr.LiveSubtitle{Utterance: 1, Text: "月がきれい", Final: true})
+	a.drain()
+	a.liveTrans = map[int64]liveTranslation{1: {text: "月がきれい", translated: "月色真美"}}
+	if len(a.late) != 1 {
+		t.Fatalf("the heard line was not kept while listening: %+v", a.late)
+	}
+	a.stopSubtitles()
+	emit(asr.LiveSubtitle{Utterance: 2, Text: "遅れて届いた行", Final: true})
+	a.drain()
+	if len(a.late) != 0 || len(a.liveTrans) != 0 {
+		t.Fatalf("Live Subtitles left lines %+v and translations %+v behind", a.late, a.liveTrans)
+	}
+	a.showRecorder()
+	tt := ui.NewTester(a.view, WideWidth, WideHeight)
+	tt.Frame()
+	for _, text := range []string{"月がきれい", "月色真美", "遅れて届いた行"} {
+		if tt.HasText(text) {
+			t.Errorf("the recorder shows %q from Live Subtitles", text)
+		}
+	}
+}

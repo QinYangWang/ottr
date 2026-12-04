@@ -20,7 +20,8 @@ resources/
 ├── windows-amd64/bin/
 │   ├── sherpa-onnx-c-api.dll
 │   ├── onnxruntime.dll
-│   └── onnxruntime_providers_shared.dll
+│   ├── onnxruntime_providers_shared.dll
+│   └── silero_vad.onnx          (every platform: live subtitles' pauses)
 ├── darwin-arm64/bin/
 │   ├── libsherpa-onnx-c-api.dylib
 │   ├── libonnxruntime.dylib

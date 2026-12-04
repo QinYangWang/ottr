@@ -96,6 +96,14 @@ typedef struct {
                                     const SherpaOnnxOnlineStream *);
   void (*embedding_free)(const float *);
 
+  const SherpaOnnxVoiceActivityDetector *(*vad_create)(
+      const SherpaOnnxVadModelConfig *, float);
+  void (*vad_destroy)(const SherpaOnnxVoiceActivityDetector *);
+  void (*vad_accept)(const SherpaOnnxVoiceActivityDetector *, const float *,
+                     int32_t);
+  int32_t (*vad_detected)(const SherpaOnnxVoiceActivityDetector *);
+  void (*vad_clear)(const SherpaOnnxVoiceActivityDetector *);
+
 } api_t;
 
 static api_t *g_api;
@@ -198,6 +206,11 @@ const api_t *sherpa_api_load(const char *path) {
   RESOLVE(embedding_ready, "SherpaOnnxSpeakerEmbeddingExtractorIsReady");
   RESOLVE(embedding_compute, "SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding");
   RESOLVE(embedding_free, "SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding");
+  RESOLVE(vad_create, "SherpaOnnxCreateVoiceActivityDetector");
+  RESOLVE(vad_destroy, "SherpaOnnxDestroyVoiceActivityDetector");
+  RESOLVE(vad_accept, "SherpaOnnxVoiceActivityDetectorAcceptWaveform");
+  RESOLVE(vad_detected, "SherpaOnnxVoiceActivityDetectorDetected");
+  RESOLVE(vad_clear, "SherpaOnnxVoiceActivityDetectorClear");
 #undef RESOLVE
   g_api = a;
   return g_api;
@@ -384,7 +397,11 @@ const void *sherpa_offline_create(int32_t kind, const char **p,
     c.model_config.qwen3_asr.encoder = p[7];
     c.model_config.qwen3_asr.decoder = p[8];
     c.model_config.qwen3_asr.tokenizer = p[5];
-    c.model_config.qwen3_asr.max_total_len = 32768;
+    /* The decoder keeps an attention cache this many tokens long, set aside
+     * on every decode: 32768 was 7 GB for each piece, whatever its length.
+     * A 30 s piece is about 375 audio tokens, a short prompt and at most
+     * max_new_tokens of text, so 1024 holds it with room to spare. */
+    c.model_config.qwen3_asr.max_total_len = 1024;
     c.model_config.qwen3_asr.max_new_tokens = 256;
     c.model_config.qwen3_asr.temperature = 0.2f;
     c.model_config.qwen3_asr.top_p = 0.8f;
@@ -523,3 +540,39 @@ const float *sherpa_speaker_embedding(const char *model,
 }
 
 void sherpa_free(void *p) { free(p); }
+
+// ------------------------------------------------------------------ VAD
+
+const void *sherpa_vad_create(const char *model, float threshold,
+                              float min_silence, float min_speech,
+                              int32_t window, int32_t threads) {
+  SherpaOnnxVadModelConfig c;
+  if (!g_api || !model || !model[0]) return NULL;
+  memset(&c, 0, sizeof(c));
+  c.silero_vad.model = model;
+  c.silero_vad.threshold = threshold;
+  c.silero_vad.min_silence_duration = min_silence;
+  c.silero_vad.min_speech_duration = min_speech;
+  c.silero_vad.window_size = window;
+  // Segments are dropped as they come, so none has to be split.
+  c.silero_vad.max_speech_duration = 3600;
+  c.sample_rate = 16000;
+  c.num_threads = threads;
+  c.provider = "cpu";
+  return g_api->vad_create(&c, 30);
+}
+
+void sherpa_vad_destroy(const void *v) {
+  if (g_api && v) g_api->vad_destroy(v);
+}
+
+void sherpa_vad_accept(const void *v, const float *samples, int32_t n) {
+  if (!g_api || !v || !samples || n <= 0) return;
+  g_api->vad_accept(v, samples, n);
+  g_api->vad_clear(v);
+}
+
+int32_t sherpa_vad_detected(const void *v) {
+  if (!g_api || !v) return 0;
+  return g_api->vad_detected(v);
+}

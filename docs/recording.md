@@ -38,7 +38,7 @@ and then `ddagrab` through FFmpeg, and no longer is.
 ```mermaid
 flowchart LR
     WGC["Windows.Graphics.Capture<br/>display or window"]
-    WGC -- BGRA --> PRE["preview<br/>Go JPEG, 5 fps"] --> BMP["window bitmap"]
+    WGC -- BGRA --> PRE["preview<br/>Go RGBA, 1600 px, 5 fps"] --> BMP["window bitmap"]
     WGC -- "BGRA, one frame in flight" --> PUMP["framePump<br/>each picture for as long as it is up"]
 
     subgraph W["internal/media.Writer"]
@@ -98,8 +98,11 @@ frame arrives after close and the cgo handle can be freed with it.
 ## Preview before recording
 
 `capture.Previewer` opens the same source at `previewFPS` (5) and keeps only the
-newest raw frame; a goroutine in the process scales it to 1600 pixels wide and
-encodes it as a quality-90 JPEG, at most five times a second. There is no socket, no MJPEG
+newest raw frame; a goroutine in the process averages it down to 1600 pixels
+wide as RGBA (`shrinkBGRA`), at most five times a second, and the window shows
+that picture as it is. It was a full RGBA copy, Catmull-Rom (81 MB of scratch a
+1440p frame), a JPEG, and a decode in the window: 550 of the 650 MB an idle
+window held, now 347 MB in all. There is no socket, no MJPEG
 parser and no second process: the first frame appears in about 180 ms, and a
 slower window only causes frames to be skipped.
 
@@ -210,8 +213,8 @@ opened with the live lines it already has.
 
 ## Live preview
 
-`Recorder.Preview()` returns the newest JPEG from the recording's own preview
-stream, and the window decodes it into a bitmap at most five times a second, so
+`Recorder.Preview()` returns the newest picture from the recording's own preview
+stream, and the window shows it in a bitmap at most five times a second, so
 the view never touches the raw frames. See
 [Preview before recording](#preview-before-recording) for how they are made.
 
@@ -255,15 +258,15 @@ reads the duration back out of the header the writer patched, and
 `backend_test.go` needs no desktop and no media program: it uses a fake backend
 of synthetic frames and covers the bounded queue (newest two, oldest dropped,
 cancellation), BGRA→RGBA channel order, stride removal, aspect-fit letterboxing,
-the JPEG preview rate and the previewer's error reporting.
+the preview's scale and channel order and the previewer's error reporting.
 
 `recorder_windows_test.go` performs real recordings, all behind `OTTR_LIVE=1`:
 
 - sources enumeration,
 - one stream: tightly packed BGRA at physical pixels, a monotonic PTS, and a
   second `Close` that is safe,
-- preview: a JPEG arrives from the real desktop,
-- screen + system audio: asserts a valid JPEG preview frame arrives, a second
+- preview: a picture arrives from the real desktop,
+- screen + system audio: asserts a preview picture arrives, a second
   `Start` is rejected, and the output has both video and audio,
 - video only,
 - microphone,

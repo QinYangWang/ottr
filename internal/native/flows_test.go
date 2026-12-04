@@ -13,6 +13,7 @@ import (
 
 	"ottr/internal/asr"
 	"ottr/internal/jobs"
+	"ottr/internal/models"
 	"ottr/internal/summary"
 	"ottr/internal/translate"
 )
@@ -337,5 +338,60 @@ func TestTranscribeStageFollowsTheSteps(t *testing.T) {
 	a.details.model = "SenseVoice Small"
 	if got := a.transcribeStage(jobs.Job{Progress: asr.PhaseRecognizing}); got != "Transcribing with SenseVoice" {
 		t.Errorf("the recognizing stage says %q", got)
+	}
+}
+
+// "Transcribing with" names the model chosen now: switching models used to
+// leave it naming the one read first.
+func TestTranscribingNamesTheModelChosen(t *testing.T) {
+	a, _ := newTestApp(t)
+	base := a.MM.ModelsDir()
+	files := map[string][]string{
+		"sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17": {"tokens.txt", "model.int8.onnx"},
+		"sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25":              {"conv_frontend.onnx", "encoder.int8.onnx", "decoder.int8.onnx", "tokenizer/vocab.json"},
+	}
+	for dir, names := range files {
+		for _, name := range names {
+			p := filepath.Join(base, dir, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte("dummy"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	stage := func(want string) {
+		t.Helper()
+		got := ""
+		for i := 0; i < 200; i++ {
+			a.drain()
+			if got = a.transcribeStage(jobs.Job{Progress: asr.PhaseRecognizing}); got == want {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatalf("the stage says %q, want %q", got, want)
+	}
+	if err := a.MM.Select(filepath.Join(base, "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25")); err != nil {
+		t.Fatal(err)
+	}
+	stage("Transcribing with Qwen3")
+	a.useModel(models.Offer{Path: filepath.Join(base, "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17")})
+	stage("Transcribing with SenseVoice")
+}
+
+// A media item's page is the library's: playing a recording opened from the
+// recorder lit Record, in the rail and in the sidebar.
+func TestMediaPageLightsTheLibrary(t *testing.T) {
+	a, id := newTestApp(t)
+	a.reload()
+	a.showRecorder()
+	if !a.recordLit() || a.libraryLit(filterAll) {
+		t.Fatal("the recorder does not light Record alone")
+	}
+	a.openDetail(id)
+	if a.recordLit() || !a.libraryLit(filterAll) {
+		t.Fatalf("a media page lights Record=%v, All Media=%v", a.recordLit(), a.libraryLit(filterAll))
 	}
 }
