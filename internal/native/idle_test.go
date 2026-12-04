@@ -80,6 +80,35 @@ func TestSyncPreviewOnlyRunsOnNewRecording(t *testing.T) {
 	}
 }
 
+func TestSyncPreviewKeepsRecordingBitmap(t *testing.T) {
+	pv := capture.NewPreviewer(stubBackend{})
+	t.Cleanup(pv.Stop)
+
+	a := &App{
+		Preview:      pv,
+		sourceID:     "display-1",
+		recorderOpen: true,
+	}
+	a.syncPreview()
+	if !pv.Active() {
+		t.Fatal("idle preview should be active before recording")
+	}
+
+	// While recording, syncPreview must stop the idle Previewer without
+	// clearing a.preview / a.previewImg (owned by Rec.Preview()).
+	img := image.NewRGBA(image.Rect(0, 0, 16, 16))
+	a.recording = true
+	a.previewImg = img
+	a.preview = ui.NewBitmap(img)
+	a.syncPreview()
+	if pv.Active() {
+		t.Fatal("idle preview should stop once recording starts")
+	}
+	if a.preview == nil || a.previewImg != img {
+		t.Fatal("syncPreview must not clear the recording's own preview bitmap")
+	}
+}
+
 func TestPruneThumbnailsBoundsCache(t *testing.T) {
 	a := &App{
 		thumbs: make(map[int64]*ui.Bitmap),
