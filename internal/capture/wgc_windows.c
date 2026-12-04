@@ -63,10 +63,12 @@ struct Stream {
 	ID3D11Texture2D *staging;
 
 	ottr_frame_cb fcb;
+	ottr_tex_cb tcb;
 	uintptr_t ctx;
 	int width, height;
 	int64_t min_frame_ns;
 	int64_t last_frame_pts;
+	int64_t last_preview_pts;
 };
 
 static void handler_free(Handler *h);
@@ -151,6 +153,19 @@ static void readback(Stream *s, __x_ABI_CWindows_CGraphics_CCapture_CIDirect3D11
 	release(access);
 	release(surf);
 	if (FAILED(hr) || !tex) return;
+
+	if (s->tcb) {
+		/* Zero-copy GPU path: hand the ID3D11Texture2D directly to the
+		 * hardware encoder on the shared D3D11 device (no CPU readback). */
+		s->tcb(s->ctx, (void *)tex, w, h, pts);
+		/* Only perform CPU staging readback at preview rate (<= 5 FPS) so the
+		 * live preview thumbnail stays updated while encoding stays zero-copy. */
+		if (!s->fcb || (s->last_preview_pts != 0 && (pts - s->last_preview_pts) < 200000000LL)) {
+			release(tex);
+			return;
+		}
+		s->last_preview_pts = pts;
+	}
 
 	if (!s->staging) {
 		D3D11_TEXTURE2D_DESC sd = {0};
@@ -361,6 +376,13 @@ void ottr_wgc_close(void *p);
 
 void *ottr_wgc_open(const char *id, int cursor, int max_fps, ottr_frame_cb fcb, uintptr_t ctx,
 	int *width, int *height, int *code, char *err, int errlen) {
+	return ottr_wgc_open_shared(id, cursor, max_fps, 0, NULL, fcb, ctx,
+		width, height, code, err, errlen);
+}
+
+void *ottr_wgc_open_shared(const char *id, int cursor, int max_fps,
+	uintptr_t shared_d3d_device, ottr_tex_cb tcb, ottr_frame_cb fcb, uintptr_t ctx,
+	int *width, int *height, int *code, char *err, int errlen) {
 	ensure_ro();
 
 	HWND hwnd = NULL;
@@ -375,14 +397,22 @@ void *ottr_wgc_open(const char *id, int cursor, int max_fps, ottr_frame_cb fcb, 
 	if (!s) return NULL;
 	InitializeCriticalSection(&s->lock);
 	s->fcb = fcb;
+	s->tcb = tcb;
 	s->ctx = ctx;
 	if (max_fps > 0) {
 		s->min_frame_ns = 1000000000LL / (int64_t)max_fps;
 	}
 
-	HRESULT hr = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-		NULL, 0, D3D11_SDK_VERSION, &s->device, NULL, &s->context);
-	if (FAILED(hr)) {
+	HRESULT hr = S_OK;
+	if (shared_d3d_device) {
+		s->device = (ID3D11Device *)shared_d3d_device;
+		((IUnknown *)s->device)->lpVtbl->AddRef((IUnknown *)s->device);
+		ID3D11Device_GetImmediateContext(s->device, &s->context);
+	} else {
+		hr = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+			NULL, 0, D3D11_SDK_VERSION, &s->device, NULL, &s->context);
+	}
+	if (FAILED(hr) || !s->device || !s->context) {
 		set_err(err, errlen, "D3D11CreateDevice", hr);
 		goto fail;
 	}

@@ -127,6 +127,7 @@ type session struct {
 	audio    []*audioStream
 	preview  *preview
 	cancel   context.CancelFunc
+	stopGPU  func()
 	gone     atomic.Bool
 	errMu    sync.Mutex
 	errCause error
@@ -291,6 +292,60 @@ func (r *Recorder) Start(cfg Config) error {
 	// A source that dies ends the recording the same way a failing writer does
 	// — one owner, one outcome, never a partial file reported as a success.
 	var fail func(error)
+	// When the hardware H.264 encoder exposes its ID3D11Device (ADR-0004) and
+	// the capture backend supports shared-device zero-copy handoff, reopen the
+	// capture stream on that device so 30 FPS encoding never touches CPU RAM.
+	type gpuZeroCopyBackend interface {
+		OpenWithGPUDevice(ctx context.Context, cfg StreamConfig, d3dDevice uintptr, onTex func(tex uintptr, width, height int, pts time.Duration)) (Stream, error)
+	}
+	zeroCopy := false
+	var gpuMu sync.Mutex
+	var gpuStopped bool
+	var gpuBasePTS, gpuLastPTS time.Duration
+	var gpuHasBase bool
+	var stopGPU func()
+	if d3dDev := writer.GPUDevice(); d3dDev != 0 {
+		if zb, ok := r.Backend.(gpuZeroCopyBackend); ok {
+			onTex := func(tex uintptr, w, h int, pts time.Duration) {
+				if sink.paused.Load() {
+					return
+				}
+				gpuMu.Lock()
+				defer gpuMu.Unlock()
+				if gpuStopped {
+					return
+				}
+				if !gpuHasBase {
+					gpuHasBase = true
+					gpuBasePTS = pts
+					gpuLastPTS = pts
+				}
+				rel := pts - gpuBasePTS
+				if rel < 0 {
+					rel = 0
+				}
+				dur := pts - gpuLastPTS
+				if dur <= 0 {
+					dur = time.Second / recordFPS
+				}
+				gpuLastPTS = pts
+				if err := writer.WriteVideoTexture(tex, w, h, rel, dur); err != nil && fail != nil {
+					fail(err)
+				}
+			}
+			if zstream, zerr := zb.OpenWithGPUDevice(ctx, StreamConfig{SourceID: cfg.SourceID, FPS: recordFPS, Cursor: true}, d3dDev, onTex); zerr == nil {
+				stream.Close()
+				stream = zstream
+				zeroCopy = true
+				stopGPU = func() {
+					gpuMu.Lock()
+					gpuStopped = true
+					gpuMu.Unlock()
+					_ = zstream.Close()
+				}
+			}
+		}
+	}
 	pump := newFramePump(func(bgra []byte, pts, dur time.Duration) error {
 		err := writer.WriteVideo(bgra, pts, dur)
 		if err != nil && fail != nil {
@@ -299,10 +354,12 @@ func (r *Recorder) Start(cfg Config) error {
 		return err
 	}, &sink.paused)
 	canvas := newCanvas(width, height)
-	pump.offer(canvas.fit(frame))
+	if !zeroCopy {
+		pump.offer(canvas.fit(frame))
+	}
 	sess := &session{
 		file: file, started: time.Now(), poster: poster, writer: writer, pump: pump,
-		mix: mix, audio: audio, preview: preview, cancel: cancel, sink: sink,
+		mix: mix, audio: audio, preview: preview, cancel: cancel, stopGPU: stopGPU, sink: sink,
 	}
 	fail = sess.fail
 	r.current = sess
@@ -326,7 +383,7 @@ func (r *Recorder) Start(cfg Config) error {
 				return
 			}
 			preview.offer(f)
-			if !sess.sink.paused.Load() {
+			if !zeroCopy && !sess.sink.paused.Load() {
 				pump.offer(canvas.fit(f))
 			}
 		}
@@ -348,6 +405,9 @@ func (r *Recorder) Stop() (library.Media, error) {
 	defer sess.cleanup()
 
 	stopAudio(sess.audio)
+	if sess.stopGPU != nil {
+		sess.stopGPU()
+	}
 	sess.cancel()
 	sess.pump.close()
 	sess.mix.flush()

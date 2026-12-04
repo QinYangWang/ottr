@@ -63,6 +63,20 @@ func newH264(width, height, fps, bitrate int) (*h264, error) {
 
 func (e *h264) hardware() bool { return e.hw }
 
+func (e *h264) gpuDevice() uintptr {
+	if !e.hw || e.ptr == nil {
+		return 0
+	}
+	return uintptr(C.ottr_h264_d3d_device(e.ptr))
+}
+
+func (e *h264) submitGPUTexture(tex uintptr, width, height int, pts time.Duration, sink sampleSink) error {
+	return e.call(func(cb C.ot_sample_cb, ctx C.uintptr_t, err *C.char, n C.int) C.int {
+		return C.ottr_h264_submit_d3d11_texture(e.ptr, C.uintptr_t(tex),
+			C.int(width), C.int(height), C.int64_t(pts/100), cb, ctx, err, n)
+	}, sink)
+}
+
 func (e *h264) submitBGRA(bgra []byte, stride int, pts time.Duration, sink sampleSink) error {
 	return e.call(func(cb C.ot_sample_cb, ctx C.uintptr_t, err *C.char, n C.int) C.int {
 		return C.ottr_h264_submit_bgra(e.ptr, (*C.uint8_t)(unsafe.Pointer(&bgra[0])),

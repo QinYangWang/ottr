@@ -74,6 +74,35 @@ func NewWriter(path string, cfg WriterConfig) (*Writer, error) {
 	return w, nil
 }
 
+// GPUDevice returns the native GPU device pointer (ID3D11Device* on Windows)
+// when hardware GPU-resident encoding is active, or 0 otherwise.
+func (w *Writer) GPUDevice() uintptr {
+	if g, ok := w.video.(gpuTextureEncoder); ok {
+		return g.gpuDevice()
+	}
+	return 0
+}
+
+// WriteVideoTexture encodes a GPU texture (e.g. WGC ID3D11Texture2D* on the
+// same D3D11 device) directly on the GPU without any CPU staging readback.
+func (w *Writer) WriteVideoTexture(tex uintptr, width, height int, pts, dur time.Duration) error {
+	if w.failed != nil {
+		return w.failed
+	}
+	g, ok := w.video.(gpuTextureEncoder)
+	if !ok || g.gpuDevice() == 0 {
+		return errors.New("media: GPU texture path is not active")
+	}
+	if dur <= 0 {
+		dur = time.Second / time.Duration(w.cfg.FPS)
+	}
+	w.videoDur = dur
+	if err := g.submitGPUTexture(tex, width, height, pts, w.videoSample); err != nil {
+		w.failed = err
+	}
+	return w.failed
+}
+
 // WriteVideo encodes one BGRA picture shown at pts for dur, counting from the
 // start of the recording. A picture that stays on screen is not encoded again:
 // the caller passes how long it was shown instead, which is how a still desktop

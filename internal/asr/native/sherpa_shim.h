@@ -18,6 +18,7 @@ typedef struct api_t api_t;
 const api_t *sherpa_api_load(const char *path);
 const char *sherpa_api_error(void);
 const char *sherpa_api_version(void);
+const char *sherpa_active_provider(void);
 
 // --- streaming recognition, used for live audio and streaming-model batch jobs
 const void *sherpa_online_create(const char *tokens, const char *encoder,

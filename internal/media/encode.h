@@ -55,6 +55,16 @@ int ottr_h264_submit_frame(void *enc, int64_t pts, ot_sample_cb cb,
 int ottr_h264_submit_bgra(void *enc, const uint8_t *bgra, int stride,
 	int64_t pts, ot_sample_cb cb, uintptr_t ctx, char *err, int errlen);
 
+/* ottr_h264_d3d_device returns the encoder's ID3D11Device* when hardware
+ * encoding is active (for OBS-style zero-copy WGC capture sharing), or NULL. */
+void *ottr_h264_d3d_device(void *enc);
+
+/* ottr_h264_submit_d3d11_texture copies a GPU ID3D11Texture2D on the same
+ * D3D11 device directly into the encoder's GPU BGRA surface (no CPU readback),
+ * converts BGRA->NV12 on the GPU, and submits it to the hardware H.264 MFT. */
+int ottr_h264_submit_d3d11_texture(void *enc, uintptr_t tex, int src_w, int src_h,
+	int64_t pts, ot_sample_cb cb, uintptr_t ctx, char *err, int errlen);
+
 /* ottr_h264_drain gives back what the encoder still holds. */
 int ottr_h264_drain(void *enc, ot_sample_cb cb, uintptr_t ctx, char *err, int errlen);
 
