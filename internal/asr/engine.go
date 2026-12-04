@@ -11,7 +11,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"ottr/internal/asr/native"
 	"ottr/internal/models"
 )
 
@@ -62,7 +61,11 @@ func recognizeOffline(ctx context.Context, pool *recognizers, mdl models.ASRMode
 	var spans []span
 	var voiced []bool
 	if rate == 16000 {
-		voiced = voicedWindows(samples, vad)
+		v := pool.openVAD(vad)
+		if v != nil {
+			defer v.Close()
+		}
+		voiced = voicedWindowsWithVAD(samples, v)
 		spans = pieces(voiced, len(samples))
 	} else {
 		for start := 0; start < len(samples); start += rate * 30 {
@@ -112,7 +115,7 @@ func recognizeMediaStream(ctx context.Context, pool *recognizers, mdl models.ASR
 	}
 	defer give()
 
-	cutter := newPieceCutter(vad)
+	cutter := newPieceCutterWithVAD(pool.openVAD(vad))
 	defer cutter.close()
 
 	const rate = 16000
@@ -166,46 +169,33 @@ func recognizeMediaStream(ctx context.Context, pool *recognizers, mdl models.ASR
 // piece's result into segments. A long piece that comes back nearly empty
 // (Qwen3 ASR occasionally answers one with a single word) is split at its
 // quietest moment and its halves decoded again.
-func decodePieces(ctx context.Context, rec *native.OfflineRecognizer, rate int, batch []audioPiece, totalSamples int, done func(float64)) ([]Segment, error) {
+func decodePieces(ctx context.Context, rec recognizer, rate int, batch []audioPiece, totalSamples int, done func(float64)) ([]Segment, error) {
 	if len(batch) == 0 {
 		return nil, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	streams := make([]*native.OfflineStream, len(batch))
+	audio := make([][]float32, len(batch))
 	for i, p := range batch {
-		s := rec.Stream()
-		if s == nil {
-			for j := 0; j < i; j++ {
-				streams[j].Destroy()
-			}
-			return nil, fmt.Errorf("sherpa-onnx could not open an offline recognition stream")
-		}
-		s.Accept(rate, p.samples)
-		streams[i] = s
+		audio[i] = p.samples
 	}
-	rec.DecodeBatch(streams)
-
-	type rawResult struct {
-		text       string
-		tokens     []string
-		timestamps []float64
-	}
-	results := make([]rawResult, len(batch))
-	for i, s := range streams {
-		results[i].text, results[i].tokens, results[i].timestamps = s.Result()
-		s.Destroy()
+	results, err := rec.DecodeBatch(rate, audio)
+	if err != nil {
+		return nil, err
 	}
 
 	var segments []Segment
 	for i, p := range batch {
-		res := results[i]
+		var res decodeResult
+		if i < len(results) {
+			res = results[i]
+		}
 		// Qwen3 ASR now and then answers a whole piece of speech with a
 		// word or two of something else ("提纲"): a long piece with less
 		// than a letter a second is split at its quietest moment and its
 		// halves decoded again, which read it in full.
-		if seconds := float64(p.end-p.start) / float64(rate); seconds >= 6 && float64(letters(res.text)) < seconds {
+		if seconds := float64(p.end-p.start) / float64(rate); seconds >= 6 && float64(letters(res.Text)) < seconds {
 			third := (p.end - p.start) / 3
 			mid := -1
 			if p.voiced != nil {
@@ -228,7 +218,7 @@ func decodePieces(ctx context.Context, rec *native.OfflineRecognizer, rate int, 
 			}
 			continue
 		}
-		segments = append(segments, pieceSegments(p, rate, res.text, res.tokens, res.timestamps)...)
+		segments = append(segments, pieceSegments(p, rate, res.Text, res.Tokens, res.Stamps)...)
 		if done != nil && totalSamples > 0 {
 			done(min(1, float64(p.end)/float64(totalSamples)))
 		}
