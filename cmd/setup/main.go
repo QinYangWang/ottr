@@ -1,5 +1,6 @@
 // Command setup fetches what Ottr needs to build and run outside the app: the
-// sherpa-onnx native runtime for each platform it is built for. It exists so a
+// sherpa-onnx native runtime for each platform it is built for, and the Silero
+// VAD model live subtitles cut speech with, beside it. It exists so a
 // build pipeline gets the same files a person would install by hand, checked
 // against the pinned release, without a browser and without guessing URLs.
 //
@@ -74,9 +75,19 @@ func main() {
 			} else {
 				logf("%s: ok in %s", t, dir)
 			}
+			if err := asr.CheckVAD(dir); err != nil {
+				fmt.Println("missing:", err)
+				failed = true
+			}
 			continue
 		}
 		if err := asr.Install(ctx, rel, t, dir, *cache, *force, logf); err != nil {
+			fmt.Fprintf(os.Stderr, "setup: %s: %v\n", t, err)
+			failed = true
+		}
+		// Live subtitles cut speech at the pauses Silero VAD hears; the model is
+		// the same file on every platform, so it goes beside each one's libraries.
+		if err := asr.InstallVAD(ctx, dir, *cache, *force, logf); err != nil {
 			fmt.Fprintf(os.Stderr, "setup: %s: %v\n", t, err)
 			failed = true
 		}
@@ -141,11 +152,12 @@ Targets: %s
 
 The release installed by default is sherpa-onnx %s, the newest whose archives this
 build records; -version (or OTTR_SHERPA_VERSION) chooses another from %s.
-Every archive is checked against its recorded SHA-256. A pipeline usually runs:
+Silero VAD's model (%s) goes beside the libraries. Every file is checked
+against its recorded SHA-256. A pipeline usually runs:
 
     go run ./cmd/setup -platform all
     CGO_ENABLED=1 go tool mygo build -platform windows/amd64,darwin/arm64,linux/amd64
-`, strings.Join(mapTargets(asr.Targets()), ", "), asr.Current.Tag, strings.Join(asr.Supported(), ", "))
+`, strings.Join(mapTargets(asr.Targets()), ", "), asr.Current.Tag, strings.Join(asr.Supported(), ", "), asr.VADFile)
 }
 
 func mapTargets(ts []asr.Target) []string {

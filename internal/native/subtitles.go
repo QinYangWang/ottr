@@ -25,7 +25,7 @@ func (a *App) navModes(c *ui.Context, t *ui.Theme) {
 	// The recording page itself shows that a recording runs, and for how
 	// long; the sidebar only says where it is.
 	label, count := "Record", ""
-	if a.navMode(c, t, iconCircleDot, ui.Hex("#FF3B30"), label, count, free && a.recorderOpen && !a.subtitlesOpen, false) {
+	if a.navMode(c, t, iconCircleDot, ui.Hex("#FF3B30"), label, count, a.recordLit(), false) {
 		a.showRecorder()
 	}
 	if a.navMode(c, t, iconCaptions, ui.Hex("#007AFF"), "Live Subtitles", "", free && a.subtitlesOpen, false) {
@@ -82,13 +82,41 @@ func (a *App) showSubtitles() {
 	a.subtitlesOpen = true
 }
 
-// subtitleLine is what the overlay shows: the newest line and its translation.
-func (a *App) subtitleLine() (original, translated string) {
-	if len(a.late) == 0 {
-		return "", ""
+// subtitlePair is one line of the overlay and its translation.
+type subtitlePair struct{ original, translated string }
+
+// subtitleShown is how many lines the overlay shows: the one being spoken and
+// the one before it, so a line that ends as it is read is still there.
+const subtitleShown = 2
+
+// subtitleLines is what the overlay shows: the newest lines, oldest first,
+// each with its translation.
+func (a *App) subtitleLines() []subtitlePair {
+	var out []subtitlePair
+	for i := len(a.late) - 1; i >= 0 && len(out) < subtitleShown; i-- {
+		if line := a.late[i]; line.text != "" {
+			out = append([]subtitlePair{{line.text, a.liveTrans[line.utterance].translated}}, out...)
+		}
 	}
-	line := a.late[len(a.late)-1]
-	return line.text, a.liveTrans[line.utterance].translated
+	return out
+}
+
+// subtitleBlock is the overlay's lines, the older above the newer and
+// fainter, or Listening while there are none.
+func (a *App) subtitleBlock(c *ui.Context, lines []subtitlePair, shadow bool) {
+	if len(lines) == 0 {
+		a.subtitleText(c, "", "", shadow)
+		return
+	}
+	ui.Column(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+		for i, line := range lines {
+			block := ui.Column(c.Key(i - len(lines))).FillWidth().AlignItems(ui.Center)
+			if i < len(lines)-1 {
+				block.Opacity(0.6)
+			}
+			block.Children(func() { a.subtitleText(c, line.original, line.translated, shadow) })
+		}
+	})
 }
 
 // The overlay's text size range and its defaults: the original in white, the
@@ -99,6 +127,12 @@ const (
 	subOriginalDefault     = "#FFFFFF"
 	subTranslationDefault  = "#FFD60A"
 )
+
+// subStrokeColor outlines the overlay's glyphs; subStroke is how wide, for
+// text of size: half of it shows around each glyph.
+var subStrokeColor = ui.RGBA(0, 0, 0, 0.85)
+
+func subStroke(size float32) float32 { return max(3, size/6) }
 
 // subSwatches are the colours a line takes with one click; the hex field
 // beside them takes any other.
@@ -212,11 +246,12 @@ func (a *App) saveSubtitlePref(key, value string) {
 }
 
 // subtitleText is the overlay's two lines, set the same in the preview and in
-// the overlay window, in the size and colours chosen. Without the plate under
-// them (shadow) the lines cast a light shadow, to read over a bright picture.
+// the overlay window, in the size and colours chosen. Each glyph is outlined in
+// dark, to read over any picture; without the plate under them (shadow) the
+// lines cast a light shadow too.
 func (a *App) subtitleText(c *ui.Context, original, translated string, shadow bool) {
 	size, originalInk, translatedInk := a.subtitleStyle()
-	lines := ui.Column(c).FillWidth().Gap(4).AlignItems(ui.Center)
+	lines := ui.Column(c).FillWidth().Gap(4).AlignItems(ui.Center).TextStroke(subStroke(size), subStrokeColor)
 	if shadow {
 		lines.TextShadow(0, 1, 4, ui.RGBA(0, 0, 0, 0.6))
 	}
@@ -242,8 +277,14 @@ func (a *App) startSubtitles() {
 	}
 	a.late, a.liveWarn = nil, ""
 	a.restartLiveTranslation()
+	a.subGen++
+	gen := a.subGen
 	stop, err := a.Listen(a.speaker.ID, func(sub asr.LiveSubtitle) {
-		a.update(func() { a.reviseLive(sub) })
+		a.update(func() {
+			if gen == a.subGen && a.subtitling {
+				a.reviseLive(sub)
+			}
+		})
 	})
 	if err != nil {
 		a.subErr = strings.TrimSpace(err.Error())
@@ -253,12 +294,20 @@ func (a *App) startSubtitles() {
 	a.openOverlay()
 }
 
-// stopSubtitles stops listening and closes the overlay.
+// stopSubtitles stops listening and closes the overlay. What it heard goes
+// with it: the lines are the recording's live captions' too, and a recording
+// started next showed them, translations included, as its own.
 func (a *App) stopSubtitles() {
+	if !a.subtitling && a.subStop == nil {
+		return
+	}
+	a.subGen++
 	if a.subStop != nil {
 		a.subStop()
 	}
 	a.subStop, a.subtitling = nil, false
+	a.late, a.liveWarn = nil, ""
+	a.resetLiveTranslation()
 	a.closeOverlay()
 }
 
@@ -341,9 +390,9 @@ func (a *App) subtitleStart(c *ui.Context, t *ui.Theme) {
 // rest with their shadow, and on the plate while the pointer is over it.
 func (a *App) subtitlePreview(c *ui.Context, t *ui.Theme) {
 	a.subtitleStyle()
-	original, translated := a.subtitleLine()
-	if !a.subtitling && original == "" {
-		original, translated = "月にはね、うさぎがいるんだって。", a.tr("They say there's a rabbit living on the moon.")
+	lines := a.subtitleLines()
+	if !a.subtitling && len(lines) == 0 {
+		lines = []subtitlePair{{"月にはね、うさぎがいるんだって。", a.tr("They say there's a rabbit living on the moon.")}}
 	}
 	preview := ui.Column(c).Label(a.tr("Overlay preview")).FillWidth().MinHeight(200).Shrink(0).
 		Radius(kit.RadiusPanel).Clip().Gradient(ui.Hex("#1B2340"), ui.Hex("#3A2E48"), 180).
@@ -359,7 +408,7 @@ func (a *App) subtitlePreview(c *ui.Context, t *ui.Theme) {
 		if hovered {
 			plate.Background(overlayPlate)
 		}
-		plate.Children(func() { a.subtitleText(c, original, translated, !hovered) })
+		plate.Children(func() { a.subtitleBlock(c, lines, !hovered) })
 	})
 }
 

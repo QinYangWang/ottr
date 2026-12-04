@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"os"
 	"path/filepath"
@@ -480,7 +481,7 @@ func recordBitrate(width, height int) int {
 
 // Preview returns the latest JPEG frame of the active recording's preview, nil
 // before the first frame or when nothing records.
-func (r *Recorder) Preview() []byte {
+func (r *Recorder) Preview() *image.RGBA {
 	pv := r.previewOf()
 	if pv == nil {
 		return nil

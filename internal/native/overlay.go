@@ -96,6 +96,7 @@ func (a *App) openOverlay() {
 		BackgroundColor: "#00000000",
 		Content:         ui.View(a.overlayView),
 	})
+	toolWindow(w)
 	w.SetContentProtection(true)
 	w.SetIgnoreMouseEvents(true)
 	w.ShowInactive()
@@ -291,7 +292,7 @@ func (a *App) overlayView(c *ui.Context) {
 	a.subtitleStyle()
 	ww, wh := c.Size()
 	place := a.ov.place.clamped(ww, wh)
-	original, translated := a.subtitleLine()
+	lines := a.subtitleLines()
 	hover, peek := a.ov.hover && !a.subLocked, a.ov.peek && a.subLocked
 	width := place.width * ww
 	var hit, unlock ui.Rect
@@ -314,7 +315,7 @@ func (a *App) overlayView(c *ui.Context) {
 			plate.Background(overlayPlate).Border(1, ui.RGBA(255, 255, 255, 0.12))
 		}
 		plate.Children(func() {
-			a.subtitleText(c, original, translated, !hover)
+			a.subtitleBlock(c, lines, !hover)
 			if hover {
 				a.overlayHandles(c, ww, wh)
 			}

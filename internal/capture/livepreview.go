@@ -1,33 +1,29 @@
 package capture
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"image"
-	"image/jpeg"
+	"math"
 	"sync"
 	"time"
-
-	"golang.org/x/image/draw"
 )
 
 // previewFPS is how often the preview refreshes its picture. The 1600-pixel
 // source keeps text readable when a large desktop fits in the window.
 const (
-	previewFPS     = 5
-	previewWidth   = 1600
-	previewQuality = 90
+	previewFPS   = 5
+	previewWidth = 1600
 )
 
-// preview keeps the newest raw frame of a capture and encodes a JPEG from it at
+// preview keeps the newest raw frame of a capture and scales a picture from it at
 // a steady rate, so that capture, the window and the encoder never wait for
 // each other: a source that changes faster than the preview only makes the
 // preview skip frames.
 type preview struct {
 	mu     sync.Mutex
-	raw    Frame // the newest frame, nil before the first
-	jpeg   []byte
+	raw    Frame       // the newest frame, nil before the first
+	img    *image.RGBA // the newest picture, scaled; never changed once set
 	err    error
 	closed bool
 	stop   chan struct{}
@@ -82,23 +78,20 @@ func (p *preview) encodeLoop() {
 			continue
 		}
 		last = time.Now()
-		encoded, err := encodePreview(f)
-		if err != nil {
-			continue
-		}
+		img := scaleFrame(f, previewWidth)
 		p.mu.Lock()
 		if !p.closed {
-			p.jpeg = encoded
+			p.img = img
 		}
 		p.mu.Unlock()
 	}
 }
 
 // Frame returns the newest JPEG, or nil before the first one.
-func (p *preview) Frame() []byte {
+func (p *preview) Frame() *image.RGBA {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.jpeg
+	return p.img
 }
 
 func (p *preview) close() {
@@ -194,8 +187,9 @@ func (p *Previewer) fail(sourceID string, err error) {
 	p.err = err
 }
 
-// Frame returns the latest JPEG frame, or nil before the first one.
-func (p *Previewer) Frame() []byte {
+// Frame returns the latest picture, or nil before the first one. It is a new
+// image each time and never changes, so the window can show it as it is.
+func (p *Previewer) Frame() *image.RGBA {
 	p.mu.Lock()
 	pv := p.preview
 	p.mu.Unlock()
@@ -234,28 +228,74 @@ func (p *Previewer) stopLocked() {
 	p.cancel, p.preview, p.source, p.err = nil, nil, "", nil
 }
 
-// encodePreview scales a frame to the preview's width and writes it as JPEG. A
-// preview is a picture of the whole desktop, so it is scaled before encoding,
-// not after.
-func encodePreview(f Frame) ([]byte, error) {
-	img := scaleFrame(f, previewWidth)
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: previewQuality}); err != nil {
-		return nil, err
+// scaleFrame converts BGRA to RGBA and scales it to at most maxWidth,
+// averaging the source pixels each one covers so text stays readable. It never
+// enlarges: a small source is copied as it is.
+//
+// The preview used to copy the whole frame, scale it with x/image/draw's
+// Catmull-Rom (whose scratch buffer was 81 MB a 1440p frame), write a JPEG and
+// have the window decode it again, five times a second: that churn was most of
+// the memory an idle window held.
+func scaleFrame(f Frame, maxWidth int) *image.RGBA {
+	if f.Width <= maxWidth {
+		return rgbaOf(f)
 	}
-	return buf.Bytes(), nil
+	dst := image.NewRGBA(image.Rect(0, 0, maxWidth, max(1, f.Height*maxWidth/f.Width)))
+	shrinkBGRA(dst, f)
+	return dst
 }
 
-// scaleFrame converts BGRA to RGBA and scales it to at most maxWidth with a
-// high-quality filter so text stays readable. It never enlarges: a small
-// source is copied as it is.
-func scaleFrame(f Frame, maxWidth int) image.Image {
-	src := rgbaOf(f)
-	if f.Width <= maxWidth {
-		return src
+// tap is one source pixel of a destination pixel and its share of it.
+type tap struct {
+	at    int
+	share float32
+}
+
+// taps lists, for each of m destination pixels, the n source pixels it covers
+// and how much of each, a partly covered one at either end included.
+func taps(n, m int) [][]tap {
+	out := make([][]tap, m)
+	scale := float64(n) / float64(m)
+	for d := range out {
+		s0, s1 := float64(d)*scale, float64(d+1)*scale
+		for i := int(s0); i < n && float64(i) < s1; i++ {
+			if w := math.Min(s1, float64(i+1)) - math.Max(s0, float64(i)); w > 0 {
+				out[d] = append(out[d], tap{i, float32(w / scale)})
+			}
+		}
 	}
-	height := f.Height * maxWidth / f.Width
-	dst := image.NewRGBA(image.Rect(0, 0, maxWidth, height))
-	draw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Over, nil)
-	return dst
+	return out
+}
+
+// shrinkBGRA averages the BGRA frame into dst, smaller, as RGBA, a row of dst
+// at a time.
+func shrinkBGRA(dst *image.RGBA, f Frame) {
+	dw := dst.Rect.Dx()
+	xs, ys := taps(f.Width, dw), taps(f.Height, dst.Rect.Dy())
+	acc := make([]float32, dw*4)
+	for y, rows := range ys {
+		clear(acc)
+		for _, ty := range rows {
+			src := f.Data[ty.at*f.Width*4:]
+			for x, cols := range xs {
+				var b, g, r, a float32
+				for _, tx := range cols {
+					p := src[tx.at*4 : tx.at*4+4]
+					b += float32(p[0]) * tx.share
+					g += float32(p[1]) * tx.share
+					r += float32(p[2]) * tx.share
+					a += float32(p[3]) * tx.share
+				}
+				k := x * 4
+				acc[k] += r * ty.share
+				acc[k+1] += g * ty.share
+				acc[k+2] += b * ty.share
+				acc[k+3] += a * ty.share
+			}
+		}
+		out := dst.Pix[y*dst.Stride : y*dst.Stride+dw*4]
+		for k, v := range acc {
+			out[k] = uint8(min(255, v+0.5))
+		}
+	}
 }

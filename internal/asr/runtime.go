@@ -80,16 +80,7 @@ func (s *Service) ready() error {
 // it by hand puts it and what `go run` uses. Nothing on PATH is tried: a library
 // from there could be any build with any dependencies.
 func (s *Service) libraryCandidates() ([]string, string) {
-	var dirs []string
-	if res, err := mygo.App.Path(mygo.PathResources); err == nil {
-		dirs = append(dirs,
-			filepath.Join(res, "bin"),
-			filepath.Join(res, runtime.GOOS+"-"+runtime.GOARCH, "bin"),
-		)
-	}
-	if dir := s.models.BinDir(); dir != "" {
-		dirs = append(dirs, dir)
-	}
+	dirs := s.binDirs()
 	var paths []string
 	for _, dir := range dirs {
 		for _, name := range libraryNames {
@@ -103,4 +94,34 @@ func (s *Service) libraryCandidates() ([]string, string) {
 		return nil, "<userData>/bin"
 	}
 	return paths, strings.Join(dirs, " or ")
+}
+
+// binDirs are where the native files are looked for, best first: the app's
+// own resources, then the configured bin directory.
+func (s *Service) binDirs() []string {
+	var dirs []string
+	if res, err := mygo.App.Path(mygo.PathResources); err == nil {
+		dirs = append(dirs,
+			filepath.Join(res, "bin"),
+			filepath.Join(res, runtime.GOOS+"-"+runtime.GOARCH, "bin"),
+		)
+	}
+	if s.models != nil {
+		if dir := s.models.BinDir(); dir != "" {
+			dirs = append(dirs, dir)
+		}
+	}
+	return dirs
+}
+
+// VADModel is Silero VAD's model where the libraries are looked for, or ""
+// when it is not installed: live subtitles then tell pauses by loudness.
+func (s *Service) VADModel() string {
+	for _, dir := range s.binDirs() {
+		p := filepath.Join(dir, VADFile)
+		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Size() > 0 {
+			return p
+		}
+	}
+	return ""
 }

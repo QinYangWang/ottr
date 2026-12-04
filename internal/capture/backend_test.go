@@ -1,12 +1,10 @@
 package capture
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"image"
-	"image/jpeg"
 	"io"
 	"sync"
 	"sync/atomic"
@@ -187,18 +185,17 @@ func TestRecorderPauseState(t *testing.T) {
 	}
 }
 
-func TestPreviewEncodesJPEG(t *testing.T) {
+// The preview is the frame scaled to its width, in RGBA: red and blue come
+// out where the BGRA frame had them.
+func TestPreviewScalesFrames(t *testing.T) {
 	f := syntheticFrame(1920, 1080, 0)
-	data, err := encodePreview(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	img, err := jpeg.Decode(bytes.NewReader(data))
-	if err != nil {
-		t.Fatalf("not a JPEG: %v", err)
-	}
+	img := scaleFrame(f, previewWidth)
 	if b := img.Bounds(); b.Dx() != previewWidth || b.Dy() != 1080*previewWidth/1920 {
 		t.Errorf("preview is %v", b)
+	}
+	// The synthetic frame's red (BGRA byte 2) is 0x30 everywhere.
+	if r := img.Pix[0]; r < 0x2c || r > 0x34 {
+		t.Errorf("red is %#x, want about 0x30: the channels are swapped", r)
 	}
 	p := newPreview()
 	defer p.close()
@@ -206,12 +203,12 @@ func TestPreviewEncodesJPEG(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for p.Frame() == nil {
 		if time.Now().After(deadline) {
-			t.Fatal("the preview never encoded a frame")
+			t.Fatal("the preview never made a picture")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !bytes.HasPrefix(p.Frame(), []byte{0xFF, 0xD8}) {
-		t.Error("the preview frame is not a JPEG")
+	if p.Frame().Bounds().Dx() != previewWidth {
+		t.Errorf("the preview picture is %v", p.Frame().Bounds())
 	}
 }
 

@@ -1,7 +1,6 @@
 package native
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"image"
@@ -724,6 +723,7 @@ func (a *App) startRecording() {
 			st := a.Rec.State()
 			a.recording, a.startedAt = st.Recording, st.StartedAt
 			a.late, a.preview = nil, nil
+			a.resetLiveTranslation()
 			a.err = ""
 		})
 	}()
@@ -851,20 +851,18 @@ func (a *App) grabPreview() {
 	if time.Since(a.previewAt) < 200*time.Millisecond {
 		return
 	}
-	var frame []byte
+	var img *image.RGBA
 	if a.recording {
-		frame = a.Rec.Preview()
+		img = a.Rec.Preview()
 	} else if a.Preview != nil {
-		frame = a.Preview.Frame()
+		img = a.Preview.Frame()
 	}
-	if len(frame) == 0 {
+	// The picture is new each time it changes and never changes after, so
+	// the bitmap takes it as it is; the same one again is shown already.
+	if img == nil || img == a.previewImg && a.preview != nil {
 		return
 	}
-	img, _, err := image.Decode(bytes.NewReader(frame))
-	if err != nil {
-		return
-	}
-	a.previewAt = time.Now()
+	a.previewAt, a.previewImg = time.Now(), img
 	w, h := img.Bounds().Dx(), img.Bounds().Dy()
 	if a.preview == nil || w != a.previewW || h != a.previewH {
 		// A new source, or a new recording: the size may have changed.

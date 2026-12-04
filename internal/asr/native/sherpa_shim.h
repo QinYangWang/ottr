@@ -76,6 +76,16 @@ const float *sherpa_speaker_embedding(const char *model,
                                       const float *samples, int32_t n,
                                       int32_t *out_dim);
 
+// --- voice activity detection (Silero VAD), used to cut live audio at pauses.
+// The detector keeps no speech segments: sherpa_vad_accept drops them as it
+// goes, and only whether voice is heard now is read.
+const void *sherpa_vad_create(const char *model, float threshold,
+                              float min_silence, float min_speech,
+                              int32_t window, int32_t num_threads);
+void sherpa_vad_destroy(const void *vad);
+void sherpa_vad_accept(const void *vad, const float *samples, int32_t n);
+int32_t sherpa_vad_detected(const void *vad);
+
 void sherpa_free(void *p);
 
 #ifdef __cplusplus

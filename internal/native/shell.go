@@ -236,8 +236,7 @@ func navLabel(c *ui.Context, t *ui.Theme, text string) {
 
 // navFilter is one library view in the sidebar.
 func (a *App) navFilter(c *ui.Context, t *ui.Theme, icon *ui.SVG, label, filter string) {
-	_, detail := a.current()
-	on := !a.settingsOpen && !a.recorderOpen && !a.subtitlesOpen && !detail && a.filter == filter
+	on := a.libraryLit(filter)
 	if a.navRow(c, t, icon, label, strconv.Itoa(a.countOf(filter)), on, false) {
 		a.closeSettings()
 		a.subtitlesOpen = false
@@ -484,10 +483,9 @@ func (a *App) windowButtons(c *ui.Context, t *ui.Theme) {
 func (a *App) railSidebar(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
 	free := !a.settingsOpen
-	_, detail := a.current()
 	ui.Column(c).Width(railWidth).Shrink(0).Padding(10, 0, 12, 0).Gap(6).AlignItems(ui.Center).
 		Background(p.Window).BorderWidth(0, 1, 0, 0).BorderColor(p.Separator).Children(func() {
-		if a.railButton(c, t, railRecord, "Record", false, free && !a.subtitlesOpen && (a.recorderOpen || detail)) {
+		if a.railButton(c, t, railRecord, "Record", false, a.recordLit()) {
 			a.showRecorder()
 		}
 		if a.railButton(c, t, railSubtitles, "Live Subtitles", false, free && a.subtitlesOpen) {
@@ -496,7 +494,7 @@ func (a *App) railSidebar(c *ui.Context, t *ui.Theme) {
 		a.railButton(c, t, railPractice, "Practice", true, false)
 		a.railButton(c, t, railMic, "Virtual Mic", true, false)
 		ui.Box(c).Width(24).Height(1).Margin(4, 0).Background(p.Separator2)
-		if a.railButton(c, t, railLibrary, "All Media", false, free && !a.subtitlesOpen && !a.recorderOpen && !detail) {
+		if a.railButton(c, t, railLibrary, "All Media", false, a.libraryLit(a.filter)) {
 			a.closeSettings()
 			a.closeDetail()
 			a.subtitlesOpen, a.recorderOpen = false, false
@@ -631,4 +629,18 @@ func (a *App) shortDate(at time.Time) string {
 		return at.Format("15:04")
 	}
 	return at.Format("01/02")
+}
+
+// recordLit and libraryLit say what the sidebar and the rail light: Record
+// while the recorder is the page, and the library view (filter) otherwise. A
+// media item's page is the library's, whichever page opened it: playing a
+// recording opened from the recorder lit Record.
+func (a *App) recordLit() bool {
+	_, detail := a.current()
+	return !a.settingsOpen && !a.subtitlesOpen && a.recorderOpen && !detail
+}
+
+func (a *App) libraryLit(filter string) bool {
+	_, detail := a.current()
+	return !a.settingsOpen && !a.subtitlesOpen && (detail || !a.recorderOpen) && a.filter == filter
 }

@@ -177,6 +177,24 @@ version's own binaries link against, so a packaged app is self-contained:
 `onnxruntime_providers_shared.dll` on Windows, and the `libsherpa-onnx-c-api` /
 `libonnxruntime` pair elsewhere.
 
+## Silero VAD
+
+Live subtitles end a line where the speaker pauses, and tell where that is with
+[Silero VAD](https://github.com/snakers4/silero-vad) (MIT): loudness alone hears
+no pause under music, and every line then ran to the 12 s limit. The model is
+one file, `silero_vad.onnx`, and it ships with the app as the libraries do:
+`cmd/setup` puts it beside them in `resources/<os>-<arch>/bin`, and
+`Service.VADModel` looks for it in the same folders as the library, in the same
+order (a hand install goes in `%APPDATA%\Ottr\bin`). Without it live subtitles
+still work, telling pauses by loudness.
+
+| File | Source | Size | SHA-256 |
+|---|---|---|---|
+| `silero_vad.onnx` | sherpa-onnx `asr-models` release | 643,854 bytes | `9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6` |
+
+The digest is in `vadAsset` (`internal/asr/nativeassets.go`); `go run
+./cmd/setup -check` fails while the file is missing.
+
 ## Model validation
 
 `FindASRModel` scans each candidate directory (configured models dir, then

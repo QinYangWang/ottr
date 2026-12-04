@@ -208,3 +208,33 @@ func TestLongSingleSamplePlays(t *testing.T) {
 		t.Fatalf("the player says the file is %v, the writer said %d ms", got, info.DurationMs)
 	}
 }
+
+// An audio-only file whose sound the Go decoders refuse (HE-AAC) plays in the
+// system's engine instead of failing. No encoder here writes HE-AAC, so the
+// file is the tester's: OTTR_TEST_HEAAC_AUDIO=<an .m4a with HE-AAC sound>.
+func TestHEAACAudioPlaysInTheSystemEngine(t *testing.T) {
+	path := os.Getenv("OTTR_TEST_HEAAC_AUDIO")
+	if path == "" {
+		t.Skip("set OTTR_TEST_HEAAC_AUDIO to an .m4a with HE-AAC sound")
+	}
+	a, id, db := newTestAppDB(t)
+	if _, err := db.Exec(`UPDATE media SET path = ?, duration_ms = 10000, has_video = 0, has_audio = 1 WHERE id = ?`,
+		path, id); err != nil {
+		t.Fatal(err)
+	}
+	a.reload()
+	m, _ := a.byID(id)
+	a.muted = true
+	tt := ui.NewTester(a.view, 1100, 720)
+	defer a.closePlayback()
+	a.openDetail(id)
+	tt.Frame()
+	a.openPlayback(m)
+	drawUntil(t, tt, "a player", func() bool {
+		return a.playback.err != "" || a.playback.video != nil && a.playback.video.Playing()
+	})
+	if a.playback.err != "" {
+		t.Fatalf("HE-AAC did not play: %s", a.playback.err)
+	}
+	drawUntil(t, tt, "the position to move", func() bool { return a.playbackPosition(m) > 0 })
+}

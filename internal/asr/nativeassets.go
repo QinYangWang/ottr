@@ -393,3 +393,51 @@ func joinTargets(ts []Target) string {
 	}
 	return strings.Join(names, ", ")
 }
+
+// VADFile is Silero VAD's model, which live subtitles cut speech with. It is
+// installed beside the libraries, and found there (Service.VADModel): it ships
+// with the app as they do, and a missing one only means pauses are told by
+// loudness.
+const VADFile = "silero_vad.onnx"
+
+// vadAsset is the pinned model, from sherpa-onnx's asr-models release: 643,854
+// bytes, MIT. A var only so a test can serve other bytes.
+var vadAsset = struct {
+	tag string
+	asset
+}{"asr-models", asset{VADFile, "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"}}
+
+// InstallVAD downloads Silero VAD's model into dir, checked against its
+// SHA-256, and leaves one already there alone unless force is set.
+func InstallVAD(ctx context.Context, dir, cacheDir string, force bool, logf func(string, ...any)) error {
+	dest := filepath.Join(dir, VADFile)
+	if st, err := os.Stat(dest); err == nil && st.Size() > 0 && !force {
+		logf("%s: already installed in %s", VADFile, dir)
+		return nil
+	}
+	path, err := cached(ctx, vadAsset.tag, vadAsset.asset, cacheDir, logf)
+	if err != nil {
+		return err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	if err := writeFile(dest, f); err != nil {
+		return err
+	}
+	logf("%s: installed in %s", VADFile, dir)
+	return nil
+}
+
+// CheckVAD says whether dir holds Silero VAD's model.
+func CheckVAD(dir string) error {
+	if st, err := os.Stat(filepath.Join(dir, VADFile)); err != nil || st.Size() == 0 {
+		return fmt.Errorf("%s missing from %s", VADFile, dir)
+	}
+	return nil
+}
