@@ -100,3 +100,38 @@ func TestPruneThumbnailsBoundsCache(t *testing.T) {
 		t.Fatal("overflow thumbnail beyond maxCachedThumbs was not pruned")
 	}
 }
+
+func TestPlayButtonClickWithPoster(t *testing.T) {
+	a, id := newTestApp(t)
+	a.openDetail(id)
+	a.posterID = id
+	a.poster = ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 16, 16)))
+	tt := ui.NewTester(a.view, 1100, 720)
+	tt.Frame()
+	if err := tt.Click("Play"); err != nil {
+		t.Fatalf("click with poster: %v", err)
+	}
+	if !a.playback.loading && a.playback.err == "" && a.playback.video == nil {
+		t.Fatalf("click with poster did not start playback")
+	}
+}
+
+func TestPlayButtonClickAcrossPosterLoad(t *testing.T) {
+	a, id := newTestApp(t)
+	a.openDetail(id)
+	a.posterID = id
+	a.poster = nil
+	tt := ui.NewTester(a.view, 1100, 720)
+	tt.Frame()
+	r, ok := tt.Find("Play")
+	if !ok {
+		t.Fatal("no Play button")
+	}
+	tt.Press(r.X+r.W/2, r.Y+r.H/2)
+	// Simulate ensurePoster completing between PointerDown and PointerUp.
+	a.poster = ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 16, 16)))
+	tt.Release(r.X+r.W/2, r.Y+r.H/2)
+	if !a.playback.loading && a.playback.err == "" && a.playback.video == nil {
+		t.Fatalf("click across poster load did not start playback")
+	}
+}

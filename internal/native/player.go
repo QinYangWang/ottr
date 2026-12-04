@@ -308,7 +308,7 @@ func (a *App) playerSurface(c *ui.Context, t *ui.Theme, m library.Media, full bo
 			if picture != nil {
 				ui.Image(c, picture).Fit(ui.Contain).Fill()
 			}
-			play := ui.ButtonBase(c).Label(a.tr("Play")).Tooltip(a.tr("Play in Ottr")).Size(56, 56).
+			play := ui.ButtonBase(c).Key("stage-play").Label(a.tr("Play")).Tooltip(a.tr("Play in Ottr")).Size(56, 56).
 				Radius(28).Center().Background(ui.RGBA(255, 255, 255, 0.14)).Cursor(ui.CursorPointer)
 			if picture != nil {
 				play.Attach(ui.AnchorCenter, ui.AnchorCenter)
