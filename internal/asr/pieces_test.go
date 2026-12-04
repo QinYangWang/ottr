@@ -112,13 +112,13 @@ func TestPieceCutterMatchesOfflinePieces(t *testing.T) {
 }
 
 func TestASRThreadsAndBatchSize(t *testing.T) {
-	cases := [][2]int{{1, 2}, {2, 2}, {4, 3}, {8, 6}, {12, 8}, {32, 8}}
+	cases := [][2]int{{1, 2}, {2, 2}, {4, 2}, {8, 4}, {12, 6}, {32, 6}}
 	for _, tc := range cases {
 		if got := asrThreadsFor(tc[0]); got != tc[1] {
 			t.Errorf("asrThreadsFor(%d) = %d, want %d", tc[0], got, tc[1])
 		}
 	}
-	diarCases := [][2]int{{1, 2}, {2, 2}, {4, 2}, {8, 4}, {12, 6}, {32, 6}}
+	diarCases := [][2]int{{1, 2}, {2, 2}, {4, 2}, {8, 2}, {12, 4}, {32, 4}}
 	for _, tc := range diarCases {
 		if got := diarizeThreadsFor(tc[0]); got != tc[1] {
 			t.Errorf("diarizeThreadsFor(%d) = %d, want %d", tc[0], got, tc[1])
