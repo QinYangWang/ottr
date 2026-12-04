@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"runtime/debug"
 	"strconv"
 	"sync"
 	"time"
@@ -334,6 +335,19 @@ func (a *App) Begin(win *mygo.Window) {
 		// The system can end full screen itself (a gesture, another app):
 		// the page comes back with it.
 		win.OnLeaveFullScreen(func() { a.update(func() { a.videoFull = false }) })
+		// Minimizing or hiding the window pauses live preview capture and
+		// audio monitors so background idle stays near 0% CPU and low RAM.
+		pause := func() {
+			a.update(func() {
+				a.syncPreview()
+				a.syncAudioMonitors()
+			})
+		}
+		resume := func() { a.update(func() {}) }
+		win.OnMinimize(pause)
+		win.OnHide(pause)
+		win.OnShow(resume)
+		win.OnFocus(resume)
 	}
 	a.trLang = "en"
 	if a.Prefs != nil {
@@ -358,18 +372,52 @@ func (a *App) Begin(win *mygo.Window) {
 	} else {
 		a.sources = srcs
 		a.pickSource()
-		a.showPreview()
+		a.syncPreview()
 	}
 }
 
-// showPreview draws the source chosen, so that what will be recorded is visible
-// before it is.
-func (a *App) showPreview() {
-	if a.Preview == nil || a.sourceID == "" {
+// previewVisible reports whether the live capture preview is currently drawn
+// on screen. Capture only runs while it is visible: other pages (All Media,
+// media details, Settings, Live Subtitles) and a minimized window hold zero
+// capture streams and zero periodic preview timers.
+func (a *App) previewVisible() bool {
+	if a.recording || a.busy {
+		return false
+	}
+	if a.win != nil && (a.win.IsMinimized() || !a.win.IsVisible()) {
+		return false
+	}
+	_, detail := a.current()
+	return a.recorderOpen && !a.onboarding && !a.settingsOpen && !a.subtitlesOpen && !detail
+}
+
+// syncPreview starts or stops background desktop capture so it runs only while
+// New Recording is visible. Stopping releases the capture stream and drops the
+// cached preview bitmap so OS memory is returned promptly.
+func (a *App) syncPreview() {
+	if a.Preview == nil {
+		return
+	}
+	if !a.previewVisible() || a.sourceID == "" {
+		wasActive := a.Preview.Active()
+		if wasActive {
+			a.Preview.Stop()
+		}
+		if a.preview != nil || a.previewImg != nil {
+			a.preview, a.previewImg, a.previewW, a.previewH = nil, nil, 0, 0
+		}
+		if wasActive {
+			go debug.FreeOSMemory()
+		}
 		return
 	}
 	a.previewErr = ""
 	a.Preview.Show(a.sourceID)
+}
+
+// showPreview draws the source chosen when New Recording is visible.
+func (a *App) showPreview() {
+	a.syncPreview()
 }
 
 // Window sizes and the breakpoints of the layout (docs/design/README.md).
@@ -438,6 +486,7 @@ func (a *App) frame(c *ui.Context, t *ui.Theme) {
 	width, _ := c.Size()
 	layout := layoutOf(width)
 	a.syncAudioMonitors()
+	a.syncPreview()
 	if m, detail := a.current(); a.videoFull && detail {
 		a.fullScreenPlayer(c, t, m)
 		a.dialogs(c, t)
@@ -592,10 +641,9 @@ func (a *App) mirror(c *ui.Context) {
 		a.recordingPaused, a.pauseStarted, a.pausedTotal = false, time.Time{}, 0
 	}
 	if !a.recording {
-		// The source is live, so that what will be recorded is visible before
-		// it is. The previewer captures a handful of frames a second itself,
-		// and draws no pointer of its own.
-		if a.Preview != nil {
+		// The source is live only while New Recording is visible; other pages
+		// and a minimized window schedule no periodic redraws.
+		if a.Preview != nil && a.previewVisible() {
 			a.previewErr = ""
 			if err := a.Preview.Err(); err != nil {
 				a.previewErr = err.Error()

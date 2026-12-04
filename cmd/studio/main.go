@@ -3,8 +3,10 @@ package main
 
 import (
 	"log"
+	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 
 	"github.com/egoist/mygo"
 
@@ -23,6 +25,9 @@ import (
 func main() {
 	if asr.MaybeRunWorker() {
 		return
+	}
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(50)
 	}
 	mygo.App.SetName("Ottr")
 
