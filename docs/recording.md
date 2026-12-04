@@ -13,7 +13,9 @@ and the plan for macOS and Linux, are under [Status](#status) and
 ## Why this design
 
 Governed by: [ADR-0002](adr/ADR-0002-keep-all-media-work-in-process-with-no-ffmpeg.md)
-(no FFmpeg, in process). What comes next is argued in
+(no FFmpeg, in process) and [ADR-0004](adr/ADR-0004-adopt-obs-style-gpu-resident-recording-pipeline-with-hardware-h-264-encoding.md)
+(OBS-style GPU-resident recording pipeline with hardware D3D11 H.264 MFT and
+automatic software fallback). What comes next is argued in
 [research.md#recording-pipeline-next](research.md#recording-pipeline-next).
 
 - **Video** comes from Windows Graphics Capture, which records a display or a
