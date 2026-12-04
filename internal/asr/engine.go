@@ -148,6 +148,15 @@ func recognizeOffline(ctx context.Context, pool *recognizers, mdl models.ASRMode
 // speech pieces on the fly with pieceCutter, and decodes them in batches — no
 // temporary WAV file and no full-file sample buffer in memory.
 func recognizeMediaStream(ctx context.Context, pool *recognizers, mdl models.ASRModel, mediaPath string, durationMs int64, vad string, done func(float64)) ([]Segment, error) {
+	totalSamples := int(durationMs * 16000 / 1000)
+	return recognizePCMStream(ctx, pool, mdl, totalSamples, vad, func(onChunk func([]float32) error) error {
+		return decodePCM(ctx, mediaPath, onChunk)
+	}, done)
+}
+
+// recognizePCMStream feeds 16 kHz mono float32 chunks from feed into
+// pieceCutter and decodes them in batches with O(1) memory in the caller.
+func recognizePCMStream(ctx context.Context, pool *recognizers, mdl models.ASRModel, totalSamples int, vad string, feed func(func([]float32) error) error, done func(float64)) ([]Segment, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -161,7 +170,6 @@ func recognizeMediaStream(ctx context.Context, pool *recognizers, mdl models.ASR
 	defer cutter.close()
 
 	const rate = 16000
-	totalSamples := int(durationMs * rate / 1000)
 	batchSize := offlineBatchSize(mdl.Kind)
 	retrySparse := mdl.Kind == models.KindQwen3ASR
 	pending := make([]audioPiece, 0, batchSize)
@@ -191,7 +199,7 @@ func recognizeMediaStream(ctx context.Context, pool *recognizers, mdl models.ASR
 		return nil
 	}
 
-	if err := decodePCM(ctx, mediaPath, func(chunk []float32) error {
+	if err := feed(func(chunk []float32) error {
 		return cutter.feed(chunk, onPiece)
 	}); err != nil {
 		return nil, err

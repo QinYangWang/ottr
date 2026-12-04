@@ -1,9 +1,11 @@
 package asr
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"math"
+	"os"
 	"sort"
 	"strings"
 
@@ -46,9 +48,70 @@ func (s *Service) diarizeFor(libPath string, samples []float32) (diarization, er
 	return diarization{ranges: ranges, embedding: embedding}, nil
 }
 
+// diarizeFile runs the local diarizer on a temporary raw float32 PCM file.
+// In worker mode, only the file path is sent over RPC so the main process
+// neither holds nor pipes the full recording's PCM. Cancelling ctx terminates
+// the ephemeral worker promptly so the temp file can be removed on Windows.
+func (s *Service) diarizeFile(ctx context.Context, libPath, pcmPath string) (diarization, error) {
+	segmentation, embedding, err := s.models.DiarizationModels()
+	if err != nil {
+		return diarization{}, nil
+	}
+	var ranges []native.SpeakerSegment
+	threads := diarizeThreads()
+	if workerSupported.Load() && libPath != "" {
+		w, err := startWorker()
+		if err != nil {
+			return diarization{}, err
+		}
+		stop := context.AfterFunc(ctx, w.close)
+		defer func() {
+			stop()
+			w.close()
+		}()
+		ranges, err = w.diarizeFile(libPath, segmentation, embedding, pcmPath, threads)
+		if err != nil {
+			return diarization{}, err
+		}
+	} else {
+		samples, err := readPCMFloat32File(pcmPath)
+		if err != nil {
+			return diarization{}, err
+		}
+		ranges, err = native.Diarize(segmentation, embedding, samples, threads)
+		if err != nil {
+			return diarization{}, err
+		}
+	}
+	return diarization{ranges: ranges, embedding: embedding}, nil
+}
+
+// assignSpeakersFromFile labels subtitles locally, then maps each cluster to
+// the persistent speaker library by reading at most 20 s of audio per speaker
+// from pcmPath via ReadAt.
+func (s *Service) assignSpeakersFromFile(libPath, pcmPath string, totalSamples int64, d diarization, segments []Segment) ([]Segment, error) {
+	if len(segments) == 0 || len(d.ranges) == 0 {
+		return segments, nil
+	}
+	f, err := os.Open(pcmPath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return s.assignSpeakersWith(libPath, d, segments, func(ranges []native.SpeakerSegment, speaker int) ([]float32, error) {
+		return collectSpeakerAudioFromFile(f, totalSamples, ranges, speaker)
+	})
+}
+
 // assignSpeakers labels subtitles locally, then maps each cluster to the
 // persistent speaker library using its embedding.
 func (s *Service) assignSpeakers(libPath string, samples []float32, d diarization, segments []Segment) ([]Segment, error) {
+	return s.assignSpeakersWith(libPath, d, segments, func(ranges []native.SpeakerSegment, speaker int) ([]float32, error) {
+		return collectSpeakerAudio(samples, ranges, speaker), nil
+	})
+}
+
+func (s *Service) assignSpeakersWith(libPath string, d diarization, segments []Segment, collect func([]native.SpeakerSegment, int) ([]float32, error)) ([]Segment, error) {
 	if len(segments) == 0 || len(d.ranges) == 0 {
 		return segments, nil
 	}
@@ -85,7 +148,11 @@ func (s *Service) assignSpeakers(libPath string, samples []float32, d diarizatio
 			continue
 		}
 		seen[local] = true
-		vector, err := speakerVector(embedWorker, localEx, libPath, d.embedding, samples, ranges, local, threads)
+		audio, err := collect(ranges, local)
+		if err != nil {
+			return nil, err
+		}
+		vector, err := speakerVectorFromAudio(embedWorker, localEx, libPath, d.embedding, audio, local, threads)
 		if err != nil {
 			return nil, err
 		}
@@ -160,8 +227,7 @@ func collectSpeakerAudio(samples []float32, ranges []native.SpeakerSegment, spea
 	return audio
 }
 
-func speakerVector(w *workerClient, ex *native.SpeakerExtractor, libPath, model string, samples []float32, ranges []native.SpeakerSegment, speaker, threads int) ([]float32, error) {
-	audio := collectSpeakerAudio(samples, ranges, speaker)
+func speakerVectorFromAudio(w *workerClient, ex *native.SpeakerExtractor, libPath, model string, audio []float32, speaker, threads int) ([]float32, error) {
 	if len(audio) == 0 {
 		return nil, fmt.Errorf("speaker %d has no audio", speaker+1)
 	}
