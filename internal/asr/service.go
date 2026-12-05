@@ -40,17 +40,29 @@ type Service struct {
 	rtMu      sync.Mutex
 	rtCache   Runtime
 	pool      recognizers
+	livePool  recognizers
 }
 
 // Close releases any pooled recognizer or worker subprocess so all native
 // memory is returned to the OS.
 func (s *Service) Close() {
 	s.pool.release()
+	s.livePool.release()
 }
 
 // NewService creates a transcription service.
 func NewService(lib *library.Service, mm *models.Manager, js *jobs.Service) *Service {
-	return &Service{lib: lib, models: mm, jobs: js}
+	return &Service{
+		lib:      lib,
+		models:   mm,
+		jobs:     js,
+		livePool: recognizers{threads: liveThreads()},
+	}
+}
+
+func (s *Service) setLibPath(path string) {
+	s.pool.setLibPath(path)
+	s.livePool.setLibPath(path)
 }
 
 // Open connects the service to the database.

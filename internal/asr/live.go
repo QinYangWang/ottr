@@ -247,10 +247,11 @@ type streamer struct {
 	published  LiveSubtitle
 }
 
-// newStreamer borrows a recognizer from the service pool: the full pass over the
-// same recording borrows the same one instead of loading the model again.
+// newStreamer borrows a recognizer from the dedicated live pool (2 threads,
+// isolated from offline transcription) so live subtitles and recording preview
+// captions share one lean worker without competing with background offline jobs.
 func (s *Service) newStreamer(mdl models.ASRModel) (*streamer, error) {
-	rec, give, err := s.pool.borrow(mdl)
+	rec, give, err := s.livePool.borrow(mdl)
 	if err != nil {
 		return nil, fmt.Errorf("sherpa-onnx could not load the model in %s: %w", mdl.Dir, err)
 	}
@@ -262,7 +263,7 @@ func (s *Service) newStreamer(mdl models.ASRModel) (*streamer, error) {
 		// still decides when a pause ends a line. A threshold of 0.6 rather
 		// than Silero's 0.5 cut lines under loud music a third more often
 		// and changed nothing over speech alone (0.7 was later and worse).
-		if vad := s.pool.openVAD(path); vad != nil {
+		if vad := s.livePool.openVAD(path); vad != nil {
 			st.voice = func(w []float32) bool {
 				if speech, err := vad.Accept(w); err == nil && len(speech) > 0 {
 					return speech[0]

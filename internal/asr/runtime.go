@@ -57,7 +57,7 @@ func (s *Service) RuntimeStatus() Runtime {
 		if cached.OK() {
 			for _, p := range paths {
 				if p == cached.Path {
-					s.pool.setLibPath(cached.Path)
+					s.setLibPath(cached.Path)
 					setDefaultWorkerLib(cached.Path)
 					return cached
 				}
@@ -82,7 +82,7 @@ func (s *Service) RuntimeStatus() Runtime {
 			s.rtMu.Lock()
 			s.rtCache = rt
 			s.rtMu.Unlock()
-			s.pool.setLibPath(p)
+			s.setLibPath(p)
 			setDefaultWorkerLib(p)
 			return rt
 		}
@@ -115,7 +115,7 @@ func (s *Service) readyLib() (string, error) {
 	if !rt.OK() {
 		return "", errors.New(rt.Err)
 	}
-	s.pool.setLibPath(rt.Path)
+	s.setLibPath(rt.Path)
 	return rt.Path, nil
 }
 
