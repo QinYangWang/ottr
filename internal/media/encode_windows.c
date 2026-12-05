@@ -799,7 +799,7 @@ static int open_hardware_h264(struct ottr_h264 *e)
 	bgra_desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
 	bgra_desc.SampleDesc.Count = 1;
 	bgra_desc.Usage = D3D11_USAGE_DEFAULT;
-	bgra_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+	bgra_desc.BindFlags = 0;
 	if (failed(hr = ID3D11Device_CreateTexture2D(e->d3d_dev, &bgra_desc, NULL, &e->bgra_tex)) || !e->bgra_tex) {
 		fail_step = "CreateTexture2D(BGRA)";
 		goto fail_acts;
