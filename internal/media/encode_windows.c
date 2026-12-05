@@ -21,9 +21,9 @@
 #define OTTR_MF_E_NO_EVENTS_AVAILABLE ((HRESULT)0xC00D3E80L)
 
 #define OTTR_MF_EVENT_FLAG_NO_WAIT 0x00000001
-#define OTTR_METransformNeedInput 600
-#define OTTR_METransformHaveOutput 601
-#define OTTR_METransformDrainComplete 602
+#define OTTR_METransformNeedInput 601
+#define OTTR_METransformHaveOutput 602
+#define OTTR_METransformDrainComplete 603
 #define OTTR_MFT_ENUM_FLAG_HARDWARE 0x00000004
 #define OTTR_MFT_ENUM_FLAG_SORTANDFILTER 0x00000040
 #define OTTR_MFT_MESSAGE_SET_D3D_MANAGER 0x00000002
