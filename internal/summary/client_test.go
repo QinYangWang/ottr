@@ -173,3 +173,27 @@ func TestSummaryAsksToThinkAsSaved(t *testing.T) {
 		t.Errorf("reasoning_effort sent: %v", bodies)
 	}
 }
+
+func TestChapterAndHighlightUnmarshalSnakeAndCamelStartMs(t *testing.T) {
+	raw := `{
+		"overview": "o",
+		"chapters": [
+			{"start_ms": 12500, "title": "Snake", "summary": "s1"},
+			{"startMs": 45000, "title": "Camel", "summary": "s2"}
+		],
+		"highlights": [
+			{"start_ms": 9100, "note": "n1"},
+			{"startMs": 30200, "note": "n2"}
+		]
+	}`
+	var got llmSummaryResponse
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(got.Chapters) != 2 || got.Chapters[0].StartMs != 12500 || got.Chapters[1].StartMs != 45000 {
+		t.Fatalf("unexpected chapters: %+v", got.Chapters)
+	}
+	if len(got.Highlights) != 2 || got.Highlights[0].StartMs != 9100 || got.Highlights[1].StartMs != 30200 {
+		t.Fatalf("unexpected highlights: %+v", got.Highlights)
+	}
+}
