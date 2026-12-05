@@ -39,14 +39,29 @@ func voicedWindows(samples []float32, vadPath string) []bool {
 	return voicedWindowsWithVAD(samples, vad)
 }
 
+// vadChunkWindows caps each VAD worker IPC frame to ~60 s of 16 kHz audio
+// (~3.8 MB) so hour-long recordings never allocate a 200 MB copy in the worker.
+const vadChunkWindows = (60 * 16000) / liveWindow
+
 func voicedWindowsWithVAD(samples []float32, vad voiceDetector) []bool {
 	n := len(samples) / liveWindow
 	if n == 0 {
 		return nil
 	}
 	if vad != nil {
-		if speech, err := vad.Accept(samples[:n*liveWindow]); err == nil && len(speech) == n {
-			return speech
+		out := make([]bool, 0, n)
+		ok := true
+		for off := 0; off < n; off += vadChunkWindows {
+			take := min(vadChunkWindows, n-off)
+			speech, err := vad.Accept(samples[off*liveWindow : (off+take)*liveWindow])
+			if err != nil || len(speech) != take {
+				ok = false
+				break
+			}
+			out = append(out, speech...)
+		}
+		if ok && len(out) == n {
+			return out
 		}
 	}
 	out := make([]bool, n)

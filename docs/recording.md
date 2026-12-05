@@ -13,7 +13,9 @@ and the plan for macOS and Linux, are under [Status](#status) and
 ## Why this design
 
 Governed by: [ADR-0002](adr/ADR-0002-keep-all-media-work-in-process-with-no-ffmpeg.md)
-(no FFmpeg, in process). What comes next is argued in
+(no FFmpeg, in process) and [ADR-0004](adr/ADR-0004-adopt-obs-style-gpu-resident-recording-pipeline-with-hardware-h-264-encoding.md)
+(OBS-style GPU-resident recording pipeline with hardware D3D11 H.264 MFT and
+automatic software fallback). What comes next is argued in
 [research.md#recording-pipeline-next](research.md#recording-pipeline-next).
 
 - **Video** comes from Windows Graphics Capture, which records a display or a
@@ -38,7 +40,7 @@ and then `ddagrab` through FFmpeg, and no longer is.
 ```mermaid
 flowchart LR
     WGC["Windows.Graphics.Capture<br/>display or window"]
-    WGC -- BGRA --> PRE["preview<br/>Go RGBA, 1600 px, 5 fps"] --> BMP["window bitmap"]
+    WGC -- BGRA --> PRE["preview<br/>Go RGBA, 960 px, 5 fps"] --> BMP["window bitmap"]
     WGC -- "BGRA, one frame in flight" --> PUMP["framePump<br/>each picture for as long as it is up"]
 
     subgraph W["internal/media.Writer"]
@@ -97,14 +99,16 @@ frame arrives after close and the cgo handle can be freed with it.
 
 ## Preview before recording
 
-`capture.Previewer` opens the same source at `previewFPS` (5) and keeps only the
-newest raw frame; a goroutine in the process averages it down to 1600 pixels
-wide as RGBA (`shrinkBGRA`), at most five times a second, and the window shows
-that picture as it is. It was a full RGBA copy, Catmull-Rom (81 MB of scratch a
-1440p frame), a JPEG, and a decode in the window: 550 of the 650 MB an idle
-window held, now 347 MB in all. There is no socket, no MJPEG
-parser and no second process: the first frame appears in about 180 ms, and a
-slower window only causes frames to be skipped.
+`capture.Previewer` opens the same source at `previewFPS` (5) only while the
+New Recording page is visible and the window is neither minimized nor hidden.
+On all other pages (All Media, media details, Settings, Live Subtitles) and
+when minimized, the capture stream stops, cached preview bitmaps are cleared,
+and no periodic preview timer runs. While active, it keeps only the newest raw
+frame and averages it into a pair of reused 960-pixel-wide RGBA buffers
+(`shrinkBGRA` / `scaleFrameInto`), at most five times a second, so the preview
+allocates zero per-frame image buffers after warm-up. There is no socket, no
+MJPEG parser and no second process: the first frame appears in about 180 ms,
+and a slower window only causes frames to be skipped.
 
 The idle preview asks for no pointer — the display's own pointer already sits
 over the picture, and a second one would lag behind it. Recordings take the pointer.

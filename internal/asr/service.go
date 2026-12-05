@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -39,17 +40,29 @@ type Service struct {
 	rtMu      sync.Mutex
 	rtCache   Runtime
 	pool      recognizers
+	livePool  recognizers
 }
 
 // Close releases any pooled recognizer or worker subprocess so all native
 // memory is returned to the OS.
 func (s *Service) Close() {
 	s.pool.release()
+	s.livePool.release()
 }
 
 // NewService creates a transcription service.
 func NewService(lib *library.Service, mm *models.Manager, js *jobs.Service) *Service {
-	return &Service{lib: lib, models: mm, jobs: js}
+	return &Service{
+		lib:      lib,
+		models:   mm,
+		jobs:     js,
+		livePool: recognizers{threads: liveThreads()},
+	}
+}
+
+func (s *Service) setLibPath(path string) {
+	s.pool.setLibPath(path)
+	s.livePool.setLibPath(path)
 }
 
 // Open connects the service to the database.
@@ -247,40 +260,42 @@ func (s *Service) recognize(ctx context.Context, r recognition, progress func(fl
 		progress(PhaseSpeakers)
 	} else {
 		progress(PhaseExtracting)
-		var samples []float32
-		if r.durationMs > 0 {
-			samples = make([]float32, 0, int(r.durationMs*16))
-		}
-		if err := decodePCM(ctx, r.path, func(chunk []float32) error {
-			samples = append(samples, chunk...)
-			return nil
-		}); err != nil {
+		// Stream 16 kHz PCM into a temporary raw float32 file so the main
+		// process stays O(1) memory (~64 KB) even for multi-hour recordings,
+		// while diarization and ASR still run in parallel.
+		pcmPath, totalSamples, err := writePCMFloat32File(ctx, r.path)
+		if err != nil {
 			return s.endFailed(r.mediaID, ctx, err)
 		}
+		defer os.Remove(pcmPath)
+
 		progress(PhaseRecognizing)
-		// Diarization and recognition both read the same samples and neither needs
-		// the other's result: run them side by side so the wall time is the longer
-		// of the two, not their sum.
+		diarCtx, cancelDiar := context.WithCancel(ctx)
+		defer cancelDiar()
 		diar := make(chan diarization, 1)
 		go func() {
-			found, _ := s.diarizeFor(r.libPath, samples)
+			found, _ := s.diarizeFile(diarCtx, r.libPath, pcmPath)
 			diar <- found
 		}()
-		var err error
-		segments, err = recognizeOffline(ctx, &s.pool, r.model, samples, 16000, s.VADModel(), func(share float64) {
+		segments, err = recognizePCMStream(ctx, &s.pool, r.model, int(totalSamples), s.VADModel(), func(onChunk func([]float32) error) error {
+			return streamPCMFloat32File(ctx, pcmPath, onChunk)
+		}, func(share float64) {
 			progress(PhaseRecognizing + share*(PhaseSpeakers-PhaseRecognizing))
 		})
 		if err != nil {
+			cancelDiar()
+			<-diar
 			return s.endFailed(r.mediaID, ctx, err)
 		}
 		progress(PhaseSpeakers)
 		if found := <-diar; len(found.ranges) > 0 {
 			// Speaker labels enrich the transcript; failing to place them must not
 			// throw the recognized text away.
-			if labeled, err := s.assignSpeakers(r.libPath, samples, found, segments); err == nil {
+			if labeled, err := s.assignSpeakersFromFile(r.libPath, pcmPath, totalSamples, found, segments); err == nil {
 				segments = labeled
 			}
 		}
+		go debug.FreeOSMemory()
 	}
 	progress(PhaseSaving)
 	if err := s.saveTranscript(r.mediaID, segments); err != nil {

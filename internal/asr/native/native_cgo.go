@@ -74,6 +74,12 @@ func Version() string {
 	return version
 }
 
+// ActiveProvider reports the ONNX execution provider most recently activated
+// ("coreml", "cuda", "directml", or "cpu").
+func ActiveProvider() string {
+	return C.GoString(C.sherpa_active_provider())
+}
+
 // withCString runs fn with a C copy of s, freed afterwards.
 func withCString(s string, fn func(*C.char)) {
 	p := C.CString(s)

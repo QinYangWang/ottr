@@ -8,6 +8,6 @@ type SpeakerSegment struct {
 	Speaker int
 }
 
-func Diarize(segmentation, embedding string, samples []float32) ([]SpeakerSegment, error) {
+func Diarize(segmentation, embedding string, samples []float32, threads int) ([]SpeakerSegment, error) {
 	return nil, ErrUnavailable
 }

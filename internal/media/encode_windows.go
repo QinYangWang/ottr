@@ -3,7 +3,7 @@
 package media
 
 /*
-#cgo LDFLAGS: -lmfplat -lmfuuid -lole32 -luuid -loleaut32
+#cgo LDFLAGS: -lmfplat -lmfuuid -ld3d11 -ldxgi -lole32 -luuid -loleaut32
 #include <stdlib.h>
 #include <stdint.h>
 #include "encode.h"
@@ -15,6 +15,7 @@ import "C"
 import (
 	"errors"
 	"fmt"
+	"log"
 	"runtime/cgo"
 	"time"
 	"unsafe"
@@ -30,11 +31,13 @@ func goEncodeSample(ctx C.uintptr_t, data unsafe.Pointer, length C.int, pts C.lo
 	return 0
 }
 
-// h264 is Media Foundation's software H.264 encoder. The hardware ones are
-// asynchronous and want D3D11 textures, which is a phase of its own.
+// h264 is Media Foundation's H.264 encoder: hardware D3D11 async MFT with GPU
+// BGRA->NV12 conversion when available, falling back automatically to the
+// synchronous software MFT (ADR-0004).
 type h264 struct {
 	ptr           unsafe.Pointer
 	width, height int
+	hw            bool
 }
 
 func newVideoEncoder(cfg WriterConfig) (videoEncoder, error) {
@@ -48,7 +51,37 @@ func newH264(width, height, fps, bitrate int) (*h264, error) {
 	if ptr == nil {
 		return nil, fmt.Errorf("media: %s", C.GoString(&errbuf[0]))
 	}
-	return &h264{ptr: ptr, width: width, height: height}, nil
+	enc := &h264{
+		ptr:    ptr,
+		width:  width,
+		height: height,
+		hw:     C.ottr_h264_is_hardware(ptr) != 0,
+	}
+	log.Printf("media: h264 encoder %dx%d@%dfps using %s", width, height, fps, C.GoString(C.ottr_h264_backend_info(ptr)))
+	return enc, nil
+}
+
+func (e *h264) hardware() bool { return e.hw }
+
+func (e *h264) gpuDevice() uintptr {
+	if !e.hw || e.ptr == nil {
+		return 0
+	}
+	return uintptr(C.ottr_h264_d3d_device(e.ptr))
+}
+
+func (e *h264) submitGPUTexture(tex uintptr, width, height int, pts time.Duration, sink sampleSink) error {
+	return e.call(func(cb C.ot_sample_cb, ctx C.uintptr_t, err *C.char, n C.int) C.int {
+		return C.ottr_h264_submit_d3d11_texture(e.ptr, C.uintptr_t(tex),
+			C.int(width), C.int(height), C.int64_t(pts/100), cb, ctx, err, n)
+	}, sink)
+}
+
+func (e *h264) submitBGRA(bgra []byte, stride int, pts time.Duration, sink sampleSink) error {
+	return e.call(func(cb C.ot_sample_cb, ctx C.uintptr_t, err *C.char, n C.int) C.int {
+		return C.ottr_h264_submit_bgra(e.ptr, (*C.uint8_t)(unsafe.Pointer(&bgra[0])),
+			C.int(stride), C.int64_t(pts/100), cb, ctx, err, n)
+	}, sink)
 }
 
 func (e *h264) parameterSets() ([]byte, []byte, bool) {
