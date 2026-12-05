@@ -76,6 +76,12 @@ static const GUID OTTR_MFT_ENUM_ADAPTER_LUID = {
 static const GUID OTTR_IID_IDXGIFactory1 = {
 	0x770aae78, 0xf26f, 0x4dba, {0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87}
 };
+static const GUID OTTR_IID_IMFShutdown = {
+	0x97ec2ea4, 0x0e42, 0x4937, {0x97, 0xac, 0x9d, 0x6d, 0x32, 0x88, 0x24, 0xe1}
+};
+static const GUID OTTR_IID_IDXGIDevice3 = {
+	0x6007896c, 0x3244, 0x4afd, {0xbf, 0x18, 0xa6, 0xd3, 0xbe, 0xda, 0x50, 0x23}
+};
 #define OTTR_H264_PROFILE_MAIN 77
 #define OTTR_H264_PROFILE_HIGH 100
 #define SW_RING_SLOTS 2
@@ -99,6 +105,52 @@ typedef struct OttrCodecAPIVtbl {
 typedef struct OttrCodecAPI {
 	const OttrCodecAPIVtbl *lpVtbl;
 } OttrCodecAPI;
+
+/* Minimal IMFShutdown vtable (required by Media Foundation for async/hardware MFTs). */
+typedef struct OttrMFShutdownVtbl {
+	HRESULT (STDMETHODCALLTYPE *QueryInterface)(void *, REFIID, void **);
+	ULONG   (STDMETHODCALLTYPE *AddRef)(void *);
+	ULONG   (STDMETHODCALLTYPE *Release)(void *);
+	HRESULT (STDMETHODCALLTYPE *Shutdown)(void *);
+	HRESULT (STDMETHODCALLTYPE *GetShutdownStatus)(void *, DWORD *);
+} OttrMFShutdownVtbl;
+typedef struct OttrMFShutdown {
+	const OttrMFShutdownVtbl *lpVtbl;
+} OttrMFShutdown;
+
+/* Minimal IDXGIDevice3 vtable up to Trim() (slot 17). */
+typedef struct OttrDXGIDevice3Vtbl {
+	HRESULT (STDMETHODCALLTYPE *QueryInterface)(void *, REFIID, void **);
+	ULONG   (STDMETHODCALLTYPE *AddRef)(void *);
+	ULONG   (STDMETHODCALLTYPE *Release)(void *);
+	void *pad[14]; /* IDXGIObject (4) + IDXGIDevice (5) + IDXGIDevice1 (2) + IDXGIDevice2 (3) */
+	void    (STDMETHODCALLTYPE *Trim)(void *);
+} OttrDXGIDevice3Vtbl;
+typedef struct OttrDXGIDevice3 {
+	const OttrDXGIDevice3Vtbl *lpVtbl;
+} OttrDXGIDevice3;
+
+static void shutdown_mft(IMFTransform *mft)
+{
+	if (!mft)
+		return;
+	OttrMFShutdown *sd = NULL;
+	if (SUCCEEDED(IMFTransform_QueryInterface(mft, &OTTR_IID_IMFShutdown, (void **)&sd)) && sd) {
+		sd->lpVtbl->Shutdown(sd);
+		sd->lpVtbl->Release(sd);
+	}
+}
+
+static void trim_dxgi_device(ID3D11Device *dev)
+{
+	if (!dev)
+		return;
+	OttrDXGIDevice3 *dxgi3 = NULL;
+	if (SUCCEEDED(ID3D11Device_QueryInterface(dev, &OTTR_IID_IDXGIDevice3, (void **)&dxgi3)) && dxgi3) {
+		dxgi3->lpVtbl->Trim(dxgi3);
+		dxgi3->lpVtbl->Release(dxgi3);
+	}
+}
 
 #define NAL_MAX 256
 #define SPS_MAX 128
@@ -461,8 +513,13 @@ static void cleanup_hw(struct ottr_h264 *e)
 		e->events = NULL;
 	}
 	if (e->mft && e->is_hw) {
-		if (e->started)
+		if (e->started) {
 			IMFTransform_ProcessMessage(e->mft, MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
+			IMFTransform_ProcessMessage(e->mft, MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
+			IMFTransform_ProcessMessage(e->mft, MFT_MESSAGE_COMMAND_FLUSH, 0);
+		}
+		IMFTransform_ProcessMessage(e->mft, OTTR_MFT_MESSAGE_SET_D3D_MANAGER, 0);
+		shutdown_mft(e->mft);
 		IMFTransform_Release(e->mft);
 		e->mft = NULL;
 		e->started = 0;
@@ -510,10 +567,13 @@ static void cleanup_hw(struct ottr_h264 *e)
 		e->dxgi_mgr = NULL;
 	}
 	if (e->d3d_ctx) {
+		ID3D11DeviceContext_ClearState(e->d3d_ctx);
+		ID3D11DeviceContext_Flush(e->d3d_ctx);
 		ID3D11DeviceContext_Release(e->d3d_ctx);
 		e->d3d_ctx = NULL;
 	}
 	if (e->d3d_dev) {
+		trim_dxgi_device(e->d3d_dev);
 		ID3D11Device_Release(e->d3d_dev);
 		e->d3d_dev = NULL;
 	}
@@ -875,6 +935,7 @@ static int open_hardware_h264(struct ottr_h264 *e)
 		if (is_async) {
 			if (failed(hr = IMFTransform_QueryInterface(mft, &OTTR_IID_IMFMediaEventGenerator, (void **)&evgen)) || !evgen) {
 				fail_step = "QI IMFMediaEventGenerator";
+				shutdown_mft(mft);
 				IMFTransform_Release(mft);
 				continue;
 			}
@@ -886,6 +947,7 @@ static int open_hardware_h264(struct ottr_h264 *e)
 			fail_step = "SET_D3D_MANAGER";
 			if (evgen)
 				IMFMediaEventGenerator_Release(evgen);
+			shutdown_mft(mft);
 			IMFTransform_Release(mft);
 			continue;
 		}
@@ -898,6 +960,8 @@ static int open_hardware_h264(struct ottr_h264 *e)
 			snprintf(e->backend_info, sizeof e->backend_info, "software (hw configure_types %s)", hr_text(hr));
 			if (evgen)
 				IMFMediaEventGenerator_Release(evgen);
+			IMFTransform_ProcessMessage(mft, OTTR_MFT_MESSAGE_SET_D3D_MANAGER, 0);
+			shutdown_mft(mft);
 			IMFTransform_Release(mft);
 			continue;
 		}
@@ -951,8 +1015,10 @@ void *ottr_h264_open(int width, int height, int fps, int bitrate, char *err, int
 		return NULL;
 	}
 	struct ottr_h264 *e = calloc(1, sizeof *e);
-	if (!e)
+	if (!e) {
+		MFShutdown();
 		return NULL;
+	}
 	e->width = width;
 	e->height = height;
 	e->fps = fps;
@@ -967,6 +1033,7 @@ void *ottr_h264_open(int width, int height, int fps, int bitrate, char *err, int
 	if (failed(hr) || !e->mft) {
 		set_err(err, errlen, "h264: no software H.264 encoder is installed (%s)", hr_text(hr));
 		free(e);
+		MFShutdown();
 		return NULL;
 	}
 	/* Configure ICodecAPI BEFORE SetOutputType/SetInputType: msmpeg2venc.dll
@@ -1206,8 +1273,11 @@ void ottr_h264_close(void *enc)
 	if (e->is_hw) {
 		cleanup_hw(e);
 	} else if (e->mft) {
-		if (e->started)
+		if (e->started) {
 			IMFTransform_ProcessMessage(e->mft, MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
+			IMFTransform_ProcessMessage(e->mft, MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
+		}
+		shutdown_mft(e->mft);
 		IMFTransform_Release(e->mft);
 	}
 	for (int i = 0; i < SW_RING_SLOTS; i++) {
@@ -1218,6 +1288,7 @@ void ottr_h264_close(void *enc)
 	}
 	free(e->scratch);
 	free(e);
+	MFShutdown();
 }
 
 /* ---- AAC ---- */
@@ -1290,19 +1361,22 @@ CoInitializeEx(NULL, COINIT_MULTITHREADED);
 		return NULL;
 	}
 	struct ottr_aac *e = calloc(1, sizeof *e);
-	if (!e)
+	if (!e) {
+		MFShutdown();
 		return NULL;
+	}
 	e->frames = 1024;
 	HRESULT hr = find_mft(&MFT_CATEGORY_AUDIO_ENCODER, &MFMediaType_Audio, &MFAudioFormat_AAC, 0, &e->mft);
 	if (failed(hr) || !e->mft) {
 		set_err(err, errlen, "aac: no AAC encoder is installed (%s)", hr_text(hr));
 		free(e);
+		MFShutdown();
 		return NULL;
 	}
 	IMFMediaType *out = NULL;
 	if (failed(MFCreateMediaType(&out)) || !out) {
 		set_err(err, errlen, "aac: could not describe an output type");
-		ottr_h264_close(e);
+		ottr_aac_close(e);
 		return NULL;
 	}
 	IMFMediaType_SetGUID(out, &MF_MT_MAJOR_TYPE, &MFMediaType_Audio);
@@ -1323,7 +1397,7 @@ CoInitializeEx(NULL, COINIT_MULTITHREADED);
 	IMFMediaType *in = NULL;
 	if (failed(MFCreateMediaType(&in)) || !in) {
 		set_err(err, errlen, "aac: could not describe an input type");
-		ottr_h264_close(e);
+		ottr_aac_close(e);
 		return NULL;
 	}
 	IMFMediaType_SetGUID(in, &MF_MT_MAJOR_TYPE, &MFMediaType_Audio);
@@ -1393,7 +1467,10 @@ void ottr_aac_close(void *enc)
 		return;
 	if (e->mft) {
 		IMFTransform_ProcessMessage(e->mft, MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
+		IMFTransform_ProcessMessage(e->mft, MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
+		shutdown_mft(e->mft);
 		IMFTransform_Release(e->mft);
 	}
 	free(e);
+	MFShutdown();
 }
