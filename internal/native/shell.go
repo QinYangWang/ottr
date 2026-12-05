@@ -624,6 +624,7 @@ func (a *App) mediaListRow(c *ui.Context, t *ui.Theme, m library.Media) {
 
 // shortDate is a row's date: the time today, the month and day otherwise.
 func (a *App) shortDate(at time.Time) string {
+	at = at.Local()
 	now := time.Now()
 	if at.Year() == now.Year() && at.YearDay() == now.YearDay() {
 		return at.Format("15:04")
