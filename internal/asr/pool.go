@@ -18,6 +18,11 @@ func asrThreadsFor(cpus int) int {
 	return min(6, max(2, cpus/2))
 }
 
+// liveThreads picks the ONNX Runtime thread count for 1x real-time live
+// subtitles: 2 threads easily keep up with live SenseVoice decoding while
+// avoiding the extra per-thread ONNX Runtime memory arenas of offline batching.
+func liveThreads() int { return 2 }
+
 // diarizeThreads picks the ONNX Runtime thread count for speaker diarization
 // when running concurrently alongside ASR so combined threads stay below the
 // machine's logical core count.
@@ -46,6 +51,14 @@ type recognizers struct {
 	used        int
 	idle        *time.Timer
 	idleTimeout time.Duration // 0 uses recognizerIdle
+	threads     int           // 0 uses asrThreads()
+}
+
+func (p *recognizers) numThreads() int {
+	if p.threads > 0 {
+		return p.threads
+	}
+	return asrThreads()
 }
 
 func (p *recognizers) timeout() time.Duration {
@@ -92,7 +105,7 @@ func (p *recognizers) borrow(mdl models.ASRModel) (recognizer, func(), error) {
 			p.dir = ""
 		}
 		if p.dir != mdl.Dir {
-			if err := p.worker.loadModel(libPath, mdl, asrThreads()); err != nil {
+			if err := p.worker.loadModel(libPath, mdl, p.numThreads()); err != nil {
 				if !p.worker.alive() {
 					p.worker.close()
 					p.worker, p.dir = nil, ""
@@ -110,7 +123,7 @@ func (p *recognizers) borrow(mdl models.ASRModel) (recognizer, func(), error) {
 		p.rec, p.dir = nil, ""
 	}
 	if p.rec == nil {
-		rec, err := native.NewOfflineRecognizer(mdl, asrThreads())
+		rec, err := native.NewOfflineRecognizer(mdl, p.numThreads())
 		if err != nil {
 			return nil, nil, err
 		}
