@@ -748,17 +748,26 @@ static int open_hardware_h264(struct ottr_h264 *e)
 		ID3D10Multithread_Release(mt);
 	}
 
+	const char *fail_step = "hw setup";
 	UINT reset_token = 0;
-	if (failed(create_mgr(&reset_token, &e->dxgi_mgr)) || !e->dxgi_mgr)
+	if (failed(hr = create_mgr(&reset_token, &e->dxgi_mgr)) || !e->dxgi_mgr) {
+		fail_step = "MFCreateDXGIDeviceManager";
 		goto fail_acts;
-	if (failed(IMFDXGIDeviceManager_ResetDevice(e->dxgi_mgr, (IUnknown *)e->d3d_dev, reset_token)))
+	}
+	if (failed(hr = IMFDXGIDeviceManager_ResetDevice(e->dxgi_mgr, (IUnknown *)e->d3d_dev, reset_token))) {
+		fail_step = "ResetDevice";
 		goto fail_acts;
+	}
 
 	/* 3. Set up ID3D11VideoProcessor for hardware GPU BGRA -> NV12 conversion. */
-	if (failed(ID3D11Device_QueryInterface(e->d3d_dev, &OTTR_IID_ID3D11VideoDevice, (void **)&e->vdev)) || !e->vdev)
+	if (failed(hr = ID3D11Device_QueryInterface(e->d3d_dev, &OTTR_IID_ID3D11VideoDevice, (void **)&e->vdev)) || !e->vdev) {
+		fail_step = "QI ID3D11VideoDevice";
 		goto fail_acts;
-	if (failed(ID3D11DeviceContext_QueryInterface(e->d3d_ctx, &OTTR_IID_ID3D11VideoContext, (void **)&e->vctx)) || !e->vctx)
+	}
+	if (failed(hr = ID3D11DeviceContext_QueryInterface(e->d3d_ctx, &OTTR_IID_ID3D11VideoContext, (void **)&e->vctx)) || !e->vctx) {
+		fail_step = "QI ID3D11VideoContext";
 		goto fail_acts;
+	}
 
 	D3D11_VIDEO_PROCESSOR_CONTENT_DESC cdesc;
 	memset(&cdesc, 0, sizeof cdesc);
@@ -772,10 +781,14 @@ static int open_hardware_h264(struct ottr_h264 *e)
 	cdesc.OutputWidth = (UINT)e->width;
 	cdesc.OutputHeight = (UINT)e->height;
 	cdesc.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL;
-	if (failed(ID3D11VideoDevice_CreateVideoProcessorEnumerator(e->vdev, &cdesc, &e->vpenum)) || !e->vpenum)
+	if (failed(hr = ID3D11VideoDevice_CreateVideoProcessorEnumerator(e->vdev, &cdesc, &e->vpenum)) || !e->vpenum) {
+		fail_step = "CreateVideoProcessorEnumerator";
 		goto fail_acts;
-	if (failed(ID3D11VideoDevice_CreateVideoProcessor(e->vdev, e->vpenum, 0, &e->vp)) || !e->vp)
+	}
+	if (failed(hr = ID3D11VideoDevice_CreateVideoProcessor(e->vdev, e->vpenum, 0, &e->vp)) || !e->vp) {
+		fail_step = "CreateVideoProcessor";
 		goto fail_acts;
+	}
 
 	D3D11_TEXTURE2D_DESC bgra_desc;
 	memset(&bgra_desc, 0, sizeof bgra_desc);
@@ -787,15 +800,19 @@ static int open_hardware_h264(struct ottr_h264 *e)
 	bgra_desc.SampleDesc.Count = 1;
 	bgra_desc.Usage = D3D11_USAGE_DEFAULT;
 	bgra_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-	if (failed(ID3D11Device_CreateTexture2D(e->d3d_dev, &bgra_desc, NULL, &e->bgra_tex)) || !e->bgra_tex)
+	if (failed(hr = ID3D11Device_CreateTexture2D(e->d3d_dev, &bgra_desc, NULL, &e->bgra_tex)) || !e->bgra_tex) {
+		fail_step = "CreateTexture2D(BGRA)";
 		goto fail_acts;
+	}
 
 	D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd;
 	memset(&ivd, 0, sizeof ivd);
 	ivd.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
-	if (failed(ID3D11VideoDevice_CreateVideoProcessorInputView(e->vdev,
-			(ID3D11Resource *)e->bgra_tex, e->vpenum, &ivd, &e->vp_in)) || !e->vp_in)
+	if (failed(hr = ID3D11VideoDevice_CreateVideoProcessorInputView(e->vdev,
+			(ID3D11Resource *)e->bgra_tex, e->vpenum, &ivd, &e->vp_in)) || !e->vp_in) {
+		fail_step = "CreateVideoProcessorInputView";
 		goto fail_acts;
+	}
 
 	D3D11_TEXTURE2D_DESC nv12_desc;
 	memset(&nv12_desc, 0, sizeof nv12_desc);
@@ -812,16 +829,23 @@ static int open_hardware_h264(struct ottr_h264 *e)
 	ovd.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
 
 	for (int i = 0; i < 3; i++) {
-		if (failed(ID3D11Device_CreateTexture2D(e->d3d_dev, &nv12_desc, NULL, &e->nv12_tex[i])) || !e->nv12_tex[i])
+		if (failed(hr = ID3D11Device_CreateTexture2D(e->d3d_dev, &nv12_desc, NULL, &e->nv12_tex[i])) || !e->nv12_tex[i]) {
+			fail_step = "CreateTexture2D(NV12)";
 			goto fail_acts;
-		if (failed(ID3D11VideoDevice_CreateVideoProcessorOutputView(e->vdev,
-				(ID3D11Resource *)e->nv12_tex[i], e->vpenum, &ovd, &e->vp_out[i])) || !e->vp_out[i])
+		}
+		if (failed(hr = ID3D11VideoDevice_CreateVideoProcessorOutputView(e->vdev,
+				(ID3D11Resource *)e->nv12_tex[i], e->vpenum, &ovd, &e->vp_out[i])) || !e->vp_out[i]) {
+			fail_step = "CreateVideoProcessorOutputView";
 			goto fail_acts;
+		}
 		IMFMediaBuffer *buf = NULL;
-		if (failed(create_surf_buf(&OTTR_IID_ID3D11Texture2D, (IUnknown *)e->nv12_tex[i], 0, FALSE, &buf)) || !buf)
+		if (failed(hr = create_surf_buf(&OTTR_IID_ID3D11Texture2D, (IUnknown *)e->nv12_tex[i], 0, FALSE, &buf)) || !buf) {
+			fail_step = "MFCreateDXGISurfaceBuffer";
 			goto fail_acts;
-		if (failed(MFCreateSample(&e->hw_sample[i])) || !e->hw_sample[i]) {
+		}
+		if (failed(hr = MFCreateSample(&e->hw_sample[i])) || !e->hw_sample[i]) {
 			IMFMediaBuffer_Release(buf);
+			fail_step = "MFCreateSample";
 			goto fail_acts;
 		}
 		IMFSample_AddBuffer(e->hw_sample[i], buf);
@@ -834,8 +858,10 @@ static int open_hardware_h264(struct ottr_h264 *e)
 		hr = IMFActivate_ActivateObject(acts[i], &IID_IMFTransform, (void **)&mft);
 		IMFActivate_Release(acts[i]);
 		acts[i] = NULL;
-		if (failed(hr) || !mft)
+		if (failed(hr) || !mft) {
+			fail_step = "ActivateObject";
 			continue;
+		}
 
 		IMFAttributes *attrs = NULL;
 		UINT32 is_async = 0;
@@ -847,7 +873,8 @@ static int open_hardware_h264(struct ottr_h264 *e)
 			IMFAttributes_Release(attrs);
 		}
 		if (is_async) {
-			if (failed(IMFTransform_QueryInterface(mft, &OTTR_IID_IMFMediaEventGenerator, (void **)&evgen)) || !evgen) {
+			if (failed(hr = IMFTransform_QueryInterface(mft, &OTTR_IID_IMFMediaEventGenerator, (void **)&evgen)) || !evgen) {
+				fail_step = "QI IMFMediaEventGenerator";
 				IMFTransform_Release(mft);
 				continue;
 			}
@@ -856,6 +883,7 @@ static int open_hardware_h264(struct ottr_h264 *e)
 		/* Bind the D3D11 device manager before setting media types. */
 		hr = IMFTransform_ProcessMessage(mft, OTTR_MFT_MESSAGE_SET_D3D_MANAGER, (ULONG_PTR)e->dxgi_mgr);
 		if (failed(hr)) {
+			fail_step = "SET_D3D_MANAGER";
 			if (evgen)
 				IMFMediaEventGenerator_Release(evgen);
 			IMFTransform_Release(mft);
@@ -895,7 +923,7 @@ static int open_hardware_h264(struct ottr_h264 *e)
 
 fail_acts:
 	if (e->backend_info[0] == '\0')
-		snprintf(e->backend_info, sizeof e->backend_info, "software (hw setup failed %s)", hr_text(hr));
+		snprintf(e->backend_info, sizeof e->backend_info, "software (%s failed %s)", fail_step, hr_text(hr));
 	for (UINT32 i = 0; i < count; i++) {
 		if (acts[i])
 			IMFActivate_Release(acts[i]);
