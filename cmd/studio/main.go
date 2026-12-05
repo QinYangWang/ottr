@@ -124,8 +124,8 @@ func main() {
 			// controls sit in (native.titleBar).
 			TitleBarStyle:  mygo.TitleBarHidden,
 			TitleBarHeight: native.TitleBarHeight,
-			// macOS: the traffic lights on the toolbar row, left of the wordmark.
-			TrafficLightPosition: &mygo.Point{X: 22, Y: 26},
+			// macOS: center the 12px traffic lights vertically in the 40px top bar.
+			TrafficLightPosition: &mygo.Point{X: 16, Y: 14},
 			// Windows and Linux: Ottr draws its own window buttons in the toolbar.
 			HideWindowButtons: runtime.GOOS != "darwin",
 			Width:             native.WideWidth,

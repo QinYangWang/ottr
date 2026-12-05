@@ -6,6 +6,7 @@ import (
 	"image/jpeg"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -133,5 +134,36 @@ func TestItemPagePosterIsSharp(t *testing.T) {
 	drawUntil(t, tt, "the poster loading", func() bool { return a.stagePicture(m) != nil })
 	if w, h := a.stagePicture(m).Size(); w != 1280 || h != 720 {
 		t.Fatalf("the player shows a %dx%d picture of a 1280x720 poster", w, h)
+	}
+}
+
+// Portrait videos must not push the player and its bottom controls past the
+// window's bottom edge.
+func TestPortraitPlayerFitsViewport(t *testing.T) {
+	a, id := newTestApp(t)
+	m, _ := a.byID(id)
+	m.Width, m.Height, m.HasVideo = 456, 972, true
+	a.media[0] = m
+	a.openDetail(id)
+	const winH = 720
+	tt := ui.NewTester(a.view, 1200, winH)
+	tt.Frame()
+	player, ok := tt.Find("Player")
+	if !ok {
+		t.Fatal("Player not found")
+	}
+	if player.Y+player.H > winH {
+		t.Fatalf("portrait player overflows window: bottom=%.1f > %d (Y=%.1f H=%.1f)", player.Y+player.H, winH, player.Y, player.H)
+	}
+}
+
+// shortDate converts UTC database timestamps to local time before formatting.
+func TestShortDateUsesLocalTime(t *testing.T) {
+	a := &App{}
+	nowLocal := time.Now().Local()
+	got := a.shortDate(nowLocal.UTC())
+	want := nowLocal.Format("15:04")
+	if got != want {
+		t.Fatalf("shortDate(now.UTC()) = %q, want local %q", got, want)
 	}
 }

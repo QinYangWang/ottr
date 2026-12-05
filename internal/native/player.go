@@ -278,7 +278,9 @@ func (a *App) playerSurface(c *ui.Context, t *ui.Theme, m library.Media, full bo
 		if m.Width > 0 && m.Height > 0 {
 			ratio = float32(m.Width) / float32(m.Height)
 		}
-		stage.FillWidth().AspectRatio(ratio).Radius(kit.RadiusCard)
+		_, winH := c.Size()
+		maxH := max(winH-TitleBarHeight-kit.ToolbarHeight-40, 240)
+		stage.FillWidth().AspectRatio(ratio).MaxHeight(maxH).Radius(kit.RadiusCard)
 	}
 	controls := m.Source != "screenshot" && (stage.Hovered() || a.playback.seeking)
 	stage.Children(func() {
