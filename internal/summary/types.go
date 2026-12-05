@@ -1,5 +1,7 @@
 package summary
 
+import "encoding/json"
+
 // Chapter represents a timestamped section or topic of the media.
 type Chapter struct {
 	StartMs int64  `json:"startMs"`
@@ -7,10 +9,52 @@ type Chapter struct {
 	Summary string `json:"summary"`
 }
 
+// UnmarshalJSON accepts both start_ms (as prompted to LLMs) and startMs (as stored in SQLite).
+func (c *Chapter) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		StartMs      *int64 `json:"startMs"`
+		StartMsSnake *int64 `json:"start_ms"`
+		Title        string `json:"title"`
+		Summary      string `json:"summary"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	c.Title = raw.Title
+	c.Summary = raw.Summary
+	switch {
+	case raw.StartMsSnake != nil:
+		c.StartMs = *raw.StartMsSnake
+	case raw.StartMs != nil:
+		c.StartMs = *raw.StartMs
+	}
+	return nil
+}
+
 // Highlight represents a specific timestamped key moment or quote.
 type Highlight struct {
 	StartMs int64  `json:"startMs"`
 	Note    string `json:"note"`
+}
+
+// UnmarshalJSON accepts both start_ms (as prompted to LLMs) and startMs (as stored in SQLite).
+func (h *Highlight) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		StartMs      *int64 `json:"startMs"`
+		StartMsSnake *int64 `json:"start_ms"`
+		Note         string `json:"note"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	h.Note = raw.Note
+	switch {
+	case raw.StartMsSnake != nil:
+		h.StartMs = *raw.StartMsSnake
+	case raw.StartMs != nil:
+		h.StartMs = *raw.StartMs
+	}
+	return nil
 }
 
 // Summary stores the complete AI-generated structured summary of a media file.
