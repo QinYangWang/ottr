@@ -393,3 +393,43 @@ func TestArchI18nStringsTranslated(t *testing.T) {
 		})
 	}
 }
+
+// TestArchNoIgnoredTimeParseErrors prevents silently discarding time.Parse
+// errors into "_" in shipped code (recurring failure mode observed in 8/9
+// blinded ablation runs).
+func TestArchNoIgnoredTimeParseErrors(t *testing.T) {
+	root := repoRoot(t)
+	fset := token.NewFileSet()
+	for _, sub := range []string{"internal", "cmd/studio"} {
+		for _, f := range walkGoFiles(t, filepath.Join(root, sub), false) {
+			rel := relSlash(root, f)
+			parsed, err := parser.ParseFile(fset, f, nil, 0)
+			if err != nil {
+				t.Fatalf("parse %s: %v", rel, err)
+			}
+			ast.Inspect(parsed, func(n ast.Node) bool {
+				assign, ok := n.(*ast.AssignStmt)
+				if !ok || len(assign.Rhs) != 1 || len(assign.Lhs) != 2 {
+					return true
+				}
+				call, ok := assign.Rhs[0].(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				sel, ok := call.Fun.(*ast.SelectorExpr)
+				if !ok || sel.Sel.Name != "Parse" {
+					return true
+				}
+				pkg, ok := sel.X.(*ast.Ident)
+				if !ok || pkg.Name != "time" {
+					return true
+				}
+				if blank, ok := assign.Lhs[1].(*ast.Ident); ok && blank.Name == "_" {
+					pos := fset.Position(assign.Pos())
+					t.Errorf("%s:%d: time.Parse error must not be discarded into '_'", rel, pos.Line)
+				}
+				return true
+			})
+		}
+	}
+}

@@ -357,7 +357,14 @@ func scanMedia(row scanner) (Media, error) {
 	if err != nil {
 		return Media{}, err
 	}
-	m.CreatedAt, _ = time.Parse(time.RFC3339, created)
+	parsed, err := time.Parse(time.RFC3339, created)
+	if err != nil {
+		parsed, err = time.Parse("2006-01-02 15:04:05", created)
+		if err != nil {
+			return Media{}, fmt.Errorf("parse media created_at %q: %w", created, err)
+		}
+	}
+	m.CreatedAt = parsed.UTC()
 	return m, nil
 }
 
