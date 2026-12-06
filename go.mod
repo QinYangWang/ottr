@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/Eyevinn/mp4ff v0.63.0
-	github.com/egoist/mygo v0.9.0
+	github.com/egoist/mygo v0.11.1
 	github.com/go-ole/go-ole v1.2.6
 	github.com/moutend/go-wca v0.3.0
 	golang.org/x/image v0.46.0
@@ -20,8 +20,7 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/hajimehoshi/go-mp3 v0.3.4 // indirect
 	github.com/icza/bitio v1.1.0 // indirect
-	github.com/jfreymuth/oggvorbis v1.0.5 // indirect
-	github.com/jfreymuth/vorbis v1.0.2 // indirect
+	github.com/jfreymuth/oggvorbis v1.0.6 // indirect
 	github.com/klauspost/compress v1.18.6 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/mewkiz/flac v1.0.14 // indirect

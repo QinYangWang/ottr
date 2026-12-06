@@ -186,7 +186,7 @@ func TestRealSpeakerEmbedding(t *testing.T) {
 	if _, err := os.Stat(model); err != nil {
 		t.Skip(err)
 	}
-	vector, err := native.SpeakerEmbedding(model, samples)
+	vector, err := native.SpeakerEmbedding(model, samples, asrThreads())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestRealSpeakerDiarization(t *testing.T) {
 	if _, err := os.Stat(embedding); err != nil {
 		t.Skip(err)
 	}
-	ranges, err := native.Diarize(segmentation, embedding, samples)
+	ranges, err := native.Diarize(segmentation, embedding, samples, diarizeThreads())
 	if err != nil {
 		t.Fatal(err)
 	}

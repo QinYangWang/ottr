@@ -96,7 +96,7 @@ func (f *liveFeed) close() {
 // writeFloat is write for the float samples the capture hands the mixer, so
 // that the live sink hears exactly what the recording does.
 func (f *liveFeed) writeFloat(pcm []float32, rate, channels int) {
-	if f == nil || len(pcm) == 0 {
+	if f == nil || f.starter == nil || len(pcm) == 0 || f.paused.Load() {
 		return
 	}
 	raw := make([]byte, len(pcm)*4)

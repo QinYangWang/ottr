@@ -551,7 +551,6 @@ var zhCN = map[string]string{
 	"The icons":                           "图标",
 	"Numbers and timecodes":               "数字与时间码",
 	"The AI providers' marks":             "AI 服务的标志",
-	"The marks svgl has none of":          "svgl 未收录的标志",
 
 	// Live translation, when the translator fails a line.
 	"The translator asks to slow down. Lines wait 30 seconds.": "翻译服务要求放慢请求，后续字幕将等待 30 秒。",

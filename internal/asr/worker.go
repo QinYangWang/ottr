@@ -56,12 +56,17 @@ func serveWorker(in io.Reader, out io.Writer) {
 		libLoaded bool
 		rec       *native.OfflineRecognizer
 		modelDir  string
+		embEx     *native.SpeakerExtractor
+		embModel  string
 		vads      = map[int]*native.VAD{}
 		nextVADID = 1
 	)
 	defer func() {
 		for _, v := range vads {
 			v.Destroy()
+		}
+		if embEx != nil {
+			embEx.Destroy()
 		}
 		if rec != nil {
 			rec.Destroy()
@@ -191,7 +196,16 @@ func serveWorker(in io.Reader, out io.Writer) {
 				resp.Err = err.Error()
 				break
 			}
-			segs, err := native.Diarize(req.SegModel, req.EmbModel, floats)
+			samples := floats
+			if req.AudioPath != "" {
+				loaded, err := readPCMFloat32File(req.AudioPath)
+				if err != nil {
+					resp.Err = err.Error()
+					break
+				}
+				samples = loaded
+			}
+			segs, err := native.Diarize(req.SegModel, req.EmbModel, samples, req.Threads)
 			if err != nil {
 				resp.Err = err.Error()
 			} else {
@@ -203,7 +217,19 @@ func serveWorker(in io.Reader, out io.Writer) {
 				resp.Err = err.Error()
 				break
 			}
-			vec, err := native.SpeakerEmbedding(req.EmbModel, floats)
+			if embEx != nil && embModel != req.EmbModel {
+				embEx.Destroy()
+				embEx, embModel = nil, ""
+			}
+			if embEx == nil {
+				ex, err := native.NewSpeakerExtractor(req.EmbModel, req.Threads)
+				if err != nil {
+					resp.Err = err.Error()
+					break
+				}
+				embEx, embModel = ex, req.EmbModel
+			}
+			vec, err := embEx.Compute(floats)
 			if err != nil {
 				resp.Err = err.Error()
 			} else {

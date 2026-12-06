@@ -1,0 +1,276 @@
+From 2ea59863631d504a6ab433b91790e277684e03fe Mon Sep 17 00:00:00 2001
+From: Devin AI <158243242+devin-ai-integration[bot]@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 00:12:55 -0800
+Subject: [PATCH] feat(windows): implement ViewSurface.EmbedView via
+ DirectComposition
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Implement platform.ViewSurface on Windows surfaces so ui.NativeView can
+host native views under the DirectComposition webLayer with layout
+clipping, rounded corners and opacity:
+
+- Accepts either a Win32 HWND (wrapped via
+  IDCompositionDevice::CreateSurfaceFromHwnd and resized in
+  placeEmbedded) or a DirectComposition visual content COM object such
+  as an IDXGISwapChain1 created for composition or an
+  IDCompositionSurface (attached via IDCompositionVisual::SetContent).
+- Uses syscall/COM only (CGO_ENABLED=0).
+- Releases foreign content and surface handles cleanly in closeWebView.
+- Adds compile-time ViewSurface check and unit tests for closed/nil
+  guards in internal/windows/webview_test.go.
+
+Co-Authored-By: 汪勤洋 <github@qinyang.wang>
+---
+ internal/platform/surface.go      |   7 +-
+ internal/windows/webview_embed.go | 119 ++++++++++++++++++++++++------
+ internal/windows/webview_test.go  |  13 ++++
+ internal/windows/window.go        |   4 +
+ ui/webview.go                     |   5 +-
+ 5 files changed, 121 insertions(+), 27 deletions(-)
+
+diff --git a/internal/platform/surface.go b/internal/platform/surface.go
+index 61508f6..505bd90 100644
+--- a/internal/platform/surface.go
++++ b/internal/platform/surface.go
+@@ -103,10 +103,11 @@ type GlassPlacement struct {
+ 
+ // ViewSurface is a Surface that shows views of the platform's own under
+ // it, as it shows web views: those of native modules (package native),
+-// shown with ui.NativeView. macOS's surfaces are.
++// shown with ui.NativeView. macOS's, Windows's and mobile's surfaces are.
+ type ViewSurface interface {
+-	// EmbedView puts view, an NSView on macOS, under the surface, hidden
+-	// until PlaceWebViews shows it as it shows a web view. The WebView it
++	// EmbedView puts view (an NSView on macOS, or an HWND or DirectComposition
++	// visual content such as an IDXGISwapChain1 on Windows) under the surface,
++	// hidden until PlaceWebViews shows it as it shows a web view. The WebView it
+ 	// returns stands for it there; of its Page, only what concerns a view
+ 	// applies (Focus, TabInto, Close, which takes the view out of the
+ 	// window and lets go of it). The surface keeps view while it shows it.
+diff --git a/internal/windows/webview_embed.go b/internal/windows/webview_embed.go
+index aa42952..cc0adc6 100644
+--- a/internal/windows/webview_embed.go
++++ b/internal/windows/webview_embed.go
+@@ -4,6 +4,7 @@ package windows
+ 
+ import (
+ 	"cmp"
++	"errors"
+ 	"math"
+ 	"slices"
+ 	"unsafe"
+@@ -65,14 +66,15 @@ const (
+ 	moveFocusNext     = 1
+ 	moveFocusPrevious = 2
+ 
+-	dcompVisualSetTransform     = 8  // IDCompositionVisual: the overload taking a D2D_MATRIX_3X2_F
+-	dcompVisualSetEffect        = 10 // IDCompositionVisual
+-	dcompVisualSetClipObject    = 13 // the overload taking an IDCompositionClip
+-	dcompVisualSetClip          = 14 // the overload taking a D2D_RECT_F
+-	dcompVisualAddVisual        = 16
+-	dcompVisualRemoveVisual     = 17
+-	dcompDevCreateRectangleClip = 24 // IDCompositionDevice
+-	dcompDevCreateEffectGroup   = 23 // IDCompositionDevice
++	dcompVisualSetTransform       = 8  // IDCompositionVisual: the overload taking a D2D_MATRIX_3X2_F
++	dcompVisualSetEffect          = 10 // IDCompositionVisual
++	dcompVisualSetClipObject      = 13 // the overload taking an IDCompositionClip
++	dcompVisualSetClip            = 14 // the overload taking a D2D_RECT_F
++	dcompVisualAddVisual          = 16
++	dcompVisualRemoveVisual       = 17
++	dcompDevCreateSurfaceFromHwnd = 11 // IDCompositionDevice
++	dcompDevCreateRectangleClip   = 24 // IDCompositionDevice
++	dcompDevCreateEffectGroup     = 23 // IDCompositionDevice
+ 
+ 	// IDCompositionEffectGroup: the overload taking a float, after the one
+ 	// taking an animation. The group's opacity blends the sub-tree of the
+@@ -198,25 +200,33 @@ func clipVisual(visual uintptr, w, h float32) {
+ 	comCall(visual, dcompVisualSetClip, uintptr(unsafe.Pointer(&r)))
+ }
+ 
++func (s *surface) ensureWebLayer() error {
++	if s.layer != nil {
++		return nil
++	}
++	l, err := newWebLayer(s.hwnd)
++	if err != nil {
++		return err
++	}
++	s.layer = l
++	if !s.w.noRedirect {
++		// The frames show through DirectComposition from now on, over
++		// the embedded views, with their alpha: the content makes its
++		// renderer again (Native), and frames drawn in memory go
++		// through the compositor.
++		s.send(platform.SurfaceEvent{Kind: platform.SurfaceRenew})
++		procInvalidateRectW.Call(s.hwnd, 0, 0)
++	}
++	return nil
++}
++
+ func (s *surface) NewWebView(o *platform.WindowOptions, h platform.WindowHandler) (platform.WebView, error) {
+ 	b := s.w.b
+ 	if err := b.startEnvironment(o); !webViewBuilt || err != nil {
+ 		return nil, err
+ 	}
+-	if s.layer == nil {
+-		l, err := newWebLayer(s.hwnd)
+-		if err != nil {
+-			return nil, err
+-		}
+-		s.layer = l
+-		if !s.w.noRedirect {
+-			// The frames show through DirectComposition from now on, over
+-			// the web views, with their alpha: the content makes its
+-			// renderer again (Native), and frames drawn in memory go
+-			// through the compositor.
+-			s.send(platform.SurfaceEvent{Kind: platform.SurfaceRenew})
+-			procInvalidateRectW.Call(s.hwnd, 0, 0)
+-		}
++	if err := s.ensureWebLayer(); err != nil {
++		return nil, err
+ 	}
+ 	v := &window{
+ 		b: b, h: h, opts: o, host: s.w, zoom: 1,
+@@ -235,6 +245,58 @@ func (s *surface) NewWebView(o *platform.WindowOptions, h platform.WindowHandler
+ 	return v, nil
+ }
+ 
++// EmbedView puts a native view under the surface in the DirectComposition
++// layer, where PlaceWebViews positions, clips and rounds it just like a web
++// view. view is either a Win32 HWND (wrapped with CreateSurfaceFromHwnd) or a
++// DirectComposition content COM object (such as an IDXGISwapChain1 created for
++// composition or an IDCompositionSurface) passed to IDCompositionVisual::SetContent.
++func (s *surface) EmbedView(view uintptr) (platform.WebView, error) {
++	host := s.w
++	if host == nil || host.closed {
++		return nil, errors.New("windows: the window is closed")
++	}
++	if view == 0 {
++		return nil, errors.New("windows: nil native view")
++	}
++	if err := s.ensureWebLayer(); err != nil {
++		return nil, err
++	}
++	v := &window{
++		b: host.b, h: host.h, opts: &platform.WindowOptions{},
++		host: host, foreign: true, foreignView: view,
++	}
++	v.clipVis, v.webVis = s.layer.visual(), s.layer.visual()
++	if v.clipVis == 0 || v.webVis == 0 {
++		release(v.webVis)
++		release(v.clipVis)
++		return nil, errors.New("windows: IDCompositionDevice::CreateVisual failed")
++	}
++	comCall(v.clipVis, dcompVisualAddVisual, v.webVis, 1, 0)
++	if isWin, _, _ := procIsWindow.Call(view); isWin != 0 {
++		v.foreignIsHWND = true
++		if hr := comCall(s.layer.dcomp, dcompDevCreateSurfaceFromHwnd, view, uintptr(unsafe.Pointer(&v.foreignSurf))); failed(hr) {
++			release(v.webVis)
++			release(v.clipVis)
++			return nil, hresultError("IDCompositionDevice::CreateSurfaceFromHwnd", hr)
++		}
++		if hr := comCall(v.webVis, dcompVisualSetContent, v.foreignSurf); failed(hr) {
++			release(v.foreignSurf)
++			release(v.webVis)
++			release(v.clipVis)
++			return nil, hresultError("IDCompositionVisual::SetContent", hr)
++		}
++	} else {
++		if hr := comCall(v.webVis, dcompVisualSetContent, view); failed(hr) {
++			release(v.webVis)
++			release(v.clipVis)
++			return nil, hresultError("IDCompositionVisual::SetContent", hr)
++		}
++	}
++	host.webViews = append(host.webViews, v)
++	s.layer.commit()
++	return v, nil
++}
++
+ // createEmbedded asks WebView2 for the composition controller of a web
+ // view in a window of native UI, through handler.
+ func (w *window) createEmbedded(handler uintptr) uintptr {
+@@ -417,6 +479,14 @@ func (w *window) placeEmbedded() {
+ 		radii[i] = float32(r * k)
+ 	}
+ 	w.roundCorners(s.layer, width, height, radii)
++	if w.foreign {
++		if w.foreignIsHWND && w.shown && !w.host.hidden {
++			procSetWindowPos.Call(w.foreignView, 0, 0, 0,
++				uintptr(max(int32(width), 1)), uintptr(max(int32(height), 1)),
++				swpNoMove|swpNoZOrder|swpNoActivate)
++		}
++		return
++	}
+ 	if w.controller == 0 {
+ 		return
+ 	}
+@@ -620,6 +690,11 @@ func (w *window) closeWebView() {
+ 			s.layer.commit()
+ 		}
+ 	}
++	if w.foreign && w.webVis != 0 {
++		comCall(w.webVis, dcompVisualSetContent, 0)
++	}
++	release(w.foreignSurf)
++	w.foreignSurf, w.foreignView = 0, 0
+ 	release(w.corners)
+ 	release(w.webVis)
+ 	release(w.clipVis)
+diff --git a/internal/windows/webview_test.go b/internal/windows/webview_test.go
+index 2da48f8..ffaa548 100644
+--- a/internal/windows/webview_test.go
++++ b/internal/windows/webview_test.go
+@@ -68,3 +68,16 @@ func TestAsksAgain(t *testing.T) {
+ 		}
+ 	}
+ }
++
++var _ platform.ViewSurface = (*surface)(nil)
++
++func TestEmbedViewRejectsClosedAndZero(t *testing.T) {
++	closed := &surface{w: &window{closed: true}}
++	if _, err := closed.EmbedView(1); err == nil {
++		t.Fatal("EmbedView on a closed window succeeded")
++	}
++	open := &surface{w: &window{}}
++	if _, err := open.EmbedView(0); err == nil {
++		t.Fatal("EmbedView(0) succeeded")
++	}
++}
+diff --git a/internal/windows/window.go b/internal/windows/window.go
+index ce68f72..31646b7 100644
+--- a/internal/windows/window.go
++++ b/internal/windows/window.go
+@@ -116,6 +116,10 @@ type window struct {
+ 	// desktop.
+ 	webViews         []*window
+ 	host             *window
++	foreign          bool
++	foreignIsHWND    bool
++	foreignView      uintptr
++	foreignSurf      uintptr
+ 	comp, comp3, uia uintptr
+ 	clipVis, webVis  uintptr
+ 	placement        platform.WebViewPlacement
+diff --git a/ui/webview.go b/ui/webview.go
+index 25f1ec6..b901bf4 100644
+--- a/ui/webview.go
++++ b/ui/webview.go
+@@ -101,8 +101,9 @@ func coreNativeView(c *context, v PlatformView) *node {
+ // PlatformView is a view of the platform, which NativeView shows: a value
+ // of a native module's interface that embeds native.View.
+ type PlatformView interface {
+-	// NativeView returns the view, an NSView* on macOS, or 0 once it is
+-	// closed.
++	// NativeView returns the view (an NSView* on macOS, or an HWND or
++	// DirectComposition visual content such as an IDXGISwapChain1* on Windows),
++	// or 0 once it is closed.
+ 	NativeView() uintptr
+ }
+ 
+-- 
+2.50.1 (Apple Git-155)
+

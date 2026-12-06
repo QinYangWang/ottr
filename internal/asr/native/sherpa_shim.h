@@ -18,6 +18,7 @@ typedef struct api_t api_t;
 const api_t *sherpa_api_load(const char *path);
 const char *sherpa_api_error(void);
 const char *sherpa_api_version(void);
+const char *sherpa_active_provider(void);
 
 // --- streaming recognition, used for live audio and streaming-model batch jobs
 const void *sherpa_online_create(const char *tokens, const char *encoder,
@@ -72,10 +73,19 @@ typedef struct OttrDiarizationSegment {
 const void *sherpa_diarization_process(const char *segmentation,
                                        const char *embedding,
                                        const float *samples, int32_t n,
+                                       int32_t num_threads,
                                        int32_t *out_count);
+
+const void *sherpa_speaker_extractor_create(const char *model,
+                                            int32_t num_threads);
+void sherpa_speaker_extractor_destroy(const void *extractor);
+const float *sherpa_speaker_extractor_compute(const void *extractor,
+                                              const float *samples, int32_t n,
+                                              int32_t *out_dim);
 
 const float *sherpa_speaker_embedding(const char *model,
                                       const float *samples, int32_t n,
+                                      int32_t num_threads,
                                       int32_t *out_dim);
 
 // --- voice activity detection (Silero VAD), used to cut live audio at pauses.

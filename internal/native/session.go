@@ -528,15 +528,13 @@ func (a *App) summaryTab(c *ui.Context, t *ui.Theme, m library.Media) {
 		})
 	})
 	a.docFooter(c, t, func() {
-		ui.Icon(c, iconSparkles).FontSize(14).TextColor(p.Label3)
-		ui.Text(c, a.modelName(a.sum.Model, m.SummaryStatus)).FontSize(12).TextColor(p.Label3).
-			SingleLine().Grow(1).MinWidth(0)
+		kit.IconButton(c, t, iconRefresh, a.tr("Generate again"), func() {
+			a.startSummary(m.ID)
+		})
+		ui.Spacer(c)
 		kit.IconButton(c, t, iconCopy, a.tr("Copy the summary"), func() {
 			mygo.Clipboard.WriteText(a.sum.ContentMarkdown)
 		})
-		if kit.Button(c, t, kit.Secondary, iconRefresh, a.tr("Generate again"), false).Clicked() {
-			a.startSummary(m.ID)
-		}
 	})
 }
 

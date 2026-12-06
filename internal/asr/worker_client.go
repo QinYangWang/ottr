@@ -46,6 +46,7 @@ func startWorker() (*workerClient, error) {
 	cmd := exec.Command(exe)
 	cmd.Env = append(os.Environ(), workerEnv+"=1")
 	cmd.Stderr = os.Stderr
+	configureWorkerCmd(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, fmt.Errorf("asr worker: stdin pipe: %w", err)
@@ -194,13 +195,18 @@ func (c *workerClient) openVAD(libPath, vadPath string, threshold, minSilence, m
 	return &workerVAD{client: c, id: resp.VADID, windowSize: windowSize}, nil
 }
 
-func (c *workerClient) diarize(libPath, segModel, embModel string, samples []float32) ([]native.SpeakerSegment, error) {
-	resp, _, err := c.call(workerReq{Op: opDiarize, LibPath: libPath, SegModel: segModel, EmbModel: embModel}, samples)
+func (c *workerClient) diarize(libPath, segModel, embModel string, samples []float32, threads int) ([]native.SpeakerSegment, error) {
+	resp, _, err := c.call(workerReq{Op: opDiarize, LibPath: libPath, SegModel: segModel, EmbModel: embModel, Threads: threads}, samples)
 	return resp.Segments, err
 }
 
-func (c *workerClient) speakerEmbedding(libPath, embModel string, samples []float32) ([]float32, error) {
-	_, vec, err := c.call(workerReq{Op: opSpeakerEmbed, LibPath: libPath, EmbModel: embModel}, samples)
+func (c *workerClient) diarizeFile(libPath, segModel, embModel, audioPath string, threads int) ([]native.SpeakerSegment, error) {
+	resp, _, err := c.call(workerReq{Op: opDiarize, LibPath: libPath, SegModel: segModel, EmbModel: embModel, AudioPath: audioPath, Threads: threads}, nil)
+	return resp.Segments, err
+}
+
+func (c *workerClient) speakerEmbedding(libPath, embModel string, samples []float32, threads int) ([]float32, error) {
+	_, vec, err := c.call(workerReq{Op: opSpeakerEmbed, LibPath: libPath, EmbModel: embModel, Threads: threads}, samples)
 	return vec, err
 }
 
