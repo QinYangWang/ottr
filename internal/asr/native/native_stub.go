@@ -25,6 +25,9 @@ func Load(path string) (string, error) { return "", ErrUnavailable }
 // Version is always empty in this build.
 func Version() string { return "" }
 
+// ActiveProvider reports the ONNX execution provider in use (always empty without cgo).
+func ActiveProvider() string { return "" }
+
 // Recognizer is a stand-in that cannot be created.
 type Recognizer struct{}
 

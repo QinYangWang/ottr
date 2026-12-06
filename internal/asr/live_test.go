@@ -164,12 +164,15 @@ func wordsOf(text string) []piece {
 func TestClauseCut(t *testing.T) {
 	ja := "食べ物だけじゃなくって、他のことも全部終わらせてからやるのが好きなんだけど、それでも今日はちょっと時間がなくて大変"
 	if n := clauseCut(piecesOf(ja)); joinPieces(piecesOf(ja)[:n]) != "食べ物だけじゃなくって、他のことも全部終わらせてからやるのが好きなんだけど、" {
-		t.Errorf("Japanese cut after %q", joinPieces(piecesOf(ja)[:n]))
+		t.Errorf("Japanese offline cut after %q", joinPieces(piecesOf(ja)[:n]))
+	}
+	if n := clauseCutAt(piecesOf(ja), liveMaxWidth); joinPieces(piecesOf(ja)[:n]) != "食べ物だけじゃなくって、" {
+		t.Errorf("Japanese live cut after %q", joinPieces(piecesOf(ja)[:n]))
 	}
 	en := "so the export dialog is the last thing that is blocking the release and I think we should take it tomorrow morning together"
 	ps := wordsOf(en)
 	n := clauseCut(ps)
-	if n == 0 || cells(joinPieces(ps[:n])) > liveMaxWidth || strings.HasSuffix(joinPieces(ps[:n]), " ") {
+	if n == 0 || cells(joinPieces(ps[:n])) > offlineMaxWidth || strings.HasSuffix(joinPieces(ps[:n]), " ") {
 		t.Errorf("English cut after %q", joinPieces(ps[:n]))
 	}
 	if n := clauseCut(piecesOf("短い文です。")); n != 0 {
@@ -212,7 +215,60 @@ func TestLiveCutsLongLinesAtCommas(t *testing.T) {
 			t.Errorf("a final line is %d cells wide: %q", w, sub.Text)
 		}
 	}
-	if first < 0 || first > 12 {
+	if first < 0 || first > 6.5 {
 		t.Fatalf("the first line was final at %.1f s", first)
 	}
+}
+
+// Even while the queue reports behind, provisional splits must still run
+// periodically instead of stalling silently until liveLongest.
+func TestLiveBehindDoesNotStallUntilLongest(t *testing.T) {
+	calls := 0
+	st := &streamer{
+		decode:    scripted("今天天气很好。我们去公园吧，顺便买点咖啡回来", &calls),
+		behind:    func() bool { return true },
+		utterance: 1,
+	}
+	subs, at := feedAt(st, tone(5, 0.1))
+	for i, sub := range subs {
+		if sub.Final && sub.Text == "今天天气很好。" {
+			if at[i] >= 5.0 {
+				t.Errorf("sentence waited until end while behind: %.1f s", at[i])
+			}
+			return
+		}
+	}
+	t.Fatalf("sentence did not split while behind: %+v", subs)
+}
+
+// An oscillating early token must not freeze settle() and stall long speech
+// until liveLongest when the recognizer hypothesis already exceeds liveMaxWidth.
+func TestLiveUnstableEarlyTokenStillSplits(t *testing.T) {
+	toggle := false
+	st := &streamer{
+		decode: func(samples []float32) []piece {
+			toggle = !toggle
+			prefix := "大家好，"
+			if toggle {
+				prefix = "大家好"
+			}
+			body := "今天我们来看一下实时字幕的分句和翻译为什么会卡住然后直接跳过，我们马上修复它"
+			rs := []rune(prefix + body)
+			k := min(len(rs), len(samples)/2000)
+			out := make([]piece, k)
+			for i := 0; i < k; i++ {
+				out[i] = piece{text: string(rs[i]), at: float64(i) * 0.125}
+			}
+			return out
+		},
+		voice:     func([]float32) bool { return true },
+		utterance: 1,
+	}
+	subs, at := feedAt(st, tone(5.5, 0.1))
+	for i, sub := range subs {
+		if sub.Final && at[i] < 5.5 {
+			return
+		}
+	}
+	t.Fatalf("unstable early token stalled split until finish: %+v", subs)
 }

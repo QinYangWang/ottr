@@ -1,0 +1,190 @@
+From 68472b76b34f44ab9dc04778288c9f05d668ca7f Mon Sep 17 00:00:00 2001
+From: Devin AI <158243242+devin-ai-integration[bot]@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 03:25:47 -0800
+Subject: [PATCH] perf(gpu,text): shrink oversized glyph atlases and trim
+ D3D11/clip masks on idle
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: 汪勤洋 <github@qinyang.wang>
+---
+ internal/gpu/d3d11/d3d11.go  | 10 ++++++++++
+ internal/gpu/transform.go    |  5 +++++
+ internal/scene/atlas.go      | 18 ++++++++++++++++--
+ internal/scene/atlas_test.go | 29 +++++++++++++++++++++++++++++
+ internal/text/raster.go      | 20 +++++++++++++++++++-
+ 5 files changed, 79 insertions(+), 3 deletions(-)
+
+diff --git a/internal/gpu/d3d11/d3d11.go b/internal/gpu/d3d11/d3d11.go
+index 9d7db43..72f37ab 100644
+--- a/internal/gpu/d3d11/d3d11.go
++++ b/internal/gpu/d3d11/d3d11.go
+@@ -51,6 +51,7 @@ type guid struct {
+ var (
+ 	iidIDXGIDevice     = guid{0x54ec77fa, 0x1377, 0x44e6, [8]byte{0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c}}
+ 	iidIDXGIDevice1    = guid{0x77db970f, 0x6276, 0x48ba, [8]byte{0xba, 0x28, 0x07, 0x01, 0x43, 0xb4, 0x39, 0x2c}}
++	iidIDXGIDevice3    = guid{0x6007896c, 0x3244, 0x4afd, [8]byte{0xbf, 0x18, 0xa6, 0xd3, 0xbe, 0xda, 0x50, 0x23}}
+ 	iidIDXGIFactory2   = guid{0x50c83a1c, 0xe072, 0x4c48, [8]byte{0x87, 0xb0, 0x36, 0x30, 0xfa, 0x36, 0xa6, 0xd0}}
+ 	iidIDXGISwapChain2 = guid{0xa8be2ac4, 0x199f, 0x4946, [8]byte{0xb3, 0x31, 0x79, 0x59, 0x9f, 0xb9, 0x8d, 0xe7}}
+ 	iidID3D11Texture2D = guid{0x6f15aaf2, 0xd208, 0x4e89, [8]byte{0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c}}
+@@ -108,6 +109,7 @@ const (
+ 	ctx1ClearView              = 132 // ID3D11DeviceContext1
+ 	dxgiDevGetAdapter          = 7
+ 	dxgiDevSetMaxLatency       = 12 // IDXGIDevice1::SetMaximumFrameLatency
++	dxgiDev3Trim               = 17 // IDXGIDevice3::Trim
+ 	dxgiGetParent              = 6
+ 	factoryMakeWindowAssoc     = 8
+ 	factoryCreateSwapChainHwnd = 15
+@@ -2013,6 +2015,7 @@ const sweepEvery = 120
+ // TrimIdleImages releases textures of collected images once the window
+ // stops drawing. It runs on the UI thread, like Render and Release.
+ func (r *Renderer) TrimIdleImages() {
++	r.b.DropIdleMasks()
+ 	removed := false
+ 	for id, t := range r.images {
+ 		if t.chroma == nil && t.source.Value() == nil {
+@@ -2026,6 +2029,13 @@ func (r *Renderer) TrimIdleImages() {
+ 		// An idle window may not submit another frame.
+ 		call(r.ctx, ctxFlush)
+ 	}
++	if r.device != 0 {
++		var dxgiDev3 uintptr
++		if !failed(call(r.device, 0, uintptr(unsafe.Pointer(&iidIDXGIDevice3)), uintptr(unsafe.Pointer(&dxgiDev3)))) && dxgiDev3 != 0 {
++			call(dxgiDev3, dxgiDev3Trim)
++			call(dxgiDev3, release)
++		}
++	}
+ }
+ 
+ // sweep frees the textures of images no frame drew for a while, and
+diff --git a/internal/gpu/transform.go b/internal/gpu/transform.go
+index 5c1e9e5..9df7ee1 100644
+--- a/internal/gpu/transform.go
++++ b/internal/gpu/transform.go
+@@ -31,6 +31,11 @@ type clipMaskSlot struct {
+ // keep, the least recently used dropped first.
+ const idleMaskBytes = 32 << 20
+ 
++// DropIdleMasks releases all retained clip masks not used by the latest frame.
++func (b *Builder) DropIdleMasks() {
++	b.dropIdleMasks(0)
++}
++
+ func (b *Builder) prepare(in *Instance, m scene.Affine, c *clip) bool {
+ 	b.preparedMask = 0
+ 	if c.scissor.Empty() || in.Rect[2] <= 0 || in.Rect[3] <= 0 {
+diff --git a/internal/scene/atlas.go b/internal/scene/atlas.go
+index c6757b8..a534332 100644
+--- a/internal/scene/atlas.go
++++ b/internal/scene/atlas.go
+@@ -183,6 +183,16 @@ func (a *Atlas) Grow() bool {
+ // again, tallest first, moving their pixels along. It returns where each
+ // went, or false, changing nothing, when they do not fit.
+ func (a *Atlas) Repack(rects []image.Rectangle) ([]image.Point, bool) {
++	return a.RepackSize(a.W, a.H, rects)
++}
++
++// RepackSize repacks rects into an atlas of dimensions w×h (which may be
++// smaller than the current atlas to reclaim memory after a burst of glyphs).
++// It returns where each went, or false, changing nothing, when they do not fit.
++func (a *Atlas) RepackSize(w, h int, rects []image.Rectangle) ([]image.Point, bool) {
++	if w <= 0 || h <= 0 || w > MaxAtlasSize || h > MaxAtlasSize {
++		return nil, false
++	}
+ 	order := make([]int, len(rects))
+ 	for i := range order {
+ 		order[i] = i
+@@ -190,7 +200,7 @@ func (a *Atlas) Repack(rects []image.Rectangle) ([]image.Point, bool) {
+ 	slices.SortFunc(order, func(i, j int) int {
+ 		return cmp.Or(cmp.Compare(rects[j].Dy(), rects[i].Dy()), cmp.Compare(rects[j].Dx(), rects[i].Dx()))
+ 	})
+-	plan := Atlas{W: a.W, H: a.H, top: a.H}
++	plan := Atlas{W: w, H: h, top: h}
+ 	pos := make([]image.Point, len(rects))
+ 	for _, i := range order {
+ 		x, y, ok := plan.Alloc(rects[i].Dx(), rects[i].Dy())
+@@ -208,7 +218,11 @@ func (a *Atlas) Repack(rects []image.Rectangle) ([]image.Point, bool) {
+ 		}
+ 		saved[i] = b
+ 	}
+-	clear(a.Pix)
++	if w != a.W || h != a.H {
++		a.W, a.H, a.Pix = w, h, make([]byte, w*h*a.BPP)
++	} else {
++		clear(a.Pix)
++	}
+ 	for i, r := range rects {
+ 		row := r.Dx() * a.BPP
+ 		for j := 0; j < r.Dy(); j++ {
+diff --git a/internal/scene/atlas_test.go b/internal/scene/atlas_test.go
+index 993eb79..0962f88 100644
+--- a/internal/scene/atlas_test.go
++++ b/internal/scene/atlas_test.go
+@@ -122,3 +122,32 @@ func TestAtlasRepackAndGrow(t *testing.T) {
+ 		t.Error("no room after growing")
+ 	}
+ }
++
++func TestAtlasRepackSizeShrinks(t *testing.T) {
++	a := NewAtlas(4, 256, 256)
++	x, y, ok := a.Alloc(8, 6)
++	if !ok {
++		t.Fatal("Alloc failed")
++	}
++	pix := make([]byte, 8*6*4)
++	for i := range pix {
++		pix[i] = byte(i%251 + 1)
++	}
++	a.Put(x, y, 8, 6, pix, 8*4)
++	r := image.Rect(x, y, x+8, y+6)
++
++	pos, ok := a.RepackSize(32, 32, []image.Rectangle{r})
++	if !ok {
++		t.Fatal("RepackSize shrink failed")
++	}
++	if a.W != 32 || a.H != 32 || len(a.Pix) != 32*32*4 {
++		t.Fatalf("shrunk atlas = %dx%d (%d bytes), want 32x32 (%d bytes)", a.W, a.H, len(a.Pix), 32*32*4)
++	}
++	for row := 0; row < 6; row++ {
++		got := a.Pix[((pos[0].Y+row)*a.W+pos[0].X)*4:][:8*4]
++		want := pix[row*8*4:][:8*4]
++		if string(got) != string(want) {
++			t.Fatalf("row %d mismatch after shrink", row)
++		}
++	}
++}
+diff --git a/internal/text/raster.go b/internal/text/raster.go
+index 3d44823..6706d76 100644
+--- a/internal/text/raster.go
++++ b/internal/text/raster.go
+@@ -239,7 +239,25 @@ func (s *System) makeRoom(color bool, want int, size image.Point, grow bool) {
+ 	}
+ 	for (need*2 > a.W*a.H || size.X > a.W || size.Y > a.H) && a.Grow() {
+ 	}
+-	pos, ok := a.Repack(rects)
++	var (
++		pos []image.Point
++		ok  bool
++	)
++	// Shrink oversized atlases (e.g. a 4096x4096 ClearType color atlas after
++	// viewing a long CJK document) when the current frame's glyphs fit easily
++	// in a smaller power-of-two square.
++	if !grow && a.W > 512 && a.H > 512 {
++		target := 512
++		for target < a.W && target < a.H && (need*4 > target*target || size.X > target || size.Y > target) {
++			target *= 2
++		}
++		if target < a.W && target < a.H {
++			pos, ok = a.RepackSize(target, target, rects)
++		}
++	}
++	if !ok {
++		pos, ok = a.Repack(rects)
++	}
+ 	if !ok {
+ 		a.Reset()
+ 		for k, e := range s.glyphs {
+-- 
+2.50.1 (Apple Git-155)
+

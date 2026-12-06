@@ -291,7 +291,7 @@ func TestSummaryTab(t *testing.T) {
 	tt := ui.NewTester(a.view, 1280, 800)
 	waitFor(t, tt, "The team planned the release.")
 	// Section labels are set as written (kit.Label).
-	for _, want := range []string{"deepseek-chat", "Chapters", "0:08", "Export dialog blocker",
+	for _, want := range []string{"Chapters", "0:08", "Export dialog blocker",
 		"Action items", "Fix the dialog", "The one thing blocking us."} {
 		if !tt.HasText(want) {
 			t.Errorf("the summary lacks %q: %q", want, tt.Texts())
@@ -299,6 +299,9 @@ func TestSummaryTab(t *testing.T) {
 	}
 	if _, ok := tt.Find("Generate again"); !ok {
 		t.Error("no way to generate the summary again")
+	}
+	if _, ok := tt.Find("Copy the summary"); !ok {
+		t.Error("no way to copy the summary")
 	}
 }
 

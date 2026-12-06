@@ -47,6 +47,7 @@ type workerReq struct {
 	WindowSize int             `json:"windowSize,omitempty"`
 	SegModel   string          `json:"segModel,omitempty"`
 	EmbModel   string          `json:"embModel,omitempty"`
+	AudioPath  string          `json:"audioPath,omitempty"`
 }
 
 type workerResp struct {

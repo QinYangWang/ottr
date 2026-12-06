@@ -146,6 +146,9 @@ func (a *App) openPlaybackAt(m library.Media, position time.Duration, resume boo
 			a.playback = playback{id: m.ID, video: video, audio: sound, offset: position, seekSeconds: position.Seconds(), paused: !resume}
 			a.applyVolume() // the level and mute chosen hold for the next media too
 			if video != nil {
+				// The live video player replaces the pre-play poster; drop it
+				// (keeping posterID so ensurePoster does not reload it).
+				a.poster = nil
 				if position > 0 {
 					video.Seek(position)
 				}
@@ -275,7 +278,9 @@ func (a *App) playerSurface(c *ui.Context, t *ui.Theme, m library.Media, full bo
 		if m.Width > 0 && m.Height > 0 {
 			ratio = float32(m.Width) / float32(m.Height)
 		}
-		stage.FillWidth().AspectRatio(ratio).Radius(kit.RadiusCard)
+		_, winH := c.Size()
+		maxH := max(winH-TitleBarHeight-kit.ToolbarHeight-40, 240)
+		stage.FillWidth().AspectRatio(ratio).MaxHeight(maxH).Radius(kit.RadiusCard)
 	}
 	controls := m.Source != "screenshot" && (stage.Hovered() || a.playback.seeking)
 	stage.Children(func() {
@@ -305,7 +310,7 @@ func (a *App) playerSurface(c *ui.Context, t *ui.Theme, m library.Media, full bo
 			if picture != nil {
 				ui.Image(c, picture).Fit(ui.Contain).Fill()
 			}
-			play := ui.ButtonBase(c).Label(a.tr("Play")).Tooltip(a.tr("Play in Ottr")).Size(56, 56).
+			play := ui.ButtonBase(c).Key("stage-play").Label(a.tr("Play")).Tooltip(a.tr("Play in Ottr")).Size(56, 56).
 				Radius(28).Center().Background(ui.RGBA(255, 255, 255, 0.14)).Cursor(ui.CursorPointer)
 			if picture != nil {
 				play.Attach(ui.AnchorCenter, ui.AnchorCenter)

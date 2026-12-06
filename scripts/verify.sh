@@ -18,6 +18,7 @@ section "commit convention"
 range="${RANGE:-}"
 if [ -z "$range" ]; then
   if git rev-parse --verify -q origin/main >/dev/null; then range="origin/main..HEAD"
+  elif git rev-parse --verify -q origin/master >/dev/null; then range="origin/master..HEAD"
   else range="HEAD~1..HEAD"; fi
 fi
 printf 'range: %s\n' "$range"
@@ -54,6 +55,13 @@ done < <(git ls-files '*.go')
 # --- fast check --------------------------------------------------------------
 section "vet"
 go vet ./...
+
+# --- cross-platform no-cgo build --------------------------------------------
+section "cross-platform no-cgo build"
+for goos in linux darwin windows; do
+  printf 'GOOS=%s CGO_ENABLED=0 go build ./...\n' "$goos"
+  GOOS="$goos" CGO_ENABLED=0 go build ./...
+done
 
 # --- tests beside the change -------------------------------------------------
 section "tests beside the change"

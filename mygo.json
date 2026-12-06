@@ -3,5 +3,12 @@
   "identifier": "com.ottr.app",
   "version": "0.1.0",
   "main": "./cmd/studio",
-  "icon": "internal/native/icon.png"
+  "icon": "internal/native/icon.png",
+  "macos": {
+    "minimumSystemVersion": "13.0",
+    "infoPlist": {
+      "NSMicrophoneUsageDescription": "Ottr uses the microphone to record your voice and generate live subtitles.",
+      "NSScreenCaptureUsageDescription": "Ottr uses screen recording to capture your display and system audio."
+    }
+  }
 }

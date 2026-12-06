@@ -110,3 +110,19 @@ func TestWorkerRealModelReclaimsOnIdle(t *testing.T) {
 	}
 	t.Logf("worker respawned with pid=%d, segments=%d", pid2, len(segs2))
 }
+
+func TestLivePoolIsolatedFromOfflinePool(t *testing.T) {
+	svc := NewService(nil, nil, nil)
+	if got := svc.livePool.numThreads(); got != liveThreads() {
+		t.Fatalf("livePool threads = %d, want %d", got, liveThreads())
+	}
+	if got := svc.pool.numThreads(); got != asrThreads() {
+		t.Fatalf("offline pool threads = %d, want %d", got, asrThreads())
+	}
+	svc.setLibPath("/fake/libsherpa-onnx-c-api.dylib")
+	if svc.pool.libPath != "/fake/libsherpa-onnx-c-api.dylib" || svc.livePool.libPath != "/fake/libsherpa-onnx-c-api.dylib" {
+		t.Fatalf("setLibPath did not propagate to both pools: offline=%q live=%q", svc.pool.libPath, svc.livePool.libPath)
+	}
+	// Closing the service must release both pools without panicking.
+	svc.Close()
+}
