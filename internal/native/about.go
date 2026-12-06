@@ -20,7 +20,6 @@ var credits = []struct{ name, what, license, url, module string }{
 	{"Vadivam", "The icons", "MIT", "https://vadivam.praveenjuge.com", ""},
 	{"Geist Mono", "Numbers and timecodes", "OFL-1.1", "https://vercel.com/font", ""},
 	{"svgl", "The AI providers' marks", "MIT", "https://svgl.app", ""},
-	{"Simple Icons", "The marks svgl has none of", "CC0-1.0", "https://simpleicons.org", ""},
 }
 
 // appVersion is the version of a packaged build, or "" for one run from

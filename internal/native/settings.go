@@ -529,12 +529,6 @@ var brandMarks = map[string]brandMark{
 	"groq": svglMark("groq", ""), "ollama": svglMark("ollama_light", "ollama_dark"),
 }
 
-// brandIcons are the marks of the providers svgl has none for, from Simple
-// Icons, drawn in the text's color. Zhipu's mark is its Z.ai brand's.
-var brandIcons = map[string]*ui.SVG{
-	"zhipu": simpleIcon("zdotai"), "xiaomi": simpleIcon("xiaomi"),
-}
-
 // providerSettings is the Translate page: the AI provider summaries use and
 // the prompts only the AI providers take; the translator — Index-Translate or
 // an AI provider; and the AI providers, a card each, which translate and
@@ -795,17 +789,13 @@ func iconTile(c *ui.Context, t *ui.Theme, icon *ui.SVG) {
 	})
 }
 
-// providerTile is a provider's tile: its brand mark in its own colors, or in
-// the text's where only Simple Icons has one, or its initial.
+// providerTile is a provider's tile: its svgl brand mark in its own colors, or
+// its initial where svgl has none.
 func providerTile(c *ui.Context, t *ui.Theme, id, name string, size float32) {
 	p := pal(t)
 	ui.Column(c).Size(size, size).Radius(kit.RadiusControl).Center().Background(p.Hover).Shrink(0).Children(func() {
 		if mark, ok := brandMarks[id]; ok {
 			ui.Image(c, mark.on(t)).Size(size/2, size/2)
-			return
-		}
-		if icon := brandIcons[id]; icon != nil {
-			ui.Icon(c, icon).FontSize(size / 2).TextColor(p.Label2)
 			return
 		}
 		initial := "?"

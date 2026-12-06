@@ -18,7 +18,7 @@ categories (the MCP server's `search_icons` at https://vadivam.praveenjuge.com/m
 `circle-exclamation-point`, `triangle-exclamation-point`). Copy the file from the same
 version into `outline/` (and `solid/` for a pair).
 
-The AI providers' marks are [svgl](https://svgl.app)'s where it has one, taken unmodified
+The AI providers' marks are [svgl](https://svgl.app)'s, taken unmodified
 from `https://svgl.app/library/` on 2026-11-30 into [`svgl`](svgl) (found through its API,
 `https://api.svgl.app?search=<name>`): `openai` / `openai_dark` (OpenAI), `gemini`
 (Google Gemini), `deepseek`, `openrouter_light` / `_dark`, `opencode` / `opencode-dark`
@@ -29,18 +29,9 @@ dark theme. svgl's code is MIT; the marks are their companies' trademarks, shown
 name each provider, as svgl offers them. Gemini's has a blur filter, which MyGo leaves
 out; the mark reads the same without it.
 
-svgl has no mark for Zhipu GLM or Xiaomi MiMo. Zhipu's (its Z.ai
-brand, `zdotai`) and Xiaomi's are [Simple Icons](https://simpleicons.org)',
-taken unmodified from the [`simple-icons`](https://unpkg.com/simple-icons@16.38.0/icons/)
-npm package 16.38.0 into [`simple`](simple), under CC0 ([simple/LICENSE.md](simple/LICENSE.md)),
-and painted by `ui.Icon` in the text's color.
-Add a mark from svgl by searching its API and copying the file, light and dark, into
-`svgl`; from Simple Icons by finding its slug in the package's `data/simple-icons.json`.
-The other Simple Icons files in `simple` (`googlegemini`, `deepseek`, `openrouter`,
-`opencode`, `kimi`, `qwen`, `mistralai`, `ollama`, and `lmstudio` for LM Studio, no longer
-offered) are the marks the cards used before
-svgl's, and `deepseek.svg`, `openrouter.svg` and `ollama.svg` beside this file the ones
-before those; nothing loads them any more.
+Providers svgl has no mark for (currently Zhipu GLM and Xiaomi MiMo) fall back to the
+provider's initial letter in `providerTile`. Add a mark from svgl by searching its API and
+copying the file, light and dark, into `svgl`.
 
 | Vadivam icon | Used for |
 |---|---|
