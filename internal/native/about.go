@@ -19,7 +19,7 @@ var credits = []struct{ name, what, license, url, module string }{
 	{"sherpa-onnx", "Speech recognition on this computer", "Apache-2.0", "https://github.com/k2-fsa/sherpa-onnx", ""},
 	{"Vadivam", "The icons", "MIT", "https://vadivam.praveenjuge.com", ""},
 	{"Geist Mono", "Numbers and timecodes", "OFL-1.1", "https://vercel.com/font", ""},
-	{"svgl", "The AI providers' marks", "MIT", "https://svgl.app", ""},
+	{"Lobe Icons", "The AI providers' marks", "MIT", "https://icons.lobehub.com", ""},
 }
 
 // appVersion is the version of a packaged build, or "" for one run from

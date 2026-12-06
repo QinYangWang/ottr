@@ -9,10 +9,11 @@ import (
 // The icons are Vadivam's (https://vadivam.praveenjuge.com, MIT, vadivam
 // 0.0.82): 24x24 with Lucide's names, the outline set stroked and the solid
 // set filled, both in currentColor, so that ui.Icon paints them in the color of
-// the text around them. The AI providers' marks are svgl's (https://svgl.app,
-// MIT, in icons/svgl), drawn in their own colors. See icons/README.md.
+// the text around them. The AI providers' marks are Lobe Icons'
+// (https://icons.lobehub.com, MIT, @lobehub/icons-static-svg 1.107.0, in
+// icons/lobe). See icons/README.md.
 //
-//go:embed icons/vadivam/outline/*.svg icons/vadivam/solid/*.svg icons/svgl/*.svg
+//go:embed icons/vadivam/outline/*.svg icons/vadivam/solid/*.svg icons/lobe/*.svg
 var iconFiles embed.FS
 
 func loadIcon(name string) *ui.SVG {
@@ -29,28 +30,16 @@ func outline(name string) *ui.SVG { return loadIcon("vadivam/outline/" + name) }
 // solid is one icon of Vadivam's solid set, the outline's filled twin.
 func solid(name string) *ui.SVG { return loadIcon("vadivam/solid/" + name) }
 
-// brandMark is a provider's mark from svgl, drawn in its own colors: one for
-// light grounds and one for dark, the same where the mark reads on both.
-type brandMark struct{ light, dark *ui.SVG }
-
-// svglMark loads a mark of svgl by its file names; dark is "" for a mark
-// with one version.
-func svglMark(light, dark string) brandMark {
-	m := brandMark{light: loadIcon("svgl/" + light)}
-	m.dark = m.light
-	if dark != "" {
-		m.dark = loadIcon("svgl/" + dark)
-	}
-	return m
+// brandMark is a provider's mark from Lobe Icons: color marks draw in their
+// own brand colors with ui.Image; monochrome marks use currentColor with
+// ui.Icon so they adapt to both light and dark themes.
+type brandMark struct {
+	svg   *ui.SVG
+	color bool
 }
 
-// on is the version of the mark for the theme's ground.
-func (m brandMark) on(t *ui.Theme) *ui.SVG {
-	if t.Dark {
-		return m.dark
-	}
-	return m.light
-}
+func lobeColor(name string) brandMark { return brandMark{svg: loadIcon("lobe/" + name), color: true} }
+func lobeMono(name string) brandMark  { return brandMark{svg: loadIcon("lobe/" + name)} }
 
 // iconPair is an icon's pair: the outline drawn by default, and the solid
 // shape drawn while what it stands for is current.

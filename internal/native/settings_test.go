@@ -561,11 +561,17 @@ func TestProviderCardsThreeToARow(t *testing.T) {
 	}
 }
 
-// Every svgl brand mark is for a provider the catalog has.
+// Every Lobe Icons brand mark is for a provider the catalog has, and every
+// catalog provider has one.
 func TestBrandIconsAreCatalogProviders(t *testing.T) {
 	for id := range brandMarks {
 		if !slices.ContainsFunc(providers.Catalog, func(p providers.Preset) bool { return p.ID == id }) {
-			t.Errorf("an svgl mark for %q, which the catalog does not have", id)
+			t.Errorf("a brand mark for %q, which the catalog does not have", id)
+		}
+	}
+	for _, p := range providers.Catalog {
+		if _, ok := brandMarks[p.ID]; !ok {
+			t.Errorf("%s has no mark", p.ID)
 		}
 	}
 }
@@ -745,7 +751,7 @@ func TestAboutPage(t *testing.T) {
 	if a.settingsTab != tabAbout {
 		t.Fatalf("About opened tab %d", a.settingsTab)
 	}
-	want := []string{"Ottr", "Development build", "This computer", "Made with", "sherpa-onnx", "Vadivam", "Geist Mono", "svgl", "Apache-2.0"}
+	want := []string{"Ottr", "Development build", "This computer", "Made with", "sherpa-onnx", "Vadivam", "Geist Mono", "Lobe Icons", "Apache-2.0"}
 	for _, text := range want {
 		if !tt.HasText(text) {
 			t.Errorf("About does not show %q: %q", text, tt.Texts())

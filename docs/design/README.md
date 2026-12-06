@@ -203,7 +203,7 @@ navigation item.
   "Development build" when run from source, which has none) and its one-line description,
   then This computer (OS/arch and Go version, mono); then Made with, a row per project
   Ottr is made with or draws — MyGo (its version from the build), sherpa-onnx, Vadivam,
-  Geist Mono, svgl — each with what it is for on hover, its license in
+  Geist Mono, Lobe Icons — each with what it is for on hover, its license in
   mono and a Website link (`credits` in `about.go`).
 - **Settings › Speech & translation.** One page, Tomoru's order: Speech recognition model (the
   models, then the models folder) and Spoken language, then Translation, AI providers,
@@ -219,8 +219,9 @@ navigation item.
   right, or Configure and Remove once connected: every entry of `providers.Catalog`,
   then the providers added by their address, then Custom provider; three to a row on a
   wide window, two on a mid one and one on a narrow one, the last row's cards as wide
-  as the others. The marks are svgl's in their own colors, a dark-ground version on a dark
-  theme, or the name's initial where svgl has none (icons/README.md).
+  as the others. The marks are Lobe Icons' — color marks in their own colors, monochrome
+  marks in `currentColor` for both light and dark themes, or the name's initial for custom
+  providers (icons/README.md).
   The Translation rows of AI providers show the same
   tile. The provider dialog
   (460px, narrower on a narrow window): a 40px tile and Close, "Connect with {name}" or

@@ -18,20 +18,14 @@ categories (the MCP server's `search_icons` at https://vadivam.praveenjuge.com/m
 `circle-exclamation-point`, `triangle-exclamation-point`). Copy the file from the same
 version into `outline/` (and `solid/` for a pair).
 
-The AI providers' marks are [svgl](https://svgl.app)'s, taken unmodified
-from `https://svgl.app/library/` on 2026-11-30 into [`svgl`](svgl) (found through its API,
-`https://api.svgl.app?search=<name>`): `openai` / `openai_dark` (OpenAI), `gemini`
-(Google Gemini), `deepseek`, `openrouter_light` / `_dark`, `opencode` / `opencode-dark`
-(OpenCode Go), `kimi-icon` (Kimi and Kimi China), `qwen_light` / `_dark` (Qwen, both
-regions), `xai_light` / `_dark`, `mistral-ai_logo`, `groq` and `ollama_light` / `_dark`.
-They are drawn in their own colors with `ui.Image` (`brandMark`), the `_dark` version on a
-dark theme. svgl's code is MIT; the marks are their companies' trademarks, shown only to
-name each provider, as svgl offers them. Gemini's has a blur filter, which MyGo leaves
-out; the mark reads the same without it.
-
-Providers svgl has no mark for (currently Zhipu GLM and Xiaomi MiMo) fall back to the
-provider's initial letter in `providerTile`. Add a mark from svgl by searching its API and
-copying the file, light and dark, into `svgl`.
+The AI providers' marks are [Lobe Icons](https://icons.lobehub.com)'s, taken unmodified
+from the [`@lobehub/icons-static-svg`](https://www.npmjs.com/package/@lobehub/icons-static-svg)
+npm package 1.107.0 (MIT) into [`lobe`](lobe), covering all 13 catalog providers:
+`openai`, `gemini-color`, `deepseek-color`, `openrouter`, `opencode`, `kimi`, `zhipu-color`,
+`qwen-color`, `xiaomimimo`, `xai`, `mistral-color`, `groq`, and `ollama`.
+Color marks (`-color`) are drawn in their own brand colors with `ui.Image`; monochrome marks
+use `currentColor` and are drawn with `ui.Icon` so they adapt to both light and dark themes.
+Custom providers fall back to the provider's initial letter in `providerTile`.
 
 | Vadivam icon | Used for |
 |---|---|

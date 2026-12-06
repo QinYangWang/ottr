@@ -517,16 +517,22 @@ type providerSettings struct {
 	TranslatePrompt, SummaryPrompt string
 }
 
-// brandMarks are the providers' marks from svgl (svgl.app), in their own
-// colors, by catalog ID.
+// brandMarks are the providers' marks from Lobe Icons (icons.lobehub.com),
+// by catalog ID.
 var brandMarks = map[string]brandMark{
-	"openai": svglMark("openai", "openai_dark"), "google": svglMark("gemini", ""),
-	"deepseek": svglMark("deepseek", ""), "openrouter": svglMark("openrouter_light", "openrouter_dark"),
-	"opencode-go": svglMark("opencode", "opencode-dark"),
-	"moonshot":    svglMark("kimi-icon", ""),
-	"qwen":        svglMark("qwen_light", "qwen_dark"),
-	"xai":         svglMark("xai_light", "xai_dark"), "mistral": svglMark("mistral-ai_logo", ""),
-	"groq": svglMark("groq", ""), "ollama": svglMark("ollama_light", "ollama_dark"),
+	"openai":      lobeMono("openai"),
+	"google":      lobeColor("gemini-color"),
+	"deepseek":    lobeColor("deepseek-color"),
+	"openrouter":  lobeMono("openrouter"),
+	"opencode-go": lobeMono("opencode"),
+	"moonshot":    lobeMono("kimi"),
+	"zhipu":       lobeColor("zhipu-color"),
+	"qwen":        lobeColor("qwen-color"),
+	"xiaomi":      lobeMono("xiaomimimo"),
+	"xai":         lobeMono("xai"),
+	"mistral":     lobeColor("mistral-color"),
+	"groq":        lobeMono("groq"),
+	"ollama":      lobeMono("ollama"),
 }
 
 // providerSettings is the Translate page: the AI provider summaries use and
@@ -789,13 +795,17 @@ func iconTile(c *ui.Context, t *ui.Theme, icon *ui.SVG) {
 	})
 }
 
-// providerTile is a provider's tile: its svgl brand mark in its own colors, or
-// its initial where svgl has none.
+// providerTile is a provider's tile: its Lobe Icons brand mark, or its initial
+// for custom providers.
 func providerTile(c *ui.Context, t *ui.Theme, id, name string, size float32) {
 	p := pal(t)
 	ui.Column(c).Size(size, size).Radius(kit.RadiusControl).Center().Background(p.Hover).Shrink(0).Children(func() {
 		if mark, ok := brandMarks[id]; ok {
-			ui.Image(c, mark.on(t)).Size(size/2, size/2)
+			if mark.color {
+				ui.Image(c, mark.svg).Size(size/2, size/2)
+			} else {
+				ui.Icon(c, mark.svg).FontSize(size / 2).TextColor(p.Label2)
+			}
 			return
 		}
 		initial := "?"
