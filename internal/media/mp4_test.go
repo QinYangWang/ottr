@@ -158,3 +158,39 @@ func fragmentsOf(f *mp4.File) []*mp4.Fragment {
 	}
 	return fragments
 }
+
+// A recording writes pictures from the capture thread and sound from the
+// audio mixer's at the same time; the muxer takes both (run with -race).
+func TestMP4ConcurrentVideoAndAudio(t *testing.T) {
+	sps, pps := paramSets(t)
+	path := filepath.Join(t.TempDir(), "both.mp4")
+	w, err := NewMP4(path, Config{SPS: sps, PPS: pps, Audio: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, audioFrame := time.Second/30, time.Second*1024/48000
+	if err := w.Video([]byte{0, 0, 0, 1, 0}, frame, true); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		for i := 0; i < 200; i++ {
+			if err := w.Audio([]byte{1, 2, 3, 4}, audioFrame); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	for i := 1; i < 60; i++ {
+		if err := w.Video([]byte{0, 0, 0, 1, byte(i)}, frame, i%10 == 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

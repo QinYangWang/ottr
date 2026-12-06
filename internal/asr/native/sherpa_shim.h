@@ -18,6 +18,7 @@ typedef struct api_t api_t;
 const api_t *sherpa_api_load(const char *path);
 const char *sherpa_api_error(void);
 const char *sherpa_api_version(void);
+const char *sherpa_active_provider(void);
 
 // --- streaming recognition, used for live audio and streaming-model batch jobs
 const void *sherpa_online_create(const char *tokens, const char *encoder,
@@ -57,6 +58,8 @@ void sherpa_offline_stream_destroy(const void *stream);
 void sherpa_offline_stream_accept(const void *stream, int32_t rate,
                                   const float *samples, int32_t n);
 void sherpa_offline_stream_decode(const void *recognizer, const void *stream);
+void sherpa_offline_streams_decode(const void *recognizer,
+                                   const void *const *streams, int32_t n);
 int32_t sherpa_offline_result(const void *stream, char *text,
                               int32_t text_len, char ***tokens, float **stamps,
                               int32_t *count);
@@ -70,11 +73,30 @@ typedef struct OttrDiarizationSegment {
 const void *sherpa_diarization_process(const char *segmentation,
                                        const char *embedding,
                                        const float *samples, int32_t n,
+                                       int32_t num_threads,
                                        int32_t *out_count);
+
+const void *sherpa_speaker_extractor_create(const char *model,
+                                            int32_t num_threads);
+void sherpa_speaker_extractor_destroy(const void *extractor);
+const float *sherpa_speaker_extractor_compute(const void *extractor,
+                                              const float *samples, int32_t n,
+                                              int32_t *out_dim);
 
 const float *sherpa_speaker_embedding(const char *model,
                                       const float *samples, int32_t n,
+                                      int32_t num_threads,
                                       int32_t *out_dim);
+
+// --- voice activity detection (Silero VAD), used to cut live audio at pauses.
+// The detector keeps no speech segments: sherpa_vad_accept drops them as it
+// goes, and only whether voice is heard now is read.
+const void *sherpa_vad_create(const char *model, float threshold,
+                              float min_silence, float min_speech,
+                              int32_t window, int32_t num_threads);
+void sherpa_vad_destroy(const void *vad);
+void sherpa_vad_accept(const void *vad, const float *samples, int32_t n);
+int32_t sherpa_vad_detected(const void *vad);
 
 void sherpa_free(void *p);
 

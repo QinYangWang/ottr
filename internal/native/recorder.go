@@ -2,68 +2,31 @@ package native
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
-	"ottr/internal/capture"
 	"ottr/internal/native/kit"
+	"ottr/internal/providers"
+	"ottr/internal/translate"
 )
 
-// liveSoundRow is one sound the recording takes, or Off.
-func (a *App) liveSoundRow(c *ui.Context, t *ui.Theme, icon, offIcon *ui.SVG, label string, device capture.AudioDevice) {
-	p := pal(t)
-	ui.Row(c).FillWidth().Height(40).Padding(0, 12).Gap(10).AlignItems(ui.Center).Children(func() {
-		glyph, value, ink := icon, device.Name, p.Label2
-		if device.ID == "" {
-			glyph, value, ink = offIcon, a.tr("Off"), p.Label4
-		}
-		ui.Icon(c, glyph).FontSize(16).TextColor(p.Accent)
-		ui.Text(c, a.tr(label)).FontSize(13).TextColor(p.Label).Grow(1).SingleLine()
-		ui.Text(c, value).FontSize(12.5).TextColor(ink).SingleLine().MinWidth(0).Shrink(1)
-	})
-}
-
-// recordingStage is the picture of what is being recorded.
-func (a *App) recordingStage(c *ui.Context, t *ui.Theme) {
-	p := pal(t)
-	ratio := float32(16.0 / 9.0)
-	if a.previewW > 0 && a.previewH > 0 {
-		ratio = float32(a.previewW) / float32(a.previewH)
-	}
-	pane := ui.Column(c).Label(a.tr("Recording preview")).FillWidth().AspectRatio(ratio).MinWidth(0).
-		Radius(kit.RadiusCard).Background(p.Media)
-	pane.Children(func() {
-		if a.preview == nil {
-			ui.Column(c).Fill().Center().Gap(8).Children(func() {
-				ui.Spinner(c).Label(a.tr("Waiting for the picture"))
-				ui.Text(c, a.tr("Waiting for the first frame…")).FontSize(12).TextColor(onMedia()).Opacity(0.7)
-			})
-			return
-		}
-		// The radius rides on the picture: a clip mask rounds the same corners
-		// a pixel of antialiasing at a time, which reads as dots at 1x.
-		ui.Image(c, a.preview).Fit(ui.Contain).Grow(1).Radius(kit.RadiusCard)
-	})
-}
-
-// liveTranscript is the live text: its controls, the lines, and what the text
-// is worth.
+// liveTranscript is the live text: the spoken language and the translation
+// as icon menus on the left of its header, then the lines.
 func (a *App) liveTranscript(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
 	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Row(c).FillWidth().Padding(12, 20).Gap(8).AlignItems(ui.Center).
+		ui.Row(c).FillWidth().Padding(8, 10).Gap(4).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.Separator).Children(func() {
-			ui.Text(c, a.tr("Live Captions")).FontSize(15).FontWeight(700).LetterSpacing(-0.2).TextColor(p.Label)
-			kit.Chip(c, t, kit.ChipAccent, a.tr("Draft"))
-			ui.Spacer(c)
-			a.liveLanguageSelect(c, t)
+			a.liveLanguageMenu(c, t)
+			if a.canTranslateLive() {
+				a.liveTargetMenu(c, t)
+			}
 		})
-		if a.canTranslateLive() {
-			a.liveTranslationControls(c, t)
-		}
 		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(6, 20, 16, 20).Gap(14).Children(func() {
+			ui.Column(c).Padding(10, 16, 16, 16).Gap(14).Children(func() {
 				shown := 0
 				for _, line := range a.late {
 					if !a.liveMatches(line.text) {
@@ -72,54 +35,52 @@ func (a *App) liveTranscript(c *ui.Context, t *ui.Theme) {
 					shown++
 					a.liveLineRow(c.Key(line.utterance), t, line, a.liveTrans[line.utterance].translated)
 				}
-				if len(a.late) == 0 {
+				switch {
+				case len(a.late) == 0 && a.liveOff:
+					ui.Text(c, a.tr("Live captions are off.")).FontSize(13).TextColor(p.Label3)
+				case len(a.late) == 0 && a.recording:
 					ui.Text(c, a.tr("Listening for audio…")).FontSize(13).TextColor(p.Label3)
-				} else if shown == 0 {
+				case len(a.late) > 0 && shown == 0:
 					ui.Text(c, a.tr("Nothing matches that search.")).FontSize(13).TextColor(p.Label3)
 				}
 				if a.liveWarn != "" {
-					ui.Text(c, a.liveWarn).FontSize(11.5).TextColor(p.Label3)
+					ui.Text(c, a.liveWarn).FontSize(12).TextColor(p.Label3)
 				}
 				if a.liveTransErr != "" {
-					ui.Text(c, a.liveTransErr).FontSize(11.5).TextColor(p.Label3)
+					ui.Text(c, a.liveTransErr).FontSize(12).TextColor(p.Label3)
 				}
 			})
-		})
-		ui.Row(c).FillWidth().Shrink(0).Padding(12, 20).Gap(8).AlignItems(ui.Start).
-			BorderWidth(1, 0, 0, 0).BorderColor(p.Separator).Children(func() {
-			ui.Icon(c, iconCPU).FontSize(14).TextColor(p.Label3).Shrink(0)
-			ui.Text(c, a.tr("Provisional. When you stop, the full pass on this computer replaces it and adds speakers.")).
-				FontSize(11.5).TextColor(p.Label3)
 		})
 	})
 }
 
-// liveLineRow is one live line: its time, the text, and the translation under
-// a final line. The line still being spoken is dimmed, with an amber caret.
+// liveLineRow is one line of the live captions, set like a saved transcript
+// line: a meta line with its time, then the text, the provisional one in the
+// secondary colour with a blue caret.
 func (a *App) liveLineRow(c *ui.Context, t *ui.Theme, line liveLine, translated string) {
 	p := pal(t)
-	ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Start).Children(func() {
-		mono(ui.Text(c, fmtDuration(line.at))).FontSize(11.5).TextColor(p.Label3).Width(36).Shrink(0).
-			Padding(2, 0, 0, 0)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.End).Wrap().Children(func() {
-				text := ui.Text(c, line.text).FontSize(a.subtitleSize() - 0.5).Selectable().MinWidth(0)
-				if line.final {
-					text.TextColor(p.Label)
-				} else {
-					text.TextColor(p.Label3)
-					ui.Box(c).Size(2, 15).Background(p.Accent).Margin(0, 0, 2, 2)
-				}
-			})
-			if translated != "" && line.final {
-				ui.Text(c, translated).FontSize(max(a.subtitleSize()-1.5, 10)).TextColor(p.Label3).Selectable()
+	ui.Column(c).FillWidth().Gap(3).Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).MinHeight(20).Children(func() {
+			ui.Text(c, fmtDuration(line.at)).FontSize(11).FontFeatures("tnum").TextColor(p.Label3)
+		})
+		ui.Row(c).FillWidth().AlignItems(ui.End).Wrap().Children(func() {
+			text := ui.Text(c, line.text).FontSize(a.subtitleSize() - 0.5).LineHeight(1.55).Selectable().MinWidth(0)
+			if line.final {
+				text.TextColor(p.Label)
+			} else {
+				text.TextColor(p.Label2)
+				ui.Box(c).Size(2, 15).Background(p.Accent).Margin(0, 0, 2, 3)
 			}
 		})
+		if translated != "" && line.final {
+			ui.Text(c, translated).FontSize(max(a.subtitleSize()-1, 10)).TextColor(p.Label2).Selectable()
+		}
 	})
 }
 
-// liveLanguageSelect sets the spoken language of the recording in progress, as
-// the same control does on a saved transcript.
+// liveLanguageSelect is Live Subtitles' spoken language: the one setting
+// Settings › Speech & translation, the recorder's caption button and the overlay's
+// dock also choose, drawn as the quiet select of the rows beside it.
 func (a *App) liveLanguageSelect(c *ui.Context, t *ui.Theme) {
 	names, codes := a.langChoices()
 	lang := a.langLabel(a.defaultLanguage)
@@ -127,7 +88,7 @@ func (a *App) liveLanguageSelect(c *ui.Context, t *ui.Theme) {
 	for i, name := range names {
 		options[i] = kit.SelectOption[string]{Value: name, Label: name}
 	}
-	kit.CompactSelect(c, t, &lang, options, a.tr("Spoken language"), 140, iconWaveform, func(choice string) {
+	kit.Select(c, t, &lang, options, kit.SelectStyle{Name: a.tr("Spoken language"), Width: 150, Icon: iconCaptionLang, Bare: true}, func(choice string) {
 		for i, name := range names {
 			if name == choice && codes[i] != a.defaultLanguage {
 				a.setDefaultLanguage(codes[i], nil)
@@ -150,32 +111,59 @@ func (a *App) canTranslateLive() bool {
 // liveTranslationControls picks a target language, or Source language to
 // keep only the live transcript. The saved transcript uses the same target.
 func (a *App) liveTranslationControls(c *ui.Context, t *ui.Theme) {
+	ui.Row(c).Padding(4, 20, 10, 20).Gap(8).AlignItems(ui.Center).Children(func() {
+		a.liveTargetSelect(c, t, 130)
+	})
+}
+
+// liveTargetSelect is the live translation's target: a language, or Off
+// to keep only the original.
+func (a *App) liveTargetSelect(c *ui.Context, t *ui.Theme, width float32) {
 	selected := ""
 	if a.liveTranslate {
 		selected = a.trLang
 	}
 	options := make([]kit.SelectOption[string], 0, len(langs)+1)
-	options = append(options, kit.SelectOption[string]{Value: "", Label: a.tr("Source language")})
+	options = append(options, kit.SelectOption[string]{Value: "", Label: a.tr("Off")})
 	for _, l := range langs {
 		options = append(options, kit.SelectOption[string]{Value: l.code, Label: l.name})
 	}
-	ui.Row(c).Padding(4, 20, 10, 20).Gap(8).AlignItems(ui.Center).Children(func() {
-		kit.CompactTextSelect(c, t, &selected, options, a.tr("Translate into"), 130, iconLanguages, func(code string) {
-			if code == "" {
-				a.liveTranslate = false
-				a.restartLiveTranslation()
-				return
-			}
-			if code == a.trLang && a.liveTranslate {
-				return
-			}
-			a.trLang, a.liveTranslate = code, true
-			a.restartLiveTranslation()
-		})
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		kit.Select(c, t, &selected, options, kit.SelectStyle{Name: a.tr("Translate into"), Width: width, Icon: iconLanguages, Bare: true}, a.setLiveTarget)
 		if len(a.liveTransBusy) > 0 {
-			ui.Spinner(c).Label(a.tr("Translating")).Size(12, 12)
+			spinner(c, t, a.tr("Translating"), 12)
 		}
 	})
+}
+
+// setLiveTarget translates the live lines into code from now on, or, for "",
+// keeps only the original.
+func (a *App) setLiveTarget(code string) {
+	if code == "" {
+		if a.liveTranslate {
+			a.liveTranslate = false
+			a.restartLiveTranslation()
+		}
+		return
+	}
+	if code == a.trLang && a.liveTranslate {
+		return
+	}
+	a.trLang, a.liveTranslate = code, true
+	a.restartLiveTranslation()
+}
+
+// toggleLiveTranslation turns the live translation on, into the language last
+// chosen (English when none was), or off.
+func (a *App) toggleLiveTranslation() {
+	if a.liveTranslate {
+		a.setLiveTarget("")
+		return
+	}
+	if a.trLang == "" {
+		a.trLang = "en"
+	}
+	a.setLiveTarget(a.trLang)
 }
 
 // restartLiveTranslation drops every translated line and, when the switch is
@@ -185,11 +173,7 @@ func (a *App) restartLiveTranslation() {
 	if !a.liveTranslate {
 		return
 	}
-	for _, line := range a.late {
-		if line.final {
-			a.translateLiveLine(line.utterance, line.text)
-		}
-	}
+	a.translateLiveBacklog()
 }
 
 // resetLiveTranslation forgets translated lines and drops results still in
@@ -199,22 +183,62 @@ func (a *App) resetLiveTranslation() {
 	a.liveTrans = nil
 	a.liveTransBusy = nil
 	a.liveTransErr = ""
+	a.liveTransPaused = false
 }
 
-// translateLiveLine translates one finalized line into trLang. Lines still
-// being spoken are not sent, so each utterance costs one request.
-func (a *App) translateLiveLine(utterance int64, text string) {
-	translate := a.liveTranslator
-	if translate == nil && a.Trans != nil {
-		translate = a.Trans.TranslateTexts
+// pauseLiveTranslation holds new lines for liveLimitedPause, then sends the
+// final lines that went untranslated meanwhile; a reset since drops it.
+func (a *App) pauseLiveTranslation(gen int64) {
+	if a.liveTransPaused {
+		return
 	}
-	if !a.liveTranslate || translate == nil || strings.TrimSpace(text) == "" {
+	a.liveTransPaused = true
+	time.AfterFunc(liveLimitedPause, func() {
+		a.update(func() {
+			if gen != a.liveTransGen || !a.liveTransPaused {
+				return
+			}
+			a.liveTransPaused, a.liveTransErr = false, ""
+			a.translateLiveBacklog()
+		})
+	})
+}
+
+// translateLiveBacklog sends the final lines that have no translation yet.
+func (a *App) translateLiveBacklog() {
+	for _, line := range a.late {
+		if line.final {
+			a.translateLiveLine(line.utterance, line.text)
+		}
+	}
+}
+
+// liveLineDeadline is how long a live line's translation may take before it
+// is given up: a line late by more is past, and a request that hangs would
+// leave it translating for good. liveLimitedPause is how long lines wait
+// after the translator says too many requests (429). Variables so tests can
+// shorten them.
+var (
+	liveLineDeadline = 10 * time.Second
+	liveLimitedPause = 30 * time.Second
+)
+
+// translateLiveLine translates one finalized line into trLang. Lines still
+// being spoken are not sent, so each utterance costs one request; while the
+// translator has asked to slow down, final lines wait, and are sent when the
+// pause ends (translateLiveBacklog).
+func (a *App) translateLiveLine(utterance int64, text string) {
+	send := a.liveTranslator
+	if send == nil && a.Trans != nil {
+		send = a.Trans.TranslateLive
+	}
+	if !a.liveTranslate || send == nil || strings.TrimSpace(text) == "" {
 		return
 	}
 	if prev, ok := a.liveTrans[utterance]; ok && prev.translated != "" && prev.text == text {
 		return
 	}
-	if a.liveTransBusy[utterance] {
+	if a.liveTransBusy[utterance] || a.liveTransPaused {
 		return
 	}
 	if a.liveTransBusy == nil {
@@ -224,13 +248,26 @@ func (a *App) translateLiveLine(utterance int64, text string) {
 
 	gen, lang, source := a.liveTransGen, a.trLang, a.lang
 	go func() {
-		out, err := translate(context.Background(), []string{text}, source, lang)
+		ctx, cancel := context.WithTimeout(context.Background(), liveLineDeadline)
+		defer cancel()
+		out, err := send(ctx, []string{text}, source, lang)
 		a.update(func() {
 			delete(a.liveTransBusy, utterance)
 			if gen != a.liveTransGen {
 				return
 			}
-			if err != nil {
+			switch {
+			case errors.Is(err, providers.ErrLimited):
+				a.liveTransErr = a.tr("The translator asks to slow down. Lines wait 30 seconds.")
+				a.pauseLiveTranslation(gen)
+				return
+			case errors.Is(err, context.DeadlineExceeded):
+				a.liveTransErr = a.tr("The translator didn't answer in time.")
+				return
+			case errors.Is(err, translate.ErrEmpty):
+				a.liveTransErr = a.tr("The translator answered with no text.")
+				return
+			case err != nil:
 				a.liveTransErr = err.Error()
 				return
 			}
@@ -242,87 +279,76 @@ func (a *App) translateLiveLine(utterance int64, text string) {
 				a.liveTrans = map[int64]liveTranslation{}
 			}
 			a.liveTrans[utterance] = liveTranslation{text: text, translated: out[0]}
+			if i := a.liveIndex(utterance); i >= 0 && a.late[i].final && a.late[i].text != text {
+				a.translateLiveLine(utterance, a.late[i].text)
+			}
 		})
 	}()
 }
 
-// livePage is the recorder while it records: the live transcript as the main
-// column, and beside it the picture, the clock, Pause and Stop, and the sounds
-// being recorded. The toolbar carries the recording island.
-func (a *App) livePage(c *ui.Context, t *ui.Theme, layout string) {
-	p := pal(t)
-	name := a.recName
-	if name == "" {
-		name = a.tr("Recording")
+// liveLanguageMenu is the spoken language the live captions listen for, as an
+// icon button that opens the list of languages, with Off before a recording.
+func (a *App) liveLanguageMenu(c *ui.Context, t *ui.Theme) {
+	names, codes := a.langChoices()
+	current := a.langLabel(a.defaultLanguage)
+	if a.liveOff {
+		current = a.tr("Off")
 	}
-	a.toolbar(c, t, func() {
-		if layout != "narrow" {
-			toolbarTitle(c, t, name)
+	btn := kit.IconButton(c, t, iconCaptionLang, a.tr("Spoken language"), nil).
+		Tooltip(a.tr("Spoken language") + " · " + current)
+	// Before a recording, Off leaves the live captions out of it; choosing a
+	// language puts them back.
+	offered := !a.recording && a.liveAvailable()
+	kit.MenuButton(btn, t, func(mn *ui.Menu) {
+		if offered {
+			if kit.MenuChoice(mn, t, a.tr("Off"), a.liveOff).Chosen() {
+				a.setLive(false)
+			}
+			mn.Separator()
 		}
-	}, nil)
-	transcript := func() {
-		ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Radius(kit.RadiusPanel).Border(1, p.Separator).
-			Background(p.Cell).Clip().Children(func() { a.liveTranscript(c, t) })
-	}
-	if layout == "narrow" {
-		ui.Column(c).Grow(1).MinHeight(0).Padding(16).Gap(14).Children(func() {
-			a.liveCard(c, t, true)
-			transcript()
-		})
-		return
-	}
-	ui.Row(c).Grow(1).MinHeight(0).Padding(20, 24, 24, 24).Gap(20).AlignItems(ui.Stretch).Children(func() {
-		transcript()
-		ui.Scroll(c).Width(captureWidth).Shrink(0).Children(func() {
-			ui.Column(c).FillWidth().Gap(14).Children(func() { a.liveCard(c, t, true) })
-		})
+		for i, name := range names {
+			if kit.MenuChoice(mn, t, name, codes[i] == a.defaultLanguage && !(offered && a.liveOff)).Chosen() {
+				if offered && a.liveOff {
+					a.setLive(true)
+				}
+				if codes[i] != a.defaultLanguage {
+					a.setDefaultLanguage(codes[i], nil)
+				}
+			}
+		}
 	})
 }
 
-// liveCard is the side of the live page: the picture with a REC tag, the
-// clock, Pause and Stop, and the sounds the recording takes.
-func (a *App) liveCard(c *ui.Context, t *ui.Theme, picture bool) {
+// liveTargetMenu is the language final lines are translated into, as an icon
+// button, in the accent while it translates; Off keeps only the original.
+func (a *App) liveTargetMenu(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
-	ui.Column(c).FillWidth().Padding(12).Gap(6).Radius(kit.RadiusPanel).Border(1, p.Separator).
-		Background(p.Cell).Children(func() {
-		if picture {
-			a.recordingStage(c, t)
+	current := a.tr("Off")
+	for _, l := range langs {
+		if a.liveTranslate && l.code == a.trLang {
+			current = l.name
 		}
-		ui.Row(c).FillWidth().AlignItems(ui.End).Gap(8).Padding(10, 2, 0, 2).Children(func() {
-			ui.Text(c, fmtClock(a.recordingElapsed().Milliseconds())).FontSize(38).FontWeight(600).
-				LetterSpacing(-1).FontFeatures("tnum").TextColor(p.Label).Grow(1)
-			if a.busy {
-				ui.Spinner(c).Label(a.tr("Finishing")).Size(14, 14)
-			}
-		})
-		label := a.sourceName()
-		if a.previewW > 0 {
-			label += " · " + a.trf("%d × %d", a.previewW, a.previewH)
+	}
+	btn := kit.IconButton(c, t, iconLanguages, a.tr("Translate into"), nil).
+		Tooltip(a.tr("Translate into") + " · " + current)
+	if a.liveTranslate {
+		btn.TextColor(p.Accent)
+	}
+	kit.MenuButton(btn, t, func(mn *ui.Menu) {
+		if kit.MenuChoice(mn, t, a.tr("Off"), !a.liveTranslate).Chosen() && a.liveTranslate {
+			a.liveTranslate = false
+			a.restartLiveTranslation()
 		}
-		if a.recordingPaused {
-			label = a.tr("Paused") + " · " + label
+		mn.Separator()
+		for _, l := range langs {
+			if kit.MenuChoice(mn, t, l.name, a.liveTranslate && l.code == a.trLang).Chosen() &&
+				!(a.liveTranslate && l.code == a.trLang) {
+				a.trLang, a.liveTranslate = l.code, true
+				a.restartLiveTranslation()
+			}
 		}
-		ui.Text(c, label).FontSize(12).TextColor(p.Label3).Padding(0, 2).SingleLine()
-		ui.Row(c).FillWidth().Gap(8).Padding(10, 0, 0, 0).Children(func() {
-			pauseLabel, pauseIcon := a.tr("Pause"), iconPause
-			if a.recordingPaused {
-				pauseLabel, pauseIcon = a.tr("Resume"), iconPlay
-			}
-			if kit.Button(c, t, kit.Secondary, pauseIcon, pauseLabel, true).Grow(1).Basis(0).
-				Disabled(a.busy).Clicked() && !a.busy {
-				a.Rec.SetPaused(!a.recordingPaused)
-			}
-			if kit.Button(c, t, kit.Danger, iconStop, a.tr("Stop"), true).Grow(1).Basis(0).
-				Disabled(a.busy).Clicked() && !a.busy {
-				a.stopRecording(false)
-			}
-		})
 	})
-	kit.Group(c, t, func() {
-		a.liveSoundRow(c, t, iconSpeaker, iconSpeaker, "System audio", a.speaker)
-		kit.GroupDivider(c, t, 38)
-		a.liveSoundRow(c, t, iconMic, iconMicOff, "Microphone", a.microphone)
-	})
-	ui.Text(c, a.tr("Stop saves the file and starts the full transcription. Ctrl Shift R stops too.")).
-		FontSize(11.5).TextColor(p.Label3).Padding(0, 4)
+	if len(a.liveTransBusy) > 0 {
+		spinner(c, t, a.tr("Translating"), 12)
+	}
 }

@@ -1,4 +1,4 @@
-//go:build !windows || !cgo
+//go:build (!windows && !darwin) || !cgo
 
 package capture
 
@@ -8,8 +8,8 @@ import (
 	"runtime"
 )
 
-// newBackend is the platform's capture backend. Only Windows has one so far;
-// macOS and Linux arrive in the phases of docs/native-capture.md.
+// newBackend is the platform's capture backend. Windows uses WGC and macOS
+// uses ScreenCaptureKit.
 func newBackend() Backend { return unsupportedBackend{} }
 
 type unsupportedBackend struct{}

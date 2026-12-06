@@ -3,6 +3,7 @@ package asr
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -87,4 +88,61 @@ func TestExtractWavDecodesInGo(t *testing.T) {
 	if !loud {
 		t.Fatal("the extracted sound is silent")
 	}
+}
+
+// wavSeconds checks the WAV at path is 16 kHz mono 16-bit and not silent, and
+// returns how long it is.
+func wavSeconds(t *testing.T, path string) float64 {
+	t.Helper()
+	samples, rate, err := readWav(path)
+	if err != nil || rate != 16000 {
+		t.Fatalf("not a 16 kHz WAV: %d Hz, %v", rate, err)
+	}
+	if silent(samples) {
+		t.Fatal("the extracted sound is silent")
+	}
+	return float64(len(samples)) / 16000
+}
+
+// The system's decoders (Media Foundation) give the same WAV the Go decoders
+// do, so a file only they can read transcribes the same way.
+func TestSystemDecoderExtractsARecording(t *testing.T) {
+	mediaPath := recordM4A(t)
+	wavPath := filepath.Join(t.TempDir(), "sound.wav")
+	err := decodeSystemWav(context.Background(), mediaPath, wavPath)
+	if errors.Is(err, media.ErrUnsupported) {
+		t.Skip("no system audio decoder in this build")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := wavSeconds(t, wavPath); s < 0.7 || s > 1.3 {
+		t.Fatalf("extracted %.2f s of a 1 s recording", s)
+	}
+}
+
+// HE-AAC, which go-aac refuses, is transcribed through the system's decoders.
+// No encoder here writes HE-AAC, so the file is the tester's own:
+// OTTR_TEST_HEAAC=<an .mp4 or .m4a with HE-AAC sound>.
+func TestExtractWavDecodesHEAAC(t *testing.T) {
+	path := os.Getenv("OTTR_TEST_HEAAC")
+	if path == "" {
+		t.Skip("set OTTR_TEST_HEAAC to a file with HE-AAC sound")
+	}
+	wavPath := filepath.Join(t.TempDir(), "sound.wav")
+	if err := decodeWav(context.Background(), path, wavPath); !errors.Is(err, errUnsupportedFormat) {
+		t.Fatalf("the Go decoders did not refuse it (%v): it is not the case this test is for", err)
+	}
+	if err := ExtractWav(context.Background(), path, wavPath); err != nil {
+		t.Fatal(err)
+	}
+	info, err := media.Probe(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, want := wavSeconds(t, wavPath), float64(info.DurationMs)/1000
+	if math.Abs(got-want) > 1 {
+		t.Fatalf("extracted %.1f s of a %.1f s file", got, want)
+	}
+	t.Logf("%.1f s extracted", got)
 }

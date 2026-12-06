@@ -36,23 +36,22 @@ func dialogHead(c *ui.Context, t *ui.Theme, icon *ui.SVG, danger bool, title, de
 			}
 			ui.Column(c).Size(52, 52).Radius(14).Center().Shrink(0).Background(fill).Margin(0, 0, 10, 0).
 				Children(func() { ui.Icon(c, icon).FontSize(26).TextColor(ink) })
-			ui.Text(c, title).FontSize(15).FontWeight(700).LetterSpacing(-0.2).TextColor(p.Label).TextAlign(ui.Center)
+			ui.Text(c, title).FontSize(15).FontWeight(600).LetterSpacing(-0.2).TextColor(p.Label).TextAlign(ui.Center)
 			if detail != "" {
-				ui.Text(c, detail).FontSize(12.5).TextColor(p.Label2).TextAlign(ui.Center)
+				ui.Text(c, detail).FontSize(13).TextColor(p.Label2).TextAlign(ui.Center)
 			}
 		})
 		return
 	}
 	ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Start).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, title).FontSize(16).FontWeight(700).LetterSpacing(-0.2).TextColor(p.Label)
+			ui.Text(c, title).FontSize(15).FontWeight(600).LetterSpacing(-0.2).TextColor(p.Label)
 			if detail != "" {
 				ui.Text(c, detail).FontSize(12).TextColor(p.Label3)
 			}
 		})
 		if close != nil {
-			btn := ui.ButtonBase(c).Label("Close").Tooltip("Close").Size(26, 26).Radius(13).Center().Shrink(0).
-				Background(p.Fill).TextColor(p.Label2).Cursor(ui.CursorPointer)
+			btn := kit.ButtonShell(c, "Close").Size(26, 26).Background(p.Fill).TextColor(p.Label2)
 			btn.Children(func() { ui.Icon(c, iconClose).FontSize(13) })
 			if btn.Clicked() {
 				*close = false
@@ -112,7 +111,7 @@ func (a *App) deleteDialog(c *ui.Context, t *ui.Theme) {
 			if m.Size > 0 {
 				facts += " · " + fmtSize(m.Size)
 			}
-			mono(ui.Text(c, facts)).FontSize(11.5).TextColor(p.Label3)
+			mono(ui.Text(c, facts)).FontSize(12).TextColor(p.Label3)
 		})
 		if m.TranscriptStatus == "done" {
 			ui.Checkbox(c, &a.keepText, a.tr("Keep the transcript as a .txt file"))
@@ -247,7 +246,7 @@ func (a *App) exportDialog(c *ui.Context, t *ui.Theme) {
 		a.dialogFooter(c, t, func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
 				ui.Icon(c, iconFolderOpen).FontSize(14).TextColor(p.Label3)
-				ui.Text(c, shortDir(filepath.Dir(m.Path))).FontSize(12).TextColor(p.Label3).SingleLine().
+				ui.Text(c, displayPath(filepath.Dir(m.Path))).FontSize(12).TextColor(p.Label3).SingleLine().
 					MinWidth(0).Tooltip(filepath.Dir(m.Path))
 			})
 		}, func() {
@@ -409,7 +408,7 @@ func (a *App) failedDialog(c *ui.Context, t *ui.Theme) {
 		}
 		dialogHead(c, t, iconAlertTriangle, true, a.tr("Transcription failed"), strings.Join(meta, " · "), nil)
 		if a.failedJob.Error != "" {
-			mono(ui.Text(c, a.failedJob.Error)).FontSize(11.5).TextColor(p.Label).Selectable().
+			mono(ui.Text(c, a.failedJob.Error)).FontSize(12).TextColor(p.Label).Selectable().
 				Padding(10, 12).Radius(kit.RadiusControl).Background(p.Grouped).Border(1, p.Separator).FillWidth()
 		}
 		detail := a.trf("“%s” could not be transcribed. The video is safe — only the text is missing.", m.Name)
@@ -417,8 +416,8 @@ func (a *App) failedDialog(c *ui.Context, t *ui.Theme) {
 			detail = a.trf("“%s” stopped at %s of %s. The video is safe — only the text is incomplete.",
 				m.Name, fmtDuration(at), fmtDuration(m.DurationMs))
 		}
-		ui.Text(c, detail+" "+a.tr("Check that system audio or the microphone was on while recording, or try another model in Settings › Transcription.")).
-			FontSize(12.5).TextColor(p.Label2)
+		ui.Text(c, detail+" "+a.tr("Check that system audio or the microphone was on while recording, or try another model in Settings › Speech & translation.")).
+			FontSize(13).TextColor(p.Label2)
 		a.dialogFooter(c, t, func() {
 			if kit.Button(c, t, kit.Ghost, nil, a.tr("Dismiss"), false).Clicked() {
 				a.failedOpen = false
@@ -426,7 +425,7 @@ func (a *App) failedDialog(c *ui.Context, t *ui.Theme) {
 		}, func() {
 			if kit.Button(c, t, kit.Secondary, nil, a.tr("Open settings"), false).Clicked() {
 				a.failedOpen = false
-				a.settingsTab = 1
+				a.settingsTab = tabSpeech
 				a.openSettings()
 			}
 			if kit.Button(c, t, kit.Primary, iconRefresh, a.tr("Try again"), false).Clicked() {

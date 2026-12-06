@@ -1,123 +1,20 @@
 package translate
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/url"
 	"strings"
-	"sync"
 	"time"
+
+	"ottr/internal/providers"
 )
 
 // Translator translates a slice of texts from source language to target language.
 type Translator interface {
 	Translate(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error)
-}
-
-// MyMemoryTranslator uses the public MyMemory Translation API (no key required).
-type MyMemoryTranslator struct {
-	client *http.Client
-}
-
-func NewMyMemoryTranslator() *MyMemoryTranslator {
-	return &MyMemoryTranslator{
-		client: &http.Client{Timeout: 15 * time.Second},
-	}
-}
-
-type myMemoryResponse struct {
-	ResponseData struct {
-		TranslatedText string `json:"translatedText"`
-	} `json:"responseData"`
-	ResponseStatus int `json:"responseStatus"`
-}
-
-func (m *MyMemoryTranslator) Translate(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
-	if len(texts) == 0 {
-		return nil, nil
-	}
-	src := myMemoryLang(sourceLang)
-	tgt := myMemoryLang(targetLang)
-	pair := src + "|" + tgt
-
-	results := make([]string, len(texts))
-	// Translate with small concurrency pool to avoid hammering the endpoint
-	sem := make(chan struct{}, 3)
-	var wg sync.WaitGroup
-	var errOnce sync.Once
-	var firstErr error
-
-	for i, text := range texts {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		default:
-		}
-		if strings.TrimSpace(text) == "" {
-			results[i] = ""
-			continue
-		}
-
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(idx int, t string) {
-			defer wg.Done()
-			defer func() { <-sem }()
-
-			u := fmt.Sprintf("https://api.mymemory.translated.net/get?q=%s&langpair=%s",
-				url.QueryEscape(t), url.QueryEscape(pair))
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-			if err != nil {
-				errOnce.Do(func() { firstErr = err })
-				return
-			}
-			resp, err := m.client.Do(req)
-			if err != nil {
-				errOnce.Do(func() { firstErr = err })
-				return
-			}
-			defer resp.Body.Close()
-
-			body, err := io.ReadAll(resp.Body)
-			if err != nil {
-				errOnce.Do(func() { firstErr = err })
-				return
-			}
-			var res myMemoryResponse
-			if err := json.Unmarshal(body, &res); err != nil {
-				errOnce.Do(func() { firstErr = fmt.Errorf("mymemory response: %w", err) })
-				return
-			}
-			results[idx] = res.ResponseData.TranslatedText
-		}(i, text)
-	}
-
-	wg.Wait()
-	if firstErr != nil {
-		return nil, firstErr
-	}
-	return results, nil
-}
-
-func myMemoryLang(code string) string {
-	switch strings.ToLower(code) {
-	case "zh", "zh-cn", "chinese":
-		return "zh-CN"
-	case "en", "en-us", "english":
-		return "en-GB"
-	case "ja", "japanese":
-		return "ja-JP"
-	case "auto", "und", "":
-		// MyMemory detects the source language itself for this pair.
-		return "Autodetect"
-	default:
-		return code
-	}
 }
 
 // OpenAICompatibleTranslator translates subtitles via any OpenAI-compatible completions endpoint.
@@ -127,13 +24,40 @@ type OpenAICompatibleTranslator struct {
 	apiKey  string
 	model   string
 	prompt  string
+	// address is the provider's address as saved, which says how it asks
+	// for thinking; thinking is the level to ask for (providers.Thinking*).
+	address, thinking string
+	// index is Index-Translate, a translation model: it decodes greedily,
+	// as its authors advise, and is asked as its own client asks.
+	index bool
+	// capped bounds each reply by the lines asked for (maxTokens), so that
+	// a model repeating itself stops; only where it does not think, whose
+	// thinking would count against the bound.
+	capped bool
+}
+
+// ErrEmpty is a reply with no text: an error, not an empty translation,
+// which would look translated.
+var ErrEmpty = errors.New("the translator answered with no text")
+
+// IndexUserAgent is what Index-Translate's own client sends: the public
+// endpoint's firewall has been seen to want it (Tomoru, ADR 004, 2026-11).
+const IndexUserAgent = "Index-Translate-Client/1.0"
+
+// maxTokens is the reply a line takes at most: 128 tokens and as many again
+// as the line has characters, enough for a long line's translation.
+func maxTokens(texts []string) int {
+	n := 0
+	for _, t := range texts {
+		n += 128 + len([]rune(t))
+	}
+	return n
 }
 
 func NewOpenAICompatibleTranslator(baseURL, apiKey, model, prompt string) *OpenAICompatibleTranslator {
+	address := baseURL
 	baseURL = strings.TrimRight(baseURL, "/")
-	if !strings.HasSuffix(baseURL, "/v1") && !strings.Contains(baseURL, "/v1/") {
-		baseURL += "/v1"
-	}
+	baseURL = providers.Endpoint(baseURL)
 	if model == "" {
 		model = "gpt-4o-mini"
 	}
@@ -146,6 +70,7 @@ func NewOpenAICompatibleTranslator(baseURL, apiKey, model, prompt string) *OpenA
 		apiKey:  apiKey,
 		model:   model,
 		prompt:  prompt,
+		address: address,
 	}
 }
 
@@ -153,6 +78,7 @@ type chatRequest struct {
 	Model       string        `json:"model"`
 	Messages    []chatMessage `json:"messages"`
 	Temperature float64       `json:"temperature"`
+	MaxTokens   int           `json:"max_tokens,omitempty"`
 }
 
 type chatMessage struct {
@@ -187,34 +113,28 @@ func (o *OpenAICompatibleTranslator) Translate(ctx context.Context, texts []stri
 		prompt += fmt.Sprintf("%d. %s\n", i+1, t)
 	}
 
-	reqBody, _ := json.Marshal(chatRequest{
+	req := chatRequest{
 		Model: o.model,
 		Messages: []chatMessage{
 			{Role: "system", Content: "You are a professional subtitle translator. Output only the numbered translations."},
 			{Role: "user", Content: prompt},
 		},
 		Temperature: 0.2,
-	})
-
-	url := o.baseURL + "/chat/completions"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(reqBody))
-	if err != nil {
-		return nil, err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	if o.apiKey != "" {
-		req.Header.Set("Authorization", "Bearer "+o.apiKey)
+	chat := providers.Chat{
+		Client: o.client, URL: o.baseURL + "/chat/completions", APIKey: o.apiKey,
+		BaseURL: o.address, Model: o.model, Thinking: o.thinking,
 	}
-
-	resp, err := o.client.Do(req)
+	if o.index {
+		req.Temperature, chat.UserAgent = 0, IndexUserAgent
+	}
+	if o.capped {
+		req.MaxTokens = maxTokens(texts)
+	}
+	chat.Body = req
+	body, err := providers.Post(ctx, chat)
 	if err != nil {
 		return nil, fmt.Errorf("llm request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
 	}
 	var chatRes chatResponse
 	if err := json.Unmarshal(body, &chatRes); err != nil {
@@ -228,6 +148,9 @@ func (o *OpenAICompatibleTranslator) Translate(ctx context.Context, texts []stri
 	}
 
 	raw := chatRes.Choices[0].Message.Content
+	if strings.TrimSpace(raw) == "" {
+		return nil, ErrEmpty
+	}
 	return parseNumberedTranslations(raw, len(texts)), nil
 }
 

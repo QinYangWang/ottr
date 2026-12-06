@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Ottr's icon, in the Hairline system (docs/design/README.md): a tile of
+       the dark shell's greys on a hairline, the wordmark's "o" and its blue
+       dot. icon.png is rendered from this file by TestRenderAppIcon. -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#222222"/>
+      <stop offset="1" stop-color="#0B0B0B"/>
+    </linearGradient>
+    <linearGradient id="ink" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D9D9D9"/>
+    </linearGradient>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="204" fill="url(#ground)"/>
+  <rect x="66" y="66" width="892" height="892" rx="202" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="4"/>
+  <circle cx="452" cy="500" r="214" fill="none" stroke="url(#ink)" stroke-width="104"/>
+  <circle cx="790" cy="706" r="66" fill="#3B9EFF"/>
+</svg>

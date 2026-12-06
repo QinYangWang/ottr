@@ -18,10 +18,20 @@ typedef void (*ottr_source_cb)(uintptr_t ctx, const char *id, const char *kind,
 	const char *name, int width, int height);
 typedef void (*ottr_frame_cb)(uintptr_t ctx, const uint8_t *bgra, int width,
 	int height, int stride, int64_t pts_ns);
+typedef void (*ottr_tex_cb)(uintptr_t ctx, void *d3d11_tex, int width,
+	int height, int64_t pts_ns);
 
 int ottr_wgc_list(ottr_source_cb cb, uintptr_t ctx, char *err, int errlen);
 
-void *ottr_wgc_open(const char *id, int cursor, ottr_frame_cb fcb, uintptr_t ctx,
+void *ottr_wgc_open(const char *id, int cursor, int max_fps, ottr_frame_cb fcb, uintptr_t ctx,
+	int *width, int *height, int *code, char *err, int errlen);
+
+/* ottr_wgc_open_shared opens WGC on an existing ID3D11Device (the hardware
+ * H.264 encoder's device) for OBS-style zero-copy GPU texture handoff: tcb
+ * receives the GPU ID3D11Texture2D* directly at recording FPS, while fcb
+ * receives CPU readback frames throttled to preview FPS (<= 5 FPS). */
+void *ottr_wgc_open_shared(const char *id, int cursor, int max_fps,
+	uintptr_t shared_d3d_device, ottr_tex_cb tcb, ottr_frame_cb fcb, uintptr_t ctx,
 	int *width, int *height, int *code, char *err, int errlen);
 
 /* ottr_wgc_alive reports whether the source an id names still exists: a

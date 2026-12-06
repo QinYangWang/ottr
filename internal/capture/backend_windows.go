@@ -8,6 +8,7 @@ package capture
 #include "wgc.h"
 
 extern void goWGCFrame(uintptr_t handle, void *data, int width, int height, int stride, long long pts);
+extern void goWGCTexture(uintptr_t handle, void *tex, int width, int height, long long pts);
 extern void goWGCList(uintptr_t handle, char *id, char *kind, char *name, int width, int height);
 
 */
@@ -58,18 +59,35 @@ func (b *windowsBackend) Sources(ctx context.Context) ([]Source, error) {
 }
 
 func (b *windowsBackend) Open(ctx context.Context, cfg StreamConfig) (Stream, error) {
+	return b.openShared(ctx, cfg, 0, nil)
+}
+
+// OpenWithGPUDevice opens WGC on the hardware H.264 encoder's ID3D11Device so
+// frames hand off directly on the GPU without CPU staging readback (ADR-0004).
+func (b *windowsBackend) OpenWithGPUDevice(ctx context.Context, cfg StreamConfig, d3dDevice uintptr, onTex func(tex uintptr, width, height int, pts time.Duration)) (Stream, error) {
+	return b.openShared(ctx, cfg, d3dDevice, onTex)
+}
+
+func (b *windowsBackend) openShared(ctx context.Context, cfg StreamConfig, d3dDevice uintptr, onTex func(tex uintptr, width, height int, pts time.Duration)) (Stream, error) {
 	id := C.CString(cfg.SourceID)
 	defer C.free(unsafe.Pointer(id))
 
-	st := &wgcStream{queue: newFrameQueue(), sourceID: cfg.SourceID}
+	st := &wgcStream{queue: newFrameQueue(), sourceID: cfg.SourceID, onTex: onTex}
 	st.handle = cgo.NewHandle(st)
 
 	// The bridge reports the size it opened and why it failed, if it did.
 	var width, height, code C.int
 	errBuf := (*C.char)(C.malloc(256))
 	defer C.free(unsafe.Pointer(errBuf))
-	stream := C.ottr_wgc_open(id, boolInt(cfg.Cursor), (C.ottr_frame_cb)(C.goWGCFrame),
-		C.uintptr_t(st.handle), &width, &height, &code, errBuf, 256)
+	var stream unsafe.Pointer
+	if d3dDevice != 0 && onTex != nil {
+		stream = C.ottr_wgc_open_shared(id, boolInt(cfg.Cursor), C.int(cfg.FPS),
+			C.uintptr_t(d3dDevice), (C.ottr_tex_cb)(C.goWGCTexture), (C.ottr_frame_cb)(C.goWGCFrame),
+			C.uintptr_t(st.handle), &width, &height, &code, errBuf, 256)
+	} else {
+		stream = C.ottr_wgc_open(id, boolInt(cfg.Cursor), C.int(cfg.FPS), (C.ottr_frame_cb)(C.goWGCFrame),
+			C.uintptr_t(st.handle), &width, &height, &code, errBuf, 256)
+	}
 	if stream == nil {
 		st.handle.Delete()
 		return nil, classifyWithCode(C.GoString(errBuf), int(code))
@@ -86,6 +104,7 @@ type wgcStream struct {
 	queue    *frameQueue
 	sourceID string
 	handle   cgo.Handle
+	onTex    func(tex uintptr, width, height int, pts time.Duration)
 
 	mu     sync.Mutex
 	stream unsafe.Pointer
@@ -141,6 +160,7 @@ func (s *wgcStream) Close() error {
 	C.ottr_wgc_close(stream)
 	s.handle.Delete()
 	s.queue.close(nil)
+	s.ring = [ringFrames][]byte{}
 	return nil
 }
 
@@ -165,6 +185,19 @@ func (s *wgcStream) startWatch() {
 			}
 		}
 	}()
+}
+
+//export goWGCTexture
+func goWGCTexture(handle C.uintptr_t, tex unsafe.Pointer, width, height C.int, pts C.longlong) {
+	st, ok := cgo.Handle(handle).Value().(*wgcStream)
+	if !ok || st.onTex == nil || tex == nil {
+		return
+	}
+	w, h := int(width), int(height)
+	if w <= 0 || h <= 0 {
+		return
+	}
+	st.onTex(uintptr(tex), w, h, time.Duration(pts))
 }
 
 //export goWGCFrame

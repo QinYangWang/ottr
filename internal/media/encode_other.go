@@ -1,9 +1,9 @@
-//go:build !windows || !cgo
+//go:build (!windows && !darwin) || !cgo
 
 package media
 
-// newVideoEncoder reports that this build has no H.264 encoder: only the
-// Windows build carries the Media Foundation bridge.
+// newVideoEncoder reports that this build has no H.264 encoder: Windows uses
+// Media Foundation and macOS uses VideoToolbox.
 func newVideoEncoder(cfg WriterConfig) (videoEncoder, error) { return nil, ErrUnsupported }
 
 // newAudioEncoder reports the same for AAC.

@@ -1,12 +1,36 @@
 package asr
 
 import (
+	"runtime"
 	"sync"
 	"time"
 
 	"ottr/internal/asr/native"
 	"ottr/internal/models"
 )
+
+// asrThreads picks the ONNX Runtime intra-op thread count for this machine:
+// enough cores to keep throughput high without saturating 100% of the CPU or
+// starving the desktop when diarization runs alongside it.
+func asrThreads() int { return asrThreadsFor(runtime.NumCPU()) }
+
+func asrThreadsFor(cpus int) int {
+	return min(6, max(2, cpus/2))
+}
+
+// liveThreads picks the ONNX Runtime thread count for 1x real-time live
+// subtitles: 2 threads easily keep up with live SenseVoice decoding while
+// avoiding the extra per-thread ONNX Runtime memory arenas of offline batching.
+func liveThreads() int { return 2 }
+
+// diarizeThreads picks the ONNX Runtime thread count for speaker diarization
+// when running concurrently alongside ASR so combined threads stay below the
+// machine's logical core count.
+func diarizeThreads() int { return diarizeThreadsFor(runtime.NumCPU()) }
+
+func diarizeThreadsFor(cpus int) int {
+	return min(4, max(2, cpus/3))
+}
 
 // recognizerIdle is how long a loaded model is kept for the next job: long
 // enough that a recording and the full pass over it share one load, short enough
@@ -15,32 +39,91 @@ const recognizerIdle = 2 * time.Minute
 
 // recognizers keeps one loaded recognizer per model directory, so that a
 // recording's live transcript and the full pass over the same file do not load
-// the model twice. On a large model that is most of a gigabyte, and the two
-// passes never overlap: the full one starts when the recording stops.
+// the model twice. When worker mode is enabled (cmd/studio), the model lives
+// inside an isolated subprocess whose exit returns 100% of ONNX Runtime's
+// memory to the OS once idle.
 type recognizers struct {
-	mu   sync.Mutex
-	dir  string
-	rec  *native.OfflineRecognizer
-	used int
-	idle *time.Timer
+	mu          sync.Mutex
+	dir         string
+	libPath     string
+	worker      *workerClient
+	rec         *native.OfflineRecognizer
+	used        int
+	idle        *time.Timer
+	idleTimeout time.Duration // 0 uses recognizerIdle
+	threads     int           // 0 uses asrThreads()
+}
+
+func (p *recognizers) numThreads() int {
+	if p.threads > 0 {
+		return p.threads
+	}
+	return asrThreads()
+}
+
+func (p *recognizers) timeout() time.Duration {
+	if p.idleTimeout > 0 {
+		return p.idleTimeout
+	}
+	return recognizerIdle
+}
+
+func (p *recognizers) setLibPath(path string) {
+	p.mu.Lock()
+	p.libPath = path
+	p.mu.Unlock()
+}
+
+func (p *recognizers) effectiveLibPathLocked() string {
+	if p.libPath != "" {
+		return p.libPath
+	}
+	return getDefaultWorkerLib()
 }
 
 // borrow returns a recognizer for mdl, loading it when none is held for that
 // directory, and a function that gives it back. A different model replaces the
 // one held: a process that switches models is already paying for a load.
-func (p *recognizers) borrow(mdl models.ASRModel) (*native.OfflineRecognizer, func(), error) {
+func (p *recognizers) borrow(mdl models.ASRModel) (recognizer, func(), error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.idle != nil {
 		p.idle.Stop()
 		p.idle = nil
 	}
+	if libPath := p.effectiveLibPathLocked(); workerSupported.Load() && libPath != "" {
+		if p.worker != nil && !p.worker.alive() {
+			p.worker.close()
+			p.worker, p.dir = nil, ""
+		}
+		if p.worker == nil {
+			w, err := startWorker()
+			if err != nil {
+				return nil, nil, err
+			}
+			p.worker = w
+			p.dir = ""
+		}
+		if p.dir != mdl.Dir {
+			if err := p.worker.loadModel(libPath, mdl, p.numThreads()); err != nil {
+				if !p.worker.alive() {
+					p.worker.close()
+					p.worker, p.dir = nil, ""
+				}
+				return nil, nil, err
+			}
+			p.dir = mdl.Dir
+		}
+		p.used++
+		w := p.worker
+		return w, p.giveBack, nil
+	}
 	if p.rec != nil && p.dir != mdl.Dir {
 		p.rec.Destroy()
 		p.rec, p.dir = nil, ""
 	}
 	if p.rec == nil {
-		rec, err := native.NewOfflineRecognizer(mdl, 2)
+		rec, err := native.NewOfflineRecognizer(mdl, p.numThreads())
 		if err != nil {
 			return nil, nil, err
 		}
@@ -48,40 +131,88 @@ func (p *recognizers) borrow(mdl models.ASRModel) (*native.OfflineRecognizer, fu
 	}
 	p.used++
 	rec := p.rec
-	return rec, p.giveBack, nil
+	return inProcessRecognizer{rec: rec}, p.giveBack, nil
 }
 
-// giveBack ends one borrow, and starts the clock that frees the model when
-// nothing has asked for it for a while.
+// openVAD opens a Silero VAD instance inside the active worker (when worker
+// mode is enabled) or in-process otherwise. Returns nil if vadPath is empty or
+// cannot be loaded so callers fall back to loudness-based silence detection.
+func (p *recognizers) openVAD(vadPath string) voiceDetector {
+	if vadPath == "" {
+		return nil
+	}
+	if workerSupported.Load() {
+		p.mu.Lock()
+		w, libPath := p.worker, p.effectiveLibPathLocked()
+		p.mu.Unlock()
+		if w != nil && w.alive() && libPath != "" {
+			if v, err := w.openVAD(libPath, vadPath, 0.6, 2*liveWindow/16000.0, liveWindow/16000.0, liveWindow); err == nil {
+				return v
+			}
+		}
+		return nil
+	}
+	v, err := native.NewVAD(vadPath, 0.6, 2*liveWindow/16000.0, liveWindow/16000.0, liveWindow)
+	if err != nil {
+		return nil
+	}
+	return &inProcessVAD{vad: v, windowSize: liveWindow}
+}
+
+// workerPID reports the active worker subprocess PID, or 0 when none is running.
+func (p *recognizers) workerPID() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.worker == nil || !p.worker.alive() {
+		return 0
+	}
+	return p.worker.pid()
+}
+
+// giveBack ends one borrow, and starts the clock that frees the model (and
+// exits the worker subprocess) when nothing has asked for it for a while.
 func (p *recognizers) giveBack() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.used--
-	if p.used <= 0 && p.rec != nil && p.idle == nil {
-		p.idle = time.AfterFunc(recognizerIdle, p.freeIfIdle)
+	if p.used <= 0 && (p.worker != nil || p.rec != nil) && p.idle == nil {
+		p.idle = time.AfterFunc(p.timeout(), p.freeIfIdle)
 	}
 }
 
 func (p *recognizers) freeIfIdle() {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.idle = nil
-	if p.used <= 0 && p.rec != nil {
-		p.rec.Destroy()
-		p.rec, p.dir = nil, ""
+	if p.used > 0 {
+		p.mu.Unlock()
+		return
+	}
+	w, rec := p.worker, p.rec
+	p.worker, p.rec, p.dir = nil, nil, ""
+	p.mu.Unlock()
+	if w != nil {
+		w.close()
+	}
+	if rec != nil {
+		rec.Destroy()
 	}
 }
 
-// release frees what the pool holds, whatever it is.
+// release frees what the pool holds, terminating any worker subprocess so all
+// native memory is returned to the operating system immediately.
 func (p *recognizers) release() {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if p.idle != nil {
 		p.idle.Stop()
 		p.idle = nil
 	}
-	if p.rec != nil {
-		p.rec.Destroy()
-		p.rec, p.dir = nil, ""
+	w, rec := p.worker, p.rec
+	p.worker, p.rec, p.dir = nil, nil, ""
+	p.mu.Unlock()
+	if w != nil {
+		w.close()
+	}
+	if rec != nil {
+		rec.Destroy()
 	}
 }

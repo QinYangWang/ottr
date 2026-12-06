@@ -1,0 +1,204 @@
+//go:build darwin && cgo
+
+package capture
+
+/*
+#cgo CFLAGS: -x objective-c -fobjc-arc
+#cgo LDFLAGS: -framework ScreenCaptureKit -framework CoreGraphics -framework CoreMedia -framework CoreVideo -framework Foundation
+#include <stdlib.h>
+#include "sck_darwin.h"
+
+extern void goSCKFrame(uintptr_t handle, void *data, int width, int height, int stride, long long pts);
+extern void goSCKPixelBuffer(uintptr_t handle, void *pb, int width, int height, long long pts);
+extern void goSCKList(uintptr_t handle, char *id, char *kind, char *name, int width, int height);
+*/
+import "C"
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"runtime/cgo"
+	"sync"
+	"time"
+	"unsafe"
+)
+
+type darwinBackend struct{}
+
+func newBackend() Backend { return &darwinBackend{} }
+
+func (b *darwinBackend) Sources(ctx context.Context) ([]Source, error) {
+	var sources []Source
+	handle := cgo.NewHandle(func(s Source) { sources = append(sources, s) })
+	defer handle.Delete()
+
+	errBuf := (*C.char)(C.malloc(256))
+	defer C.free(unsafe.Pointer(errBuf))
+	if rc := C.ottr_sck_list((C.ottr_sck_source_cb)(C.goSCKList), C.uintptr_t(handle), errBuf, 256); rc != 0 {
+		return nil, fmt.Errorf("%w: %s", ErrSourceGone, C.GoString(errBuf))
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if len(sources) == 0 {
+		return nil, fmt.Errorf("%w: no display is attached", ErrSourceGone)
+	}
+	return sources, nil
+}
+
+func (b *darwinBackend) Open(ctx context.Context, cfg StreamConfig) (Stream, error) {
+	return b.openShared(ctx, cfg, nil)
+}
+
+// OpenWithGPUDevice opens ScreenCaptureKit in zero-copy CVPixelBufferRef mode
+// so IOSurface frames flow directly into VideoToolbox without CPU copies (ADR-0004).
+func (b *darwinBackend) OpenWithGPUDevice(ctx context.Context, cfg StreamConfig, _ uintptr, onTex func(tex uintptr, width, height int, pts time.Duration)) (Stream, error) {
+	return b.openShared(ctx, cfg, onTex)
+}
+
+func (b *darwinBackend) openShared(_ context.Context, cfg StreamConfig, onTex func(tex uintptr, width, height int, pts time.Duration)) (Stream, error) {
+	id := C.CString(cfg.SourceID)
+	defer C.free(unsafe.Pointer(id))
+
+	st := &sckStream{queue: newFrameQueue(), onTex: onTex}
+	st.handle = cgo.NewHandle(st)
+
+	var width, height, code C.int
+	errBuf := (*C.char)(C.malloc(256))
+	defer C.free(unsafe.Pointer(errBuf))
+
+	var pbcb C.ottr_sck_pb_cb
+	if onTex != nil {
+		pbcb = (C.ottr_sck_pb_cb)(C.goSCKPixelBuffer)
+	}
+	cursor := C.int(0)
+	if cfg.Cursor {
+		cursor = 1
+	}
+	stream := C.ottr_sck_open(id, cursor, C.int(cfg.FPS), pbcb,
+		(C.ottr_sck_frame_cb)(C.goSCKFrame), C.uintptr_t(st.handle),
+		&width, &height, &code, errBuf, 256)
+	if stream == nil {
+		st.handle.Delete()
+		return nil, classifyDarwinCode(C.GoString(errBuf), int(code))
+	}
+	st.stream = stream
+	return st, nil
+}
+
+func (b *darwinBackend) Close() error { return nil }
+
+type sckStream struct {
+	queue  *frameQueue
+	handle cgo.Handle
+	onTex  func(tex uintptr, width, height int, pts time.Duration)
+
+	mu     sync.Mutex
+	stream unsafe.Pointer
+	closed bool
+
+	ring   [3][]byte
+	ringAt int
+}
+
+func (s *sckStream) frameBuffer(width, height int) []byte {
+	size := width * height * 4
+	buf := s.ring[s.ringAt]
+	if cap(buf) < size {
+		buf = make([]byte, size)
+	} else {
+		buf = buf[:size]
+	}
+	s.ring[s.ringAt] = buf
+	s.ringAt = (s.ringAt + 1) % len(s.ring)
+	return buf
+}
+
+func (s *sckStream) Next(ctx context.Context) (Frame, error) {
+	return s.queue.Next(ctx)
+}
+
+func (s *sckStream) Close() error {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil
+	}
+	s.closed = true
+	ptr := s.stream
+	s.stream = nil
+	s.mu.Unlock()
+
+	if ptr != nil {
+		C.ottr_sck_close(ptr)
+	}
+	s.queue.close(nil)
+	s.handle.Delete()
+	return nil
+}
+
+//export goSCKPixelBuffer
+func goSCKPixelBuffer(handle C.uintptr_t, pb unsafe.Pointer, width, height C.int, pts C.longlong) {
+	st, ok := cgo.Handle(handle).Value().(*sckStream)
+	if !ok || st.onTex == nil || pb == nil {
+		return
+	}
+	w, h := int(width), int(height)
+	if w <= 0 || h <= 0 {
+		return
+	}
+	st.onTex(uintptr(pb), w, h, time.Duration(pts))
+}
+
+//export goSCKFrame
+func goSCKFrame(handle C.uintptr_t, data unsafe.Pointer, width, height, stride C.int, pts C.longlong) {
+	st, ok := cgo.Handle(handle).Value().(*sckStream)
+	if !ok || data == nil {
+		return
+	}
+	w, h, row := int(width), int(height), int(stride)
+	if w <= 0 || h <= 0 {
+		return
+	}
+	dst := st.frameBuffer(w, h)
+	src := unsafe.Slice((*byte)(data), row*h)
+	if row == w*4 {
+		copy(dst, src)
+	} else {
+		for y := 0; y < h; y++ {
+			copy(dst[y*w*4:(y+1)*w*4], src[y*row:y*row+w*4])
+		}
+	}
+	st.queue.push(Frame{
+		Data:   dst,
+		Width:  w,
+		Height: h,
+		PTS:    time.Duration(pts),
+	})
+}
+
+//export goSCKList
+func goSCKList(handle C.uintptr_t, id, kind, name *C.char, width, height C.int) {
+	fn, ok := cgo.Handle(handle).Value().(func(Source))
+	if !ok {
+		return
+	}
+	src := Source{ID: C.GoString(id), Kind: C.GoString(kind), Name: C.GoString(name)}
+	if width > 0 && height > 0 {
+		src.Detail = fmt.Sprintf("%dx%d", int(width), int(height))
+	}
+	fn(src)
+}
+
+func classifyDarwinCode(msg string, code int) error {
+	err := errors.New(msg)
+	switch code {
+	case 1:
+		return fmt.Errorf("%w: %s", ErrPermission, msg)
+	case 2:
+		return fmt.Errorf("%w: %s", ErrSourceGone, msg)
+	default:
+		return err
+	}
+}

@@ -25,6 +25,9 @@ func Load(path string) (string, error) { return "", ErrUnavailable }
 // Version is always empty in this build.
 func Version() string { return "" }
 
+// ActiveProvider reports the ONNX execution provider in use (always empty without cgo).
+func ActiveProvider() string { return "" }
+
 // Recognizer is a stand-in that cannot be created.
 type Recognizer struct{}
 
@@ -73,8 +76,9 @@ func (r *OfflineRecognizer) Destroy() {}
 
 type OfflineStream struct{}
 
-func (r *OfflineRecognizer) Stream() *OfflineStream            { return nil }
-func (s *OfflineStream) Accept(rate int, samples []float32)    {}
-func (s *OfflineStream) Decode()                               {}
-func (s *OfflineStream) Result() (string, []string, []float64) { return "", nil, nil }
-func (s *OfflineStream) Destroy()                              {}
+func (r *OfflineRecognizer) Stream() *OfflineStream               { return nil }
+func (r *OfflineRecognizer) DecodeBatch(streams []*OfflineStream) {}
+func (s *OfflineStream) Accept(rate int, samples []float32)       {}
+func (s *OfflineStream) Decode()                                  {}
+func (s *OfflineStream) Result() (string, []string, []float64)    { return "", nil, nil }
+func (s *OfflineStream) Destroy()                                 {}

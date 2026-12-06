@@ -21,16 +21,56 @@ type Translation struct {
 	Segments   []TranslationSegment `json:"segments"`
 }
 
-// Settings stores user configuration for online translation.
+// Settings stores how subtitles are translated.
 type Settings struct {
-	Provider string `json:"provider"` // "mymemory" | "custom"
-	BaseURL  string `json:"baseUrl"`
-	APIKey   string `json:"apiKey"`
-	Model    string `json:"model"`
-	// Prompt is the instruction the AI translator starts from; {source} and
-	// {target} are filled in. Empty means DefaultPrompt.
+	// Provider is the translator in use: ProviderIndex (the default),
+	// ProviderGoogle, ProviderBing, or the ID of an AI provider
+	// (internal/providers).
+	Provider string `json:"provider"`
+	// GoogleKey is a Google Cloud Translation API key; without one Google
+	// translates through its free endpoint.
+	GoogleKey string `json:"googleKey"`
+	// BingKey and BingRegion are a Microsoft Translator (Azure) key and its
+	// resource's region, which Bing needs.
+	BingKey    string `json:"bingKey"`
+	BingRegion string `json:"bingRegion"`
+	// Prompt is the instruction an AI provider starts from; {source} and
+	// {target} are filled in. Empty means DefaultPrompt. The other
+	// translators take no prompt.
 	Prompt string `json:"prompt"`
 }
+
+// The translators that are not AI providers: they take no prompt.
+const (
+	ProviderIndex  = "index"
+	ProviderGoogle = "google"
+	ProviderBing   = "bing"
+)
+
+// Builtin says whether id is one of the translators that are not AI
+// providers.
+func Builtin(id string) bool {
+	return id == ProviderIndex || id == ProviderGoogle || id == ProviderBing
+}
+
+// KeyedTranslators says whether Google and Bing are offered. For now they
+// are not: Index-Translate is the one translator that is not an AI provider,
+// and a choice of Google or Bing saved before translates with it. Their
+// translators are kept, and tested with this on, for when they come back.
+var KeyedTranslators = false
+
+// Offered says whether a translator that is not an AI provider can be
+// chosen and translates.
+func Offered(id string) bool {
+	return id == ProviderIndex || KeyedTranslators && (id == ProviderGoogle || id == ProviderBing)
+}
+
+// Index-Translate's free public API, the default provider: OpenAI-compatible,
+// with no key (github.com/bilibili/Index-Translate, "Free Online API").
+// IndexBaseURL is a variable only so a test can point it at a fake server.
+var IndexBaseURL = "https://index-translate.bilibili.com/v1"
+
+const IndexModel = "Index-Translate-35B-A3B"
 
 // DefaultPrompt is the translation instruction Ottr ships with.
 const DefaultPrompt = "Translate the following subtitles from {source} to {target}. " +

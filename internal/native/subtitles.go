@@ -1,0 +1,531 @@
+package native
+
+import (
+	"math"
+	"strconv"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"ottr/internal/asr"
+	"ottr/internal/native/kit"
+	"ottr/internal/settings"
+)
+
+// Live Subtitles is the second mode: bilingual subtitles over anything the
+// computer plays, from its system audio, with nothing recorded. The lines are
+// the live captions' (a.late), so translation and their style are shared.
+
+// navModes is the Modes section heading the sidebar: Record and Live
+// Subtitles, and Practice and Virtual Mic, which are not built yet.
+func (a *App) navModes(c *ui.Context, t *ui.Theme) {
+	_, detail := a.current()
+	free := !a.settingsOpen && !detail
+	ui.Row(c).Padding(4, 10, 4, 10).Children(func() { kit.SidebarLabel(c, t, a.tr("Modes")) })
+	// The recording page itself shows that a recording runs, and for how
+	// long; the sidebar only says where it is.
+	label, count := "Record", ""
+	if a.navMode(c, t, iconCircleDot, ui.Hex("#FF3B30"), label, count, a.recordLit(), false) {
+		a.showRecorder()
+	}
+	if a.navMode(c, t, iconCaptions, ui.Hex("#007AFF"), "Live Subtitles", "", free && a.subtitlesOpen, false) {
+		a.showSubtitles()
+	}
+	a.navMode(c, t, iconMessage, ui.Hex("#34C759"), "Practice", "", false, true)
+	a.navMode(c, t, iconMic, ui.Hex("#AF52DE"), "Virtual Mic", "", false, true)
+}
+
+// navMode is one mode of the sidebar: its pastel line icon and name, and an
+// outlined SOON pill when it is not built.
+func (a *App) navMode(c *ui.Context, t *ui.Theme, icon *ui.SVG, tile ui.Color, label, count string, on, soon bool) bool {
+	p := pal(t)
+	tint := navTint(p, label)
+	key := "mode-" + label
+	label = a.tr(label)
+	row := ui.ButtonBase(c.Key(key)).Label(label).FillWidth().Height(28).Padding(0, 8).Gap(9).
+		Radius(7).AlignItems(ui.Center).Justify(ui.Start)
+	switch {
+	case soon:
+		row.Disabled(true).Tooltip(a.tr("Coming soon"))
+	case on:
+		row.Background(p.Selected).Cursor(ui.CursorPointer)
+	default:
+		row.Cursor(ui.CursorPointer)
+		if row.Hovered() {
+			row.Background(p.Hover)
+		}
+	}
+	row.Children(func() {
+		ui.Icon(c, icon).FontSize(16).TextColor(tint).Shrink(0)
+		text := ui.Text(c, label).FontSize(13).TextColor(p.Label).SingleLine().Grow(1).MinWidth(0)
+		if on {
+			text.FontWeight(500)
+		}
+		if count != "" {
+			ui.Text(c, count).FontSize(12).FontWeight(600).FontFeatures("tnum").TextColor(p.RedInk)
+		}
+		if soon {
+			ui.Row(c).Height(16).Padding(0, 6).Radius(kit.RadiusPill).Border(1, p.Separator2).Center().Children(func() {
+				ui.Text(c, a.tr("SOON")).FontSize(10).FontWeight(600).LetterSpacing(0.3).TextColor(p.Label3)
+			})
+		}
+	})
+	_ = tile
+	return !soon && row.Clicked()
+}
+
+// showSubtitles opens Live Subtitles.
+func (a *App) showSubtitles() {
+	a.closeSettings()
+	a.closeDetail()
+	a.recorderOpen = false
+	a.subtitlesOpen = true
+}
+
+// subtitlePair is one line of the overlay and its translation.
+type subtitlePair struct{ original, translated string }
+
+// subtitleShown is how many lines the overlay shows: the one being spoken and
+// the one before it, so a line that ends as it is read is still there.
+const subtitleShown = 2
+
+// subtitleLines is what the overlay shows: the newest lines, oldest first,
+// each with its translation.
+func (a *App) subtitleLines() []subtitlePair {
+	var out []subtitlePair
+	for i := len(a.late) - 1; i >= 0 && len(out) < subtitleShown; i-- {
+		if line := a.late[i]; line.text != "" {
+			out = append([]subtitlePair{{line.text, a.liveTrans[line.utterance].translated}}, out...)
+		}
+	}
+	return out
+}
+
+// subtitleBlock is the overlay's lines, the older above the newer and
+// fainter, or Listening while there are none.
+func (a *App) subtitleBlock(c *ui.Context, lines []subtitlePair, shadow bool) {
+	if len(lines) == 0 {
+		a.subtitleText(c, "", "", shadow)
+		return
+	}
+	ui.Column(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+		for i, line := range lines {
+			block := ui.Column(c.Key(i - len(lines))).FillWidth().AlignItems(ui.Center)
+			if i < len(lines)-1 {
+				block.Opacity(0.6)
+			}
+			block.Children(func() { a.subtitleText(c, line.original, line.translated, shadow) })
+		}
+	})
+}
+
+// The overlay's text size range and its defaults: the original in white, the
+// translation in Find yellow.
+const (
+	subSizeMin, subSizeMax = 16, 40
+	subSizeDefault         = 24
+	subOriginalDefault     = "#FFFFFF"
+	subTranslationDefault  = "#FFD60A"
+)
+
+// subStrokeColor outlines the overlay's glyphs; subStroke is how wide, for
+// text of size: half of it shows around each glyph.
+var subStrokeColor = ui.RGBA(0, 0, 0, 0.85)
+
+func subStroke(size float32) float32 { return max(3, size/6) }
+
+// subSwatches are the colours a line takes with one click; the hex field
+// beside them takes any other.
+var subSwatches = []struct{ hex, name string }{
+	{"#FFFFFF", "White"},
+	{"#FFD60A", "Yellow"},
+	{"#64D2FF", "Cyan"},
+	{"#30D158", "Green"},
+	{"#FF9F0A", "Orange"},
+	{"#FF6482", "Pink"},
+}
+
+// loadSubtitleStyle reads the overlay's text size and colours, keeping the
+// defaults for what was never saved or does not hold.
+func (a *App) loadSubtitleStyle() {
+	a.subSize, a.subOriginalColor, a.subTranslationColor = subSizeDefault, subOriginalDefault, subTranslationDefault
+	if a.Prefs != nil {
+		if size, err := strconv.ParseFloat(a.Prefs.Get(settings.LiveSubtitleSize), 32); err == nil &&
+			size >= subSizeMin && size <= subSizeMax {
+			a.subSize = float32(size)
+		}
+		if hex, ok := hexColor(a.Prefs.Get(settings.LiveSubtitleOriginalColor)); ok {
+			a.subOriginalColor = hex
+		}
+		if hex, ok := hexColor(a.Prefs.Get(settings.LiveSubtitleTranslationColor)); ok {
+			a.subTranslationColor = hex
+		}
+	}
+	a.subOriginalHex, a.subTranslationHex = a.subOriginalColor, a.subTranslationColor
+	a.loadOverlayPlace()
+	a.subStyleReady = true
+}
+
+// subtitleStyle is the overlay's text size and its two lines' colours.
+func (a *App) subtitleStyle() (size float32, original, translated ui.Color) {
+	if !a.subStyleReady {
+		a.loadSubtitleStyle()
+	}
+	return a.subSize, ui.Hex(a.subOriginalColor), ui.Hex(a.subTranslationColor)
+}
+
+// hexColor reads #RGB or #RRGGBB, with or without the #, as #RRGGBB.
+func hexColor(s string) (string, bool) {
+	s = strings.TrimPrefix(strings.TrimSpace(s), "#")
+	if len(s) == 3 {
+		s = string([]byte{s[0], s[0], s[1], s[1], s[2], s[2]})
+	}
+	if len(s) != 6 {
+		return "", false
+	}
+	if _, err := strconv.ParseUint(s, 16, 32); err != nil {
+		return "", false
+	}
+	return "#" + strings.ToUpper(s), true
+}
+
+// setSubtitleSize sets the overlay's text size, in whole DIPs within its
+// range, and saves it.
+func (a *App) setSubtitleSize(size float32) {
+	a.subtitleStyle()
+	size = min(max(float32(math.Round(float64(size))), subSizeMin), subSizeMax)
+	if size == a.subSize {
+		return
+	}
+	a.subSize = size
+	a.saveSubtitlePref(settings.LiveSubtitleSize, strconv.Itoa(int(size)))
+}
+
+// setSubtitleColor sets the colour of the original line, or of the
+// translation, and saves it. hex is #RRGGBB.
+func (a *App) setSubtitleColor(translation bool, hex string) {
+	a.subtitleStyle()
+	color, key := &a.subOriginalColor, settings.LiveSubtitleOriginalColor
+	if translation {
+		color, key = &a.subTranslationColor, settings.LiveSubtitleTranslationColor
+	}
+	if *color == hex {
+		return
+	}
+	*color = hex
+	a.saveSubtitlePref(key, hex)
+}
+
+// saveSubtitlePref stores one of the overlay's settings off the UI thread. A
+// slider sets many values in a row: each write takes the newest value of each
+// key, one write at a time, so an older value never lands last.
+func (a *App) saveSubtitlePref(key, value string) {
+	prefs := a.Prefs
+	if prefs == nil {
+		return
+	}
+	a.subPrefMu.Lock()
+	if a.subPrefPending == nil {
+		a.subPrefPending = map[string]string{}
+	}
+	a.subPrefPending[key] = value
+	a.subPrefMu.Unlock()
+	go func() {
+		a.subPrefWrite.Lock()
+		defer a.subPrefWrite.Unlock()
+		a.subPrefMu.Lock()
+		pending := a.subPrefPending
+		a.subPrefPending = nil
+		a.subPrefMu.Unlock()
+		for key, value := range pending {
+			if err := prefs.Set(key, value); err != nil {
+				a.update(func() { a.setError(err) })
+			}
+		}
+	}()
+}
+
+// subtitleText is the overlay's two lines, set the same in the preview and in
+// the overlay window, in the size and colours chosen. Each glyph is outlined in
+// dark, to read over any picture; without the plate under them (shadow) the
+// lines cast a light shadow too.
+func (a *App) subtitleText(c *ui.Context, original, translated string, shadow bool) {
+	size, originalInk, translatedInk := a.subtitleStyle()
+	lines := ui.Column(c).FillWidth().Gap(4).AlignItems(ui.Center).TextStroke(subStroke(size), subStrokeColor)
+	if shadow {
+		lines.TextShadow(0, 1, 4, ui.RGBA(0, 0, 0, 0.6))
+	}
+	lines.Children(func() {
+		if original == "" && translated == "" {
+			ui.Text(c, a.tr("Listening…")).FontSize(size - 4).TextColor(onMedia()).Opacity(0.7)
+			return
+		}
+		if !a.subHideOriginal && original != "" {
+			ui.Text(c, original).FontSize(size).FontWeight(600).LineHeight(1.35).TextColor(originalInk).TextAlign(ui.Center)
+		}
+		if translated != "" {
+			ui.Text(c, translated).FontSize(size - 3).FontWeight(600).LineHeight(1.35).TextColor(translatedInk).
+				TextAlign(ui.Center)
+		}
+	})
+}
+
+// startSubtitles listens to the chosen system audio and opens the overlay.
+func (a *App) startSubtitles() {
+	if a.Listen == nil || a.subtitling || a.recording {
+		return
+	}
+	a.late, a.liveWarn = nil, ""
+	a.restartLiveTranslation()
+	a.subGen++
+	gen := a.subGen
+	stop, err := a.Listen(a.speaker.ID, func(sub asr.LiveSubtitle) {
+		a.update(func() {
+			if gen == a.subGen && a.subtitling {
+				a.reviseLive(sub)
+			}
+		})
+	})
+	if err != nil {
+		a.subErr = strings.TrimSpace(err.Error())
+		return
+	}
+	a.subStop, a.subtitling, a.subErr = stop, true, ""
+	a.openOverlay()
+}
+
+// stopSubtitles stops listening and closes the overlay. What it heard goes
+// with it: the lines are the recording's live captions' too, and a recording
+// started next showed them, translations included, as its own.
+func (a *App) stopSubtitles() {
+	if !a.subtitling && a.subStop == nil {
+		return
+	}
+	a.subGen++
+	if a.subStop != nil {
+		a.subStop()
+	}
+	a.subStop, a.subtitling = nil, false
+	a.late, a.liveWarn = nil, ""
+	a.resetLiveTranslation()
+	a.closeOverlay()
+}
+
+// subtitlesPage is Live Subtitles: the overlay as it will look across the
+// whole row, then what to listen to and the languages beside the overlay's
+// options, then how its text looks. Start or Stop is in the toolbar.
+func (a *App) subtitlesPage(c *ui.Context, t *ui.Theme) {
+	p := pal(t)
+	width, _ := c.Size()
+	layout := layoutOf(width)
+	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Background(p.Window).Children(func() {
+		a.toolbar(c, t, func() {
+			if layout != "narrow" {
+				toolbarTitle(c, t, a.tr("Live Subtitles"))
+			}
+		}, func() {
+			if a.subtitling {
+				kit.Chip(c, t, kit.ChipOK, a.tr("Live"))
+			}
+			a.subtitleStart(c, t)
+		})
+		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
+			ui.Column(c).FillWidth().Padding(docPanelTop, 16, 24, a.titleInset(c)).Gap(22).Children(func() {
+				a.subtitlePreview(c, t)
+				if a.subErr != "" {
+					ui.Text(c, a.subErr).FontSize(12).TextColor(p.RedInk).Selectable()
+				}
+				sections := ui.Row(c).FillWidth().Gap(16).AlignItems(ui.Start)
+				if layout == "narrow" {
+					sections = ui.Column(c).FillWidth().Gap(22)
+				}
+				sections.Children(func() {
+					a.subtitleSection(c, t, layout, "Listen To", func() { a.subtitleSound(c, t) })
+					a.subtitleSection(c, t, layout, "Overlay", func() { a.overlayGroup(c, t) })
+				})
+				a.subtitleSection(c, t, "narrow", "Text", func() { a.subtitleTextGroup(c, t, layout == "narrow") })
+			})
+		})
+	})
+}
+
+// subtitleSection is one titled group of the page; side by side in a row
+// they share it evenly.
+func (a *App) subtitleSection(c *ui.Context, t *ui.Theme, layout, title string, group func()) {
+	section := ui.Column(c).Gap(8).MinWidth(0)
+	if layout == "narrow" {
+		section.FillWidth()
+	} else {
+		section.Grow(1).Basis(0)
+	}
+	section.Children(func() {
+		ui.Text(c, a.tr(title)).FontSize(13).FontWeight(600).TextColor(pal(t).Label).Padding(0, 2)
+		group()
+	})
+}
+
+// subtitleStart is Start Subtitles, or Stop while they run. A recording takes
+// the sound, so Start waits for it to stop and says so.
+func (a *App) subtitleStart(c *ui.Context, t *ui.Theme) {
+	if a.subtitling {
+		if kit.Button(c, t, kit.Danger, iconStop, a.tr("Stop Subtitles"), false).Clicked() {
+			a.stopSubtitles()
+		}
+		return
+	}
+	start := kit.Button(c, t, kit.Primary, iconPlay, a.tr("Start Subtitles"), false).Disabled(a.recording || a.Listen == nil)
+	switch {
+	case a.recording:
+		start.Tooltip(a.tr("Stop the recording to start Live Subtitles."))
+	case a.Listen == nil:
+		start.Tooltip(a.tr("This build cannot recognize speech live."))
+	}
+	if start.Clicked() && !a.recording && a.Listen != nil {
+		a.startSubtitles()
+	}
+}
+
+// subtitlePreview is the overlay as it will look over a picture, across the
+// whole row: the lines as wide a share of it as of the screen, in its size and colours, at
+// rest with their shadow, and on the plate while the pointer is over it.
+func (a *App) subtitlePreview(c *ui.Context, t *ui.Theme) {
+	a.subtitleStyle()
+	lines := a.subtitleLines()
+	if !a.subtitling && len(lines) == 0 {
+		lines = []subtitlePair{{"月にはね、うさぎがいるんだって。", a.tr("They say there's a rabbit living on the moon.")}}
+	}
+	preview := ui.Column(c).Label(a.tr("Overlay preview")).FillWidth().MinHeight(200).Shrink(0).
+		Radius(kit.RadiusPanel).Clip().Gradient(ui.Hex("#1B2340"), ui.Hex("#3A2E48"), 180).
+		Justify(ui.End).AlignItems(ui.Center).Padding(46, 16, 24, 16)
+	hovered := preview.Hovered()
+	preview.Children(func() {
+		ui.Row(c).Attach(ui.AnchorTopLeft, ui.AnchorTopLeft).Top(12).Left(12).Height(22).Padding(0, 8).
+			Radius(6).Background(ui.RGBA(0, 0, 0, 0.45)).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, a.tr("Overlay preview")).FontSize(11).FontWeight(600).TextColor(onMedia())
+		})
+		plate := ui.Column(c).FillWidth().MaxWidth(max(preview.Bounds().W*a.ov.place.width, 240)).Padding(12, 22, 14, 22).Radius(kit.RadiusDialog).
+			AlignItems(ui.Center)
+		if hovered {
+			plate.Background(overlayPlate)
+		}
+		plate.Children(func() { a.subtitleBlock(c, lines, !hovered) })
+	})
+}
+
+// subtitleSound is what to listen to and the languages, as rows of a group:
+// the system audio endpoint, the spoken language, and the language the lines
+// are translated into.
+func (a *App) subtitleSound(c *ui.Context, t *ui.Theme) {
+	kit.Group(c, t, func() {
+		kit.GroupRow(c, t, true, a.tr("System audio"), "", func() {
+			options := make([]kit.SelectOption[string], 0, len(a.speakers))
+			for _, device := range a.speakers {
+				options = append(options, kit.SelectOption[string]{Value: device.ID, Label: device.Name})
+			}
+			id := a.speaker.ID
+			kit.Select(c, t, &id, options, kit.SelectStyle{Name: a.tr("System audio") + a.tr(" device"), Width: 180, Icon: iconSpeaker, Bare: true}, func(id string) {
+				for _, device := range a.speakers {
+					if device.ID == id {
+						a.speaker = device
+					}
+				}
+			})
+		})
+		kit.GroupRow(c, t, false, a.tr("Spoken language"), "", func() { a.liveLanguageSelect(c, t) })
+		if a.canTranslateLive() {
+			kit.GroupRow(c, t, false, a.tr("Translate into"),
+				a.tr("Speech is recognized on this computer. Only the text is sent for translation."),
+				func() { a.liveTargetSelect(c, t, 150) })
+		}
+	})
+}
+
+// subtitleTextGroup is how the overlay's text looks: its size, and the
+// original's and the translation's colours, under their titles when narrow.
+// Each is saved as it changes.
+func (a *App) subtitleTextGroup(c *ui.Context, t *ui.Theme, narrow bool) {
+	p := pal(t)
+	size, _, _ := a.subtitleStyle()
+	kit.Group(c, t, func() {
+		kit.GroupRow(c, t, true, a.tr("Text size"), "", func() {
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+				value := float64(size)
+				slider := ui.SliderBase(c, &value, subSizeMin, subSizeMax).Step(1).Label(a.tr("Text size")).
+					Width(180).Height(22).Padding(0, 8).Shrink(0).Cursor(ui.CursorPointer)
+				share := (float32(value) - subSizeMin) / (subSizeMax - subSizeMin)
+				slider.Draw(func(pt *ui.Painter, r ui.Rect) {
+					x, w, y := r.X+8, r.W-16, r.Y+r.H/2-2
+					pt.Fill(ui.Rect{X: x, Y: y, W: w, H: 4}, p.Separator2, 2)
+					pt.Fill(ui.Rect{X: x, Y: y, W: w * share, H: 4}, p.Accent, 2)
+					knob := ui.Rect{X: x + w*share - 8, Y: r.Y + r.H/2 - 8, W: 16, H: 16}
+					pt.Shadow(knob, 8, 0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.25))
+					pt.Fill(knob, ui.RGB(255, 255, 255), 8)
+				})
+				if slider.Changed() {
+					a.setSubtitleSize(float32(value))
+				}
+				mono(ui.Text(c, a.trf("%d px", int(a.subSize)))).FontSize(12).TextColor(p.Label2).Width(44).
+					TextAlign(ui.End)
+			})
+		})
+		for _, translation := range []bool{false, true} {
+			title := a.tr("Original color")
+			if translation {
+				title = a.tr("Translation color")
+			}
+			if !narrow {
+				kit.GroupRow(c, t, false, title, "", func() { a.subtitleColorPicker(c, t, translation) })
+				continue
+			}
+			// Too narrow for the title beside the swatches: they go under it.
+			kit.GroupDivider(c, t, 14)
+			ui.Column(c).FillWidth().Gap(10).Padding(12, 14).Children(func() {
+				ui.Text(c, title).FontSize(13).FontWeight(500).TextColor(p.Label).SingleLine()
+				a.subtitleColorPicker(c, t, translation)
+			})
+		}
+	})
+}
+
+// subtitleColorPicker is one line's colour: the swatches, the one chosen
+// ringed in the accent, and a hex field that takes any #RRGGBB as it is typed.
+func (a *App) subtitleColorPicker(c *ui.Context, t *ui.Theme, translation bool) {
+	p := pal(t)
+	name, current, field := a.tr("Original color"), a.subOriginalColor, &a.subOriginalHex
+	if translation {
+		name, current, field = a.tr("Translation color"), a.subTranslationColor, &a.subTranslationHex
+	}
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		for _, swatch := range subSwatches {
+			chosen := swatch.hex == current
+			label := a.tr(swatch.name)
+			dot := ui.ButtonBase(c.Key(swatch.hex)).Label(name+" · "+label).Tooltip(label).Role(ui.RoleRadio).
+				Checked(chosen).Size(22, 22).Radius(11).Shrink(0).Cursor(ui.CursorPointer).
+				Background(ui.Hex(swatch.hex)).Border(1, p.Separator2)
+			if chosen {
+				dot.Shadow(0, 0, 0, 2, p.Accent)
+			}
+			if dot.Clicked() {
+				*field = swatch.hex
+				a.setSubtitleColor(translation, swatch.hex)
+			}
+		}
+		ui.Row(c).Width(100).Shrink(0).Margin(0, 0, 0, 4).Children(func() {
+			mono(kit.Field(c, t, field, a.trf("%s, hex", name), nil).Placeholder("#FFFFFF")).FontSize(12)
+		})
+		// Six digits apply as they are typed; #RGB waits, as it may be the
+		// start of six.
+		typed := strings.TrimPrefix(strings.TrimSpace(*field), "#")
+		if hex, ok := hexColor(typed); ok && len(typed) == 6 && hex != current {
+			a.setSubtitleColor(translation, hex)
+		}
+	})
+}
+
+// b2f is 1 for true and 0 for false, an animation's target.
+func b2f(b bool) float32 {
+	if b {
+		return 1
+	}
+	return 0
+}

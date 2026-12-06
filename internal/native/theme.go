@@ -4,6 +4,7 @@ import (
 	"embed"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -49,8 +50,8 @@ func themeFor(dark bool) *ui.Theme {
 	t.Spacing = 4
 	t.FontSize = 13
 
-	t.Background = p.Window
-	t.Surface = p.Fill
+	t.Background = p.Menu // menus and popovers drawn in the window stay opaque
+	t.Surface = p.Menu
 	t.SurfaceHover = p.Hover
 	t.SurfacePressed = p.Separator
 	t.Border = p.Separator
@@ -60,7 +61,7 @@ func themeFor(dark bool) *ui.Theme {
 	t.AccentHover = p.Btn.Mix(ui.RGB(128, 128, 128), 0.14)
 	t.AccentPressed = p.Btn.Mix(ui.RGB(128, 128, 128), 0.24)
 	t.AccentText = p.BtnInk
-	t.Danger = p.Red
+	t.Danger = p.RedBtn
 	t.Warning = p.Find
 	t.Success = p.Green
 	t.Selection = p.Accent.Alpha(0.28)
@@ -68,7 +69,8 @@ func themeFor(dark bool) *ui.Theme {
 	t.Inverse = p.Label
 	t.InverseText = p.Window
 	t.Scrollbar = p.Label.Alpha(0.18)
-	t.ScrollbarWidth = 6
+	t.ScrollbarWidth = kit.ScrollThumb
+	t.ScrollbarStyle = ui.ScrollbarStyle{TrackWidth: kit.ScrollGutter}
 	return t
 }
 
@@ -131,3 +133,12 @@ func mono(e ui.Element) ui.Element { return kit.Mono(e) }
 // onMedia is the text drawn over media — a duration, a badge — which is light
 // in both looks, because the ground under it always is dark.
 func onMedia() ui.Color { return ui.Hex("#FFFFFF") }
+
+// spinner is the one loading mark: Vadivam's refresh-cw turning once a
+// second, named for what is loading. It is drawn in the meta colour; over
+// media, set its colour to onMedia.
+func spinner(c *ui.Context, t *ui.Theme, label string, size float32) ui.Element {
+	spin := ui.Icon(c, iconRefresh).FontSize(size).Label(label).Role(ui.RoleProgress).
+		TextColor(pal(t).Label3).Shrink(0)
+	return spin.Rotate(spin.Loop("spin", time.Second, ui.Linear) * 360)
+}
