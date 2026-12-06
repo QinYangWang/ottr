@@ -3,6 +3,7 @@ package native
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,6 +13,7 @@ import (
 
 	"ottr/internal/asr"
 	"ottr/internal/jobs"
+	"ottr/internal/models"
 	"ottr/internal/summary"
 	"ottr/internal/translate"
 )
@@ -46,30 +48,6 @@ func TestTranscribeSteps(t *testing.T) {
 	}
 }
 
-// The time left is extrapolated from how fast recognition moved since it was
-// first seen, and only once it has moved.
-func TestSpeechClock(t *testing.T) {
-	var clock speechClock
-	start := time.Unix(1000, 0)
-	job := jobs.Job{ID: 7, State: jobs.StateRunning, Progress: 0.2}
-	clock.observe(job, start)
-	if _, ok := clock.left(job, start.Add(10*time.Second)); ok {
-		t.Fatal("an estimate before recognition moved")
-	}
-	job.Progress = 0.3 // 0.1 in 10 s, 0.4 to go
-	left, ok := clock.left(job, start.Add(10*time.Second))
-	if !ok || left != 40*time.Second {
-		t.Fatalf("left = %v, %v; want 40s", left, ok)
-	}
-	clock.observe(job, start.Add(10*time.Second)) // the same job is not re-anchored
-	if clock.at != start {
-		t.Error("the clock moved its anchor")
-	}
-	if _, ok := clock.left(jobs.Job{ID: 8, Progress: 0.3}, start); ok {
-		t.Error("an estimate for another job")
-	}
-}
-
 func TestDayGroupAndShortDir(t *testing.T) {
 	a := &App{}
 	now := time.Date(2026, 11, 5, 13, 0, 0, 0, time.Local)
@@ -88,8 +66,24 @@ func TestDayGroupAndShortDir(t *testing.T) {
 	if got := a.groupLabel("Today"); got != "Today" {
 		t.Errorf("groupLabel = %q", got)
 	}
-	if got := shortDir(filepath.Join("a", "Videos", "Ottr")); got != "Videos › Ottr" {
-		t.Errorf("shortDir = %q", got)
+}
+
+// A path is written as its system writes it: whole, with backslashes, on
+// Windows; with the home folder as ~ on macOS and Linux.
+func TestDisplayPath(t *testing.T) {
+	for _, tc := range []struct{ goos, home, path, want string }{
+		{"windows", `C:\Users\me`, `C:\Users\me\Videos\Ottr`, `C:\Users\me\Videos\Ottr`},
+		{"windows", `C:\Users\me`, `D:/Media/Ottr`, `D:\Media\Ottr`},
+		{"darwin", "/Users/me", "/Users/me/Movies/Ottr", "~/Movies/Ottr"},
+		{"darwin", "/Users/me/", "/Users/me", "~"},
+		{"linux", "/home/me", "/home/meg/Videos", "/home/meg/Videos"},
+		{"linux", "/home/me", "/mnt/data/ottr.db", "/mnt/data/ottr.db"},
+		{"linux", "", "/home/me/x", "/home/me/x"},
+		{"windows", `C:\Users\me`, "", "—"},
+	} {
+		if got := displayPathFor(tc.goos, tc.home, tc.path); got != tc.want {
+			t.Errorf("displayPathFor(%s, %q, %q) = %q, want %q", tc.goos, tc.home, tc.path, got, tc.want)
+		}
 	}
 }
 
@@ -123,12 +117,24 @@ func TestTranscribingPanel(t *testing.T) {
 	a.reload()
 	a.openDetail(id)
 	tt := ui.NewTester(a.view, 1280, 800)
-	waitFor(t, tt, "Transcribing your recording")
-	waitFor(t, tt, "0:30 of 1:01 processed")
-	for _, want := range []string{"Saved to disk", "Speech to text", "50%", "queued"} {
+	waitFor(t, tt, "Transcription progress")
+	// The step it is in, the share done in all on the right, and the bar.
+	percent := fmt.Sprintf("%d%%", int(half*100))
+	for _, want := range []string{"Transcribing", percent} {
 		if !tt.HasText(want) {
 			t.Errorf("the panel lacks %q: %q", want, tt.Texts())
 		}
+	}
+	for _, gone := range []string{"Processing on this computer", "Saved to disk", "queued", "Summarize"} {
+		if tt.HasText(gone) {
+			t.Errorf("the panel still shows %q", gone)
+		}
+	}
+	// Stop is an x to the right of the whole indicator, not under it.
+	progress, _ := tt.Find("Transcription progress")
+	stop, ok := tt.Find("Stop this job")
+	if !ok || stop.X < progress.X+progress.W || stop.Y > progress.Y+progress.H || stop.Y+stop.H < progress.Y {
+		t.Errorf("Stop is not right of the progress: %+v %+v", stop, progress)
 	}
 	if err := tt.Click("Stop this job"); err != nil {
 		t.Fatal(err)
@@ -165,7 +171,7 @@ func TestFailedTranscriptionDialog(t *testing.T) {
 	a.reload()
 	a.openDetail(id)
 	tt := ui.NewTester(a.view, 1280, 800)
-	waitFor(t, tt, "Transcribing your recording")
+	waitFor(t, tt, "Transcription progress")
 	close(release)
 	waitFor(t, tt, "Transcription failed")
 	if !tt.HasText("the model ran out of memory") {
@@ -285,7 +291,7 @@ func TestSummaryTab(t *testing.T) {
 	tt := ui.NewTester(a.view, 1280, 800)
 	waitFor(t, tt, "The team planned the release.")
 	// Section labels are set as written (kit.Label).
-	for _, want := range []string{"deepseek-chat", "Chapters", "0:08", "Export dialog blocker",
+	for _, want := range []string{"Chapters", "0:08", "Export dialog blocker",
 		"Action items", "Fix the dialog", "The one thing blocking us."} {
 		if !tt.HasText(want) {
 			t.Errorf("the summary lacks %q: %q", want, tt.Texts())
@@ -293,6 +299,9 @@ func TestSummaryTab(t *testing.T) {
 	}
 	if _, ok := tt.Find("Generate again"); !ok {
 		t.Error("no way to generate the summary again")
+	}
+	if _, ok := tt.Find("Copy the summary"); !ok {
+		t.Error("no way to copy the summary")
 	}
 }
 
@@ -311,19 +320,81 @@ func TestEmptyLibraryOffersRecordAndImport(t *testing.T) {
 	}
 }
 
-// Picking a library view leaves Settings for the library.
-func TestSettingsBackToLibrary(t *testing.T) {
-	a, _ := newTestApp(t)
-	tt := settingsTester(a, 0, WideWidth, WideHeight)
-	tt.Frame()
-	if !tt.HasText("General") {
-		t.Fatalf("Settings is not open: %q", tt.Texts())
+// The stage label follows the transcription through its steps.
+func TestTranscribeStageFollowsTheSteps(t *testing.T) {
+	a := &App{}
+	a.details.loaded = true // no models folder to read in this test
+	for _, tc := range []struct {
+		p    float64
+		want string
+	}{
+		{0, "Extracting audio"},
+		{asr.PhaseRecognizing, "Transcribing"},
+		{asr.PhaseSpeakers, "Matching speakers"},
+		{asr.PhaseSaving, "Saving the transcript"},
+		{1, "Saving the transcript"},
+	} {
+		if got := a.transcribeStage(jobs.Job{Progress: tc.p}); got != tc.want {
+			t.Errorf("p=%v: stage %q, want %q", tc.p, got, tc.want)
+		}
 	}
-	if err := tt.Click("All Media"); err != nil {
+	a.details.model = "SenseVoice Small"
+	if got := a.transcribeStage(jobs.Job{Progress: asr.PhaseRecognizing}); got != "Transcribing with SenseVoice" {
+		t.Errorf("the recognizing stage says %q", got)
+	}
+}
+
+// "Transcribing with" names the model chosen now: switching models used to
+// leave it naming the one read first.
+func TestTranscribingNamesTheModelChosen(t *testing.T) {
+	a, _ := newTestApp(t)
+	base := a.MM.ModelsDir()
+	files := map[string][]string{
+		"sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17": {"tokens.txt", "model.int8.onnx"},
+		"sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25":              {"conv_frontend.onnx", "encoder.int8.onnx", "decoder.int8.onnx", "tokenizer/vocab.json"},
+	}
+	for dir, names := range files {
+		for _, name := range names {
+			p := filepath.Join(base, dir, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte("dummy"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	stage := func(want string) {
+		t.Helper()
+		got := ""
+		for i := 0; i < 200; i++ {
+			a.drain()
+			if got = a.transcribeStage(jobs.Job{Progress: asr.PhaseRecognizing}); got == want {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatalf("the stage says %q, want %q", got, want)
+	}
+	if err := a.MM.Select(filepath.Join(base, "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25")); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
-	if a.settingsOpen {
-		t.Error("the sidebar kept Settings open over the library")
+	stage("Transcribing with Qwen3")
+	a.useModel(models.Offer{Path: filepath.Join(base, "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17")})
+	stage("Transcribing with SenseVoice")
+}
+
+// A media item's page is the library's: playing a recording opened from the
+// recorder lit Record, in the rail and in the sidebar.
+func TestMediaPageLightsTheLibrary(t *testing.T) {
+	a, id := newTestApp(t)
+	a.reload()
+	a.showRecorder()
+	if !a.recordLit() || a.libraryLit(filterAll) {
+		t.Fatal("the recorder does not light Record alone")
+	}
+	a.openDetail(id)
+	if a.recordLit() || !a.libraryLit(filterAll) {
+		t.Fatalf("a media page lights Record=%v, All Media=%v", a.recordLit(), a.libraryLit(filterAll))
 	}
 }

@@ -18,6 +18,7 @@ section "commit convention"
 range="${RANGE:-}"
 if [ -z "$range" ]; then
   if git rev-parse --verify -q origin/main >/dev/null; then range="origin/main..HEAD"
+  elif git rev-parse --verify -q origin/master >/dev/null; then range="origin/master..HEAD"
   else range="HEAD~1..HEAD"; fi
 fi
 printf 'range: %s\n' "$range"
@@ -55,6 +56,13 @@ done < <(git ls-files '*.go')
 section "vet"
 go vet ./...
 
+# --- cross-platform no-cgo build --------------------------------------------
+section "cross-platform no-cgo build"
+for goos in linux darwin windows; do
+  printf 'GOOS=%s CGO_ENABLED=0 go build ./...\n' "$goos"
+  GOOS="$goos" CGO_ENABLED=0 go build ./...
+done
+
 # --- tests beside the change -------------------------------------------------
 section "tests beside the change"
 pkgs=$(git diff --name-only "$range" -- '*.go' 2>/dev/null | sed -e 's|/[^/]*$||' -e 's|^|./|' | sort -u)
@@ -82,7 +90,6 @@ fi
 # --- not run -----------------------------------------------------------------
 section "not run by this script"
 not_run "recording and ASR on real hardware (needs a Windows desktop, a device and a model; run the app)"
-not_run "the Doop canvas sync (needs a Doop MCP client: node .agents/skills/doop-canvas/scripts/build.js --shots)"
 not_run "CI (runs go test ./... on windows-latest at the pushed head)"
 
 section "summary"

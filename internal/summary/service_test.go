@@ -3,6 +3,7 @@ package summary
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"ottr/internal/jobs"
 	"ottr/internal/library"
 	"ottr/internal/models"
+	"ottr/internal/providers"
 	"ottr/internal/storage"
 )
 
@@ -39,19 +41,92 @@ func setupTestSummary(t *testing.T) (*Service, *asr.Service, *library.Service) {
 	return sumSvc, asrSvc, lib
 }
 
-func TestSettingsPersist(t *testing.T) {
-	sumSvc, _, _ := setupTestSummary(t)
-	cfg := Settings{
-		BaseURL: "https://api.deepseek.com/v1",
-		APIKey:  "sk-deepseek-test",
-		Model:   "deepseek-chat",
-	}
-	if err := sumSvc.SaveSettings(cfg); err != nil {
+// useServer adds an AI provider at baseURL and writes summaries with it.
+func useServer(t *testing.T, sumSvc *Service, baseURL string) providers.AI {
+	t.Helper()
+	p, err := sumSvc.AI().Save(providers.AI{Name: "Test", BaseURL: baseURL, APIKey: "test-key", Model: "test-model"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	got := sumSvc.GetSettings()
-	if got.BaseURL != cfg.BaseURL || got.APIKey != cfg.APIKey || got.Model != cfg.Model {
+	if _, err := sumSvc.UseProvider(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// The AI provider chosen and the prompt are kept across a reopening.
+func TestSettingsPersist(t *testing.T) {
+	sumSvc, _, _ := setupTestSummary(t)
+	p := useServer(t, sumSvc, "https://api.deepseek.com/v1")
+	if _, err := sumSvc.SetPrompt("Sum up {transcript} in {language}."); err != nil {
+		t.Fatal(err)
+	}
+	db, _ := sumSvc.store()
+	reopened := NewService(nil, nil, nil)
+	reopened.Open(db)
+	if got := reopened.GetSettings(); got.Provider != p.ID || got.Prompt != "Sum up {transcript} in {language}." {
 		t.Fatalf("settings mismatch: %+v", got)
+	}
+	if got, ok := reopened.InUse(); !ok || got != p {
+		t.Errorf("in use: %+v, %v", got, ok)
+	}
+	if _, err := reopened.UseProvider("nope"); err == nil {
+		t.Error("an AI provider never added was chosen")
+	}
+}
+
+// With no AI provider, or the one chosen removed, a summary is refused
+// before anything is marked pending.
+func TestNoProviderNoSummary(t *testing.T) {
+	sumSvc, _, lib := setupTestSummary(t)
+	db, _ := sumSvc.store()
+	now := time.Now().UTC().Format(time.RFC3339)
+	res, err := db.Exec(`INSERT INTO media (name, source, path, created_at, has_audio, transcript_status)
+		VALUES ('demo', 'import', '/tmp/demo.mp4', ?, 1, 'done')`, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := res.LastInsertId()
+	tr, err := db.Exec(`INSERT INTO transcript (media_id, language, created_at) VALUES (?, 'en', ?)`, id, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trID, _ := tr.LastInsertId()
+	if _, err := db.Exec(`INSERT INTO segment (transcript_id, idx, start_ms, end_ms, text) VALUES (?, 1, 0, 1000, 'Hello')`, trID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sumSvc.Generate(context.Background(), id); !errors.Is(err, ErrNoProvider) {
+		t.Errorf("with no provider: %v", err)
+	}
+	p := useServer(t, sumSvc, "https://api.example.com/v1")
+	if err := sumSvc.AI().Remove(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sumSvc.Generate(context.Background(), id); !errors.Is(err, ErrNoProvider) {
+		t.Errorf("with the provider removed: %v", err)
+	}
+	if m, _ := lib.Get(id); m.SummaryStatus == "pending" || m.SummaryStatus == "error" {
+		t.Errorf("a refused summary marked the media %q", m.SummaryStatus)
+	}
+}
+
+// The endpoint summaries kept before the AI providers is the provider they
+// use, the same one translation's endpoint became when the two were one.
+func TestLegacySummaryEndpointIsChosen(t *testing.T) {
+	sumSvc, _, _ := setupTestSummary(t)
+	db, _ := sumSvc.store()
+	for k, v := range map[string]string{
+		"trans_base_url": "https://api.deepseek.com/v1", "trans_api_key": "sk", "trans_model": "deepseek-chat",
+		"llm_base_url": "https://api.deepseek.com/v1", "llm_api_key": "sk", "llm_model": "deepseek-chat", "llm_prompt": "Old {transcript}",
+	} {
+		if _, err := db.Exec(`INSERT INTO settings (key, value) VALUES (?, ?)`, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reopened := NewService(nil, nil, nil)
+	reopened.Open(db)
+	if got := reopened.GetSettings(); got.Provider != "custom" || got.Prompt != "Old {transcript}" {
+		t.Errorf("the old endpoint became %+v", got)
 	}
 }
 
@@ -86,11 +161,7 @@ func TestSummaryLifecycle(t *testing.T) {
 	}))
 	defer server.Close()
 
-	sumSvc.SaveSettings(Settings{
-		BaseURL: server.URL + "/v1",
-		APIKey:  "test-key",
-		Model:   "test-model",
-	})
+	useServer(t, sumSvc, server.URL+"/v1")
 
 	// Create media & transcript
 	db, _ := sumSvc.store()

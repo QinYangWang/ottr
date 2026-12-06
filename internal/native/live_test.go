@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"ottr/internal/asr"
+	"ottr/internal/providers"
 )
 
 // A partial revision of the same utterance replaces the line it belongs to; a
@@ -122,4 +123,83 @@ func waitLive(t *testing.T, a *App, done func() bool) {
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatal("the live translation did not arrive")
+}
+
+// A live line whose translation takes past the deadline is given up, not left
+// translating, and says so.
+func TestLiveLineGivesUpAtItsDeadline(t *testing.T) {
+	old := liveLineDeadline
+	liveLineDeadline = 30 * time.Millisecond
+	defer func() { liveLineDeadline = old }()
+	a := &App{trLang: "en", liveTranslate: true}
+	a.liveTranslator = func(ctx context.Context, _ []string, _, _ string) ([]string, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	a.reviseLive(asr.LiveSubtitle{Utterance: 1, Text: "你好", Final: true})
+	waitLive(t, a, func() bool { return len(a.liveTransBusy) == 0 && a.liveTransErr != "" })
+	if a.liveTransErr != "The translator didn't answer in time." {
+		t.Errorf("the line says %q", a.liveTransErr)
+	}
+}
+
+// After a 429, final lines wait; when the pause ends, the ones left
+// untranslated are sent.
+func TestLiveTranslationPausesWhenLimited(t *testing.T) {
+	old := liveLimitedPause
+	liveLimitedPause = 50 * time.Millisecond
+	defer func() { liveLimitedPause = old }()
+	a := &App{trLang: "en", liveTranslate: true}
+	var mu sync.Mutex
+	calls := 0
+	a.liveTranslator = func(_ context.Context, texts []string, _, _ string) ([]string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		calls++
+		if calls == 1 {
+			return nil, providers.ErrLimited
+		}
+		return []string{"T:" + texts[0]}, nil
+	}
+	a.reviseLive(asr.LiveSubtitle{Utterance: 1, Text: "一", Final: true})
+	waitLive(t, a, func() bool { return a.liveTransPaused })
+	a.reviseLive(asr.LiveSubtitle{Utterance: 2, Text: "二", Final: true})
+	a.drain()
+	if got := callCount(&mu, &calls); got != 1 {
+		t.Fatalf("a line was sent during the pause: %d calls", got)
+	}
+	waitLive(t, a, func() bool { return a.liveTrans[1].translated != "" && a.liveTrans[2].translated != "" })
+	if a.liveTransPaused || a.liveTransErr != "" {
+		t.Errorf("after the pause: paused %v, error %q", a.liveTransPaused, a.liveTransErr)
+	}
+}
+
+// If a final revision updates an utterance's text while an earlier translation
+// for that utterance is still in flight, the updated text is translated once
+// the in-flight request returns rather than dropped.
+func TestLiveTranslationRetranslatesUpdatedFinalText(t *testing.T) {
+	a := &App{trLang: "en", liveTranslate: true}
+	release := make(chan struct{})
+	firstStarted := make(chan struct{})
+	var mu sync.Mutex
+	calls := 0
+	a.liveTranslator = func(_ context.Context, texts []string, _, _ string) ([]string, error) {
+		mu.Lock()
+		calls++
+		n := calls
+		mu.Unlock()
+		if n == 1 {
+			close(firstStarted)
+			<-release
+		}
+		return []string{"T:" + texts[0]}, nil
+	}
+	a.reviseLive(asr.LiveSubtitle{Utterance: 1, Text: "初版", Final: true})
+	<-firstStarted
+	a.reviseLive(asr.LiveSubtitle{Utterance: 1, Text: "终版", Final: true})
+	close(release)
+	waitLive(t, a, func() bool { return a.liveTrans[1].translated == "T:终版" })
+	if got := callCount(&mu, &calls); got != 2 {
+		t.Fatalf("expected 2 translation calls, got %d", got)
+	}
 }

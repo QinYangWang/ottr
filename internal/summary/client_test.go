@@ -86,7 +86,7 @@ func TestGenerateSummaryWithServer(t *testing.T) {
 	}))
 	defer server.Close()
 
-	cfg := Settings{
+	cfg := Endpoint{
 		BaseURL: server.URL + "/v1",
 		APIKey:  "test-key",
 		Model:   "mock-model",
@@ -117,7 +117,7 @@ func TestGenerateSummaryWithServer(t *testing.T) {
 }
 
 func TestGenerateSummaryRequiresAPIKey(t *testing.T) {
-	cfg := Settings{
+	cfg := Endpoint{
 		BaseURL: "https://api.deepseek.com/v1",
 		APIKey:  "",
 	}
@@ -125,7 +125,7 @@ func TestGenerateSummaryRequiresAPIKey(t *testing.T) {
 		Segments: []asr.Segment{{Text: "Hi"}},
 	}
 	_, err := GenerateSummary(context.Background(), cfg, "Demo", tr)
-	if err == nil || !strings.Contains(err.Error(), "API Key not configured") {
+	if err == nil || !strings.Contains(err.Error(), "has no API key") {
 		t.Fatalf("expected API Key error, got: %v", err)
 	}
 }
@@ -146,5 +146,54 @@ func TestUserPromptFillsVariables(t *testing.T) {
 	got = c.userPrompt("Demo", "1. hello", "en")
 	if strings.Count(got, "1. hello") != 1 {
 		t.Errorf("transcript doubled: %q", got)
+	}
+}
+
+// The provider's thinking level goes out as reasoning_effort, and none goes
+// out for a provider without one.
+func TestSummaryAsksToThinkAsSaved(t *testing.T) {
+	var bodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]any
+		json.NewDecoder(r.Body).Decode(&req)
+		b, _ := json.Marshal(req["reasoning_effort"])
+		bodies = append(bodies, string(b))
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"choices":[{"message":{"content":"{\"overview\":\"o\"}"}}]}`))
+	}))
+	defer server.Close()
+	tr := asr.Transcript{Segments: []asr.Segment{{Idx: 1, EndMs: 1000, Text: "Hi"}}}
+	for _, thinking := range []string{"medium", ""} {
+		cfg := Endpoint{BaseURL: server.URL + "/v1", APIKey: "k", Model: "m", Thinking: thinking}
+		if _, err := GenerateSummary(context.Background(), cfg, "Demo", tr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(bodies) != 2 || bodies[0] != `"medium"` || bodies[1] != "null" {
+		t.Errorf("reasoning_effort sent: %v", bodies)
+	}
+}
+
+func TestChapterAndHighlightUnmarshalSnakeAndCamelStartMs(t *testing.T) {
+	raw := `{
+		"overview": "o",
+		"chapters": [
+			{"start_ms": 12500, "title": "Snake", "summary": "s1"},
+			{"startMs": 45000, "title": "Camel", "summary": "s2"}
+		],
+		"highlights": [
+			{"start_ms": 9100, "note": "n1"},
+			{"startMs": 30200, "note": "n2"}
+		]
+	}`
+	var got llmSummaryResponse
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(got.Chapters) != 2 || got.Chapters[0].StartMs != 12500 || got.Chapters[1].StartMs != 45000 {
+		t.Fatalf("unexpected chapters: %+v", got.Chapters)
+	}
+	if len(got.Highlights) != 2 || got.Highlights[0].StartMs != 9100 || got.Highlights[1].StartMs != 30200 {
+		t.Fatalf("unexpected highlights: %+v", got.Highlights)
 	}
 }

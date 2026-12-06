@@ -3,7 +3,6 @@ package native
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -15,7 +14,6 @@ import (
 	"ottr/internal/jobs"
 	"ottr/internal/library"
 	"ottr/internal/native/kit"
-	"ottr/internal/translate"
 )
 
 // Tabs of an item page, in their indices; the bar shows Transcript then
@@ -32,10 +30,12 @@ func (a *App) sessionPage(c *ui.Context, t *ui.Theme, m library.Media) {
 	if m.SummaryStatus == "done" && !a.sumLoaded && !a.sumLoading {
 		a.loadSummary() // the chapters under the player come from it
 	}
+	// The player's left edge is the title's, and its top the document card's.
+	inset := a.titleInset(c)
 	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Background(p.Window).Children(func() {
 		a.sessionHead(c, t, m)
 		if layout == "narrow" {
-			ui.Column(c).Shrink(0).Padding(12, 16).Gap(12).Children(func() { a.playerStage(c, t, m) })
+			ui.Column(c).Shrink(0).Padding(4, 16, 12, inset).Gap(12).Children(func() { a.playerStage(c, t, m) })
 			ui.Column(c).Grow(1).MinHeight(0).BorderWidth(1, 0, 0, 0).BorderColor(p.Separator).Children(func() {
 				a.docPanel(c, t, m)
 			})
@@ -46,114 +46,55 @@ func (a *App) sessionPage(c *ui.Context, t *ui.Theme, m library.Media) {
 			panel = docWidthMid
 		}
 		ui.Row(c).Grow(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-			ui.Scroll(c).Grow(1).MinWidth(0).Children(func() {
-				ui.Column(c).Padding(20, 24, 24, 24).Gap(16).Children(func() {
-					a.playerStage(c, t, m)
-					a.factStrip(c, t, m)
-				})
+			// The player keeps its size; the speakers' card takes the rest of the
+			// column and scrolls, its bottom level with the document card's.
+			ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Padding(docPanelTop, 24, 14, inset).Gap(16).Children(func() {
+				a.playerStage(c, t, m)
+				a.speakerTimelines(c, t, m)
 			})
-			ui.Column(c).Width(panel).Shrink(0).FillHeight().MinWidth(0).
-				BorderWidth(0, 0, 0, 1).BorderColor(p.Separator).Children(func() {
-				a.docPanel(c, t, m)
+			ui.Column(c).Width(panel).Shrink(0).FillHeight().MinWidth(0).Padding(docPanelTop, toolbarRightIcon(c), 14, 0).Children(func() {
+				ui.Column(c).Label(a.tr("Transcript and summary")).Fill().MinHeight(0).Radius(kit.RadiusPanel).
+					Border(1, p.Separator).Background(pal(t).Cell).Clip().Children(func() { a.docPanel(c, t, m) })
 			})
 		})
 	})
 }
 
-// sessionHead is the item page's toolbar: the way back, the title (a click
-// renames it), and what to do with the file — show it, export, delete.
+// docPanelTop is the room between the item page's toolbar and both the
+// player and the document card, whose tops line up.
+const docPanelTop = 4
+
+// sessionHead is the item page's toolbar: the title (edited in place), and
+// what to do with the file — show it, export, delete — then close.
 func (a *App) sessionHead(c *ui.Context, t *ui.Theme, m library.Media) {
 	a.toolbar(c, t, func() {
-		if a.backButton(c, t, "") {
-			a.closeDetail()
-		}
 		a.sessionTitle(c, t, m)
 	}, func() {
-		if a.renameID == m.ID {
-			return
-		}
 		kit.IconButton(c, t, iconFolderOpen, a.tr("Show the file in its folder"), func() {
 			mygo.Shell.ShowItemInFolder(m.Path)
 		})
 		if len(a.segs) > 0 {
 			kit.IconButton(c, t, iconShare, a.tr("Export"), func() { a.openExport(m) })
 		}
-		if m.TranscriptStatus == "pending" {
-			// Deleting under a running transcription would leave it writing
-			// to a record that is gone.
-			return
+		// Deleting under a running transcription would leave it writing to a
+		// record that is gone.
+		if m.TranscriptStatus != "pending" {
+			del := kit.DeleteButton(c, t, iconTrash, a.tr("Delete this media from the library"), func() { a.askDelete(m.ID) })
+			del.TextColor(pal(t).Red)
 		}
-		del := kit.IconButton(c, t, iconTrash, a.tr("Delete this media from the library"), func() { a.askDelete(m.ID) })
-		del.TextColor(pal(t).Red)
+		kit.IconButton(c, t, iconCloseCircle, a.tr("Close"), a.closeDetail)
 	})
 }
 
-// sessionTitle is the media name; a click renames it.
+// sessionTitle is the media name, edited in place.
 func (a *App) sessionTitle(c *ui.Context, t *ui.Theme, m library.Media) {
-	p := pal(t)
-	if a.renameID == m.ID {
-		ui.Row(c).Grow(1).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
-			input := kit.Field(c, t, &a.renameText, a.tr("Media name"), nil).AutoFocus()
-			if input.Submitted() {
-				a.saveRename(m.ID)
-			}
-			if kit.Button(c, t, kit.Secondary, nil, a.tr("Cancel"), false).Clicked() {
-				a.renameID, a.renameText = 0, ""
-			}
-			if kit.Button(c, t, kit.Primary, nil, a.tr("Save"), false).Clicked() {
-				a.saveRename(m.ID)
-			}
-		})
-		return
-	}
-	title := ui.ButtonBase(c).Label(a.tr("Rename")).Tooltip(a.tr("Rename this media")).MinWidth(0).Shrink(1).
-		Padding(0, 4).Justify(ui.Start).Cursor(ui.CursorText)
-	title.Children(func() {
-		ui.Text(c, m.Name).FontSize(15).FontWeight(700).LetterSpacing(-0.2).TextColor(p.Label).
-			SingleLine().MinWidth(0)
-	})
-	if title.Clicked() {
-		a.renameID, a.renameText = m.ID, m.Name
-	}
+	a.editable(c, t, "title-"+strconv.FormatInt(m.ID, 10), a.tr("Rename"), m.Name, 15, 700, pal(t).Label,
+		func(name string) { a.saveRename(m.ID, name) })
 }
 
 // playerStage presents the media with MyGo's in-window player.
 func (a *App) playerStage(c *ui.Context, t *ui.Theme, m library.Media) {
 	a.nativePlayerStage(c, t, m)
-}
-
-// factStrip is the media's four facts under a hairline: where it came from,
-// the file, where it is saved, and its languages.
-func (a *App) factStrip(c *ui.Context, t *ui.Theme, m library.Media) {
-	p := pal(t)
-	file := []string{}
-	if m.Height > 0 {
-		file = append(file, strconv.Itoa(m.Height)+"p")
-	}
-	if m.Size > 0 {
-		file = append(file, fmtSize(m.Size))
-	}
-	if len(file) == 0 {
-		file = append(file, strings.TrimPrefix(filepath.Ext(m.Path), "."))
-	}
-	lang := a.langLabel(a.lang)
-	if len(a.trans.Segments) > 0 {
-		lang += " → " + langName(a.trLang)
-	}
-	facts := [][2]string{
-		{a.tr("Source"), a.mediaSourceLabel(m)},
-		{a.tr("File"), strings.Join(file, " · ")},
-		{a.tr("Saved to"), shortDir(filepath.Dir(m.Path))},
-		{a.tr("Language"), lang},
-	}
-	ui.Row(c).FillWidth().Padding(14, 0, 0, 0).Gap(16).BorderWidth(1, 0, 0, 0).BorderColor(p.Separator).Children(func() {
-		for i, fact := range facts {
-			ui.Column(c.Key(i)).Grow(1).Width(0).MinWidth(0).Gap(4).Children(func() {
-				ui.Text(c, fact[0]).FontSize(11.5).TextColor(p.Label3).SingleLine()
-				ui.Text(c, fact[1]).FontSize(12.5).TextColor(p.Label).SingleLine().Tooltip(fact[1])
-			})
-		}
-	})
 }
 
 // ---------------------------------------------------------- document panel
@@ -167,7 +108,7 @@ func (a *App) docPanel(c *ui.Context, t *ui.Theme, m library.Media) {
 	if layoutOf(width) == "mid" {
 		gap, pad = 16, 16
 	}
-	ui.Column(c).Fill().MinHeight(0).Background(p.Window).Children(func() {
+	ui.Column(c).Fill().MinHeight(0).Children(func() {
 		ui.Row(c).FillWidth().Height(54).Shrink(0).Padding(0, 10, 0, pad).Gap(gap/2).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.Separator).Children(func() {
 			ui.Row(c).Grow(1).MinWidth(0).Children(func() {
@@ -180,19 +121,13 @@ func (a *App) docPanel(c *ui.Context, t *ui.Theme, m library.Media) {
 					a.tab = tabs[i]
 				}
 			})
-			ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
-				if a.tab != tabSummary && len(a.segs) > 0 {
-					kit.IconButton(c, t, iconSearch, a.tr("Search the subtitles"), func() {
-						a.segSearchOpen = !a.segSearchOpen
-						if !a.segSearchOpen {
-							a.segQuery = ""
-						}
-					})
-				}
-				if layoutOf(width) != "mid" {
-					a.exportButton(c, t, m)
-				}
-				a.subtitleSettingsButton(c, t, &m)
+			// Search and export always show, disabled while there is nothing
+			// for them; then the transcription and translation dropdowns.
+			ui.Row(c).Gap(2).Shrink(0).AlignItems(ui.Center).Children(func() {
+				a.searchButton(c, t)
+				a.exportButton(c, t, m)
+				a.transcriptionMenu(c, t, m)
+				a.translationMenu(c, t, m)
 			})
 		})
 		switch a.tab {
@@ -206,16 +141,16 @@ func (a *App) docPanel(c *ui.Context, t *ui.Theme, m library.Media) {
 
 // exportButton opens the export dialog, from any tab.
 func (a *App) exportButton(c *ui.Context, t *ui.Theme, m library.Media) {
-	label := ""
-	switch {
-	case a.tab == tabSummary && a.sum.ContentMarkdown != "":
-		label = a.tr("Export the summary")
-	case a.tab != tabSummary && len(a.segs) > 0:
-		label = a.tr("Export the transcript")
-	default:
+	label, ready := a.tr("Export the transcript"), len(a.segs) > 0
+	if a.tab == tabSummary {
+		label, ready = a.tr("Export the summary"), a.sum.ContentMarkdown != ""
+	}
+	btn := kit.IconButton(c, t, iconDownload, label, nil).Disabled(!ready)
+	if !ready {
+		btn.Tooltip(label + " · " + a.tr("Nothing to export yet"))
 		return
 	}
-	kit.IconButton(c, t, iconDownload, label, func() {
+	if btn.Clicked() {
 		if a.tab == tabSummary && len(a.segs) == 0 {
 			a.exportSummary(m.ID)
 			return
@@ -224,7 +159,7 @@ func (a *App) exportButton(c *ui.Context, t *ui.Theme, m library.Media) {
 		if a.tab == tabSummary {
 			a.exportKind = 2
 		}
-	})
+	}
 }
 
 // ------------------------------------------------------------- transcript
@@ -244,7 +179,7 @@ func (a *App) transcriptTab(c *ui.Context, t *ui.Theme, m library.Media) {
 		return
 	}
 	if m.TranscriptStatus != "done" {
-		detail := "Offline speech recognition turns the audio into timestamped subtitles."
+		detail := ""
 		switch {
 		case a.job.Kind == jobs.KindTranscribe && a.job.State == jobs.StateFailed && a.job.Error != "":
 			detail = a.job.Error
@@ -267,20 +202,6 @@ func (a *App) transcriptTab(c *ui.Context, t *ui.Theme, m library.Media) {
 		return
 	}
 	hits := a.searchHits()
-	width, _ := c.Size()
-	if a.segSearchOpen {
-		a.searchBar(c, t, m, hits)
-	} else if layoutOf(width) != "mid" {
-		ui.Row(c).FillWidth().Height(48).Shrink(0).Padding(0, 20).Gap(8).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.Separator).Children(func() {
-			a.spokenLanguageSelect(c, t, m)
-			ui.Spacer(c)
-			if a.transLoading || a.jobRunning(jobs.KindTranslate) {
-				ui.Spinner(c).Label(a.tr("Translating")).Size(12, 12)
-			}
-			a.translationTargetSelect(c, t, m)
-		})
-	}
 	translated := map[int64]string{}
 	if a.showTranslation {
 		for _, seg := range a.trans.Segments {
@@ -300,18 +221,18 @@ func (a *App) transcriptTab(c *ui.Context, t *ui.Theme, m library.Media) {
 		})
 	})
 	a.docFooter(c, t, func() {
-		ui.Icon(c, iconCPU).FontSize(14).TextColor(p.Label3)
-		ui.Text(c, a.trf("Transcribed on this computer · %s", a.speakersText(speakerCount(a.segs)))).
-			FontSize(11.5).TextColor(p.Label3).SingleLine().Grow(1).MinWidth(0)
+		again := kit.IconButton(c, t, iconRefresh, a.tr("Transcribe again"), nil).Disabled(a.recording)
+		if again.Clicked() && !a.recording {
+			a.startTranscribe(m.ID)
+		}
+		ui.Spacer(c)
 		mono(ui.Text(c, a.trf("%d lines", len(a.segs)))).FontSize(11).TextColor(p.Label3)
 	})
 }
 
 // docFooter is the strip at the bottom of the document panel.
 func (a *App) docFooter(c *ui.Context, t *ui.Theme, children func()) {
-	p := pal(t)
-	ui.Row(c).FillWidth().Height(44).Shrink(0).Padding(0, 20).Gap(8).AlignItems(ui.Center).
-		BorderWidth(1, 0, 0, 0).BorderColor(p.Separator).Children(children)
+	ui.Row(c).FillWidth().Height(44).Shrink(0).Padding(0, 20, 0, 12).Gap(8).AlignItems(ui.Center).Children(children)
 }
 
 // activeSegment is the line under the playhead, or -1 when nothing plays.
@@ -346,47 +267,31 @@ func (a *App) transcriptRow(c *ui.Context, t *ui.Theme, m library.Media, seg asr
 		row.ScrollIntoView()
 	}
 	row.Children(func() {
-		a.lineContent(c, t, seg.Speaker, at, seg.Text, translation, active, currentHit)
+		a.lineContent(c, t, fmt.Sprint(seg.ID), seg.Speaker, at, seg.Text, translation, active, currentHit)
 	})
 	if row.Clicked() {
 		a.seekPlayback(m, time.Duration(seg.StartMs)*time.Millisecond)
 	}
 }
 
-// lineContent is a transcript line's avatar, name, time, text and translation.
-func (a *App) lineContent(c *ui.Context, t *ui.Theme, speaker int, at, text, translation string, active, current bool) {
+// lineContent is a transcript line, set like a live caption: a meta line with
+// the speaker (a click renames them) and the time, then the text and its
+// translation.
+func (a *App) lineContent(c *ui.Context, t *ui.Theme, key string, speaker int, at, text, translation string, active, current bool) {
 	p := pal(t)
 	name := a.transcript.SpeakerNames[speaker]
 	if name == "" {
 		name = a.trf("Speaker %d", speaker+1)
 	}
-	ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Start).Children(func() {
-		kit.Avatar(c, speakerNumber(name, speaker), speakerInitials(name, speaker), 24)
+	ui.Row(c).FillWidth().AlignItems(ui.Start).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				if a.renameSpeakerID == speaker {
-					input := ui.TextInput(c, &a.renameSpeakerText).Label(a.tr("Speaker name")).Grow(1).MinWidth(0)
-					if input.Submitted() {
-						a.saveSpeakerName(speaker)
-					}
-					if kit.Button(c, t, kit.Primary, nil, a.tr("Save"), false).Clicked() {
-						a.saveSpeakerName(speaker)
-					}
-				} else {
-					button := ui.ButtonBase(c).Label(a.tr("Rename speaker")).Tooltip(a.tr("Rename speaker")).
-						Cursor(ui.CursorPointer)
-					button.Children(func() {
-						ui.Text(c, name).FontSize(12).FontWeight(600).TextColor(p.Label).SingleLine()
-					})
-					if button.Clicked() {
-						a.renameSpeakerID, a.renameSpeakerText = speaker, name
-					}
-				}
+			ui.Row(c).Gap(8).AlignItems(ui.Center).MinHeight(20).Children(func() {
 				ink := p.Label3
 				if active {
 					ink = p.AccentInk
 				}
-				mono(ui.Text(c, at)).FontSize(11.5).TextColor(ink)
+				a.speakerName(c, t, "line-"+key, speaker, name, 11, 500, ink)
+				ui.Text(c, at).FontSize(11).FontFeatures("tnum").TextColor(ink)
 			})
 			a.highlightedText(c, t, text, a.subtitleSize(), p.Label, current)
 			if translation != "" {
@@ -445,17 +350,46 @@ func (a *App) searchHits() []int64 {
 	return hits
 }
 
-// searchBar replaces the panel's sub-bar while searching: the field, "3 of 5",
-// up and down through the hits, and close (Esc).
-func (a *App) searchBar(c *ui.Context, t *ui.Theme, m library.Media, hits []int64) {
+// searchButton is the transcript's search: a click floats a panel under it
+// with the field and the three buttons. It shows on either tab, and searching
+// goes to the transcript.
+func (a *App) searchButton(c *ui.Context, t *ui.Theme) {
+	p := pal(t)
+	ready := len(a.segs) > 0
+	btn := kit.IconButton(c, t, iconSearch, a.tr("Search the subtitles"), nil).Disabled(!ready)
+	if !ready {
+		btn.Tooltip(a.tr("Search the subtitles") + " · " + a.tr("Nothing to search yet"))
+		return
+	}
+	if a.segSearchOpen {
+		btn.Background(p.Hover).TextColor(p.Label)
+	}
+	if btn.Clicked() {
+		a.segSearchOpen = !a.segSearchOpen
+		if a.segSearchOpen {
+			a.tab = tabTranscript
+		} else {
+			a.segQuery = ""
+		}
+	}
+	ui.PopoverBase(c, btn, &a.segSearchOpen, func(panel ui.Element) {
+		panel.AttachTo(btn, ui.AnchorBottomEnd, ui.AnchorTopEnd).Width(340).Padding(6).
+			Radius(kit.RadiusCard).Background(p.Menu).Border(1, p.Separator)
+		popoverShadow(panel, t)
+		a.searchBar(c, t, a.searchHits())
+	})
+}
+
+// searchBar is the search panel's row: the field, "3 of 5", up and down
+// through the hits, and close (Esc).
+func (a *App) searchBar(c *ui.Context, t *ui.Theme, hits []int64) {
 	p := pal(t)
 	if a.segHit >= len(hits) {
 		a.segHit = 0
 	}
-	ui.Row(c).FillWidth().Height(48).Shrink(0).Padding(0, 12, 0, 20).Gap(6).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.Separator).Children(func() {
+	ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
 		ui.Row(c).Grow(1).MinWidth(0).Height(32).Padding(0, 10).Gap(8).AlignItems(ui.Center).
-			Radius(kit.RadiusControl).Border(1, p.Accent).Shadow(0, 0, 0, 3, p.AccentSoft).
+			Radius(kit.RadiusButton).Border(1, p.Accent).
 			Background(p.Window).Children(func() {
 			ui.Icon(c, iconSearch).FontSize(16).TextColor(p.Label3)
 			field := ui.TextInputBase(c, &a.segQuery).Label(a.tr("Search the subtitles")).
@@ -475,7 +409,7 @@ func (a *App) searchBar(c *ui.Context, t *ui.Theme, m library.Media, hits []int6
 				if len(hits) == 0 {
 					count = a.tr("No matches")
 				}
-				mono(ui.Text(c, count)).FontSize(11.5).TextColor(p.Label3).SingleLine()
+				mono(ui.Text(c, count)).FontSize(12).TextColor(p.Label3).SingleLine()
 			}
 		})
 		kit.IconButton(c, t, iconArrowUp, a.tr("Previous match"), func() {
@@ -491,51 +425,6 @@ func (a *App) searchBar(c *ui.Context, t *ui.Theme, m library.Media, hits []int6
 		kit.IconButton(c, t, iconClose, a.tr("Close search"), func() {
 			a.segSearchOpen, a.segQuery = false, ""
 		})
-	})
-}
-
-// translationTargetSelect picks a target language, or Source language to
-// keep only the transcript. Picking a target also makes the translation visible.
-func (a *App) translationTargetSelect(c *ui.Context, t *ui.Theme, m library.Media) {
-	selected := ""
-	if a.showTranslation {
-		selected = a.trLang
-	}
-	options := make([]kit.SelectOption[string], 0, len(langs)+1)
-	options = append(options, kit.SelectOption[string]{Value: "", Label: a.tr("Source language")})
-	for _, l := range langs {
-		options = append(options, kit.SelectOption[string]{Value: l.code, Label: l.name})
-	}
-	kit.CompactTextSelect(c, t, &selected, options, a.tr("Translate into"), 130, iconLanguages, func(code string) {
-		if code == "" {
-			a.setTranslationVisible(m, false)
-			return
-		}
-		if code == a.trLang && a.showTranslation {
-			return
-		}
-		if code != a.trLang {
-			a.trLang = code
-			a.trans = translate.Translation{}
-		}
-		a.setTranslationVisible(m, true)
-	})
-}
-
-// spokenLanguageSelect overrules the detected language.
-func (a *App) spokenLanguageSelect(c *ui.Context, t *ui.Theme, m library.Media) {
-	names, codes := a.langChoices()
-	lang := a.langLabel(a.lang)
-	options := make([]kit.SelectOption[string], len(names))
-	for i, name := range names {
-		options[i] = kit.SelectOption[string]{Value: name, Label: name}
-	}
-	kit.CompactSelect(c, t, &lang, options, a.tr("Spoken language"), 140, iconWaveform, func(choice string) {
-		for i, name := range names {
-			if name == choice && codes[i] != a.lang {
-				a.setLanguage(m.ID, codes[i])
-			}
-		}
 	})
 }
 
@@ -555,8 +444,7 @@ func (a *App) transcriptSearchButton(c *ui.Context, t *ui.Theme) {
 func (a *App) summaryTab(c *ui.Context, t *ui.Theme, m library.Media) {
 	p := pal(t)
 	if m.TranscriptStatus != "done" {
-		a.emptyTab(c, t, "A transcript comes first",
-			"Summarize this file once it has been transcribed.",
+		a.emptyTab(c, t, "A transcript comes first", "",
 			[]action{{"Go to Transcript", true, func() { a.tab = tabTranscript }}})
 		return
 	}
@@ -572,6 +460,19 @@ func (a *App) summaryTab(c *ui.Context, t *ui.Theme, m library.Media) {
 		return
 	}
 	if a.sum.ContentMarkdown == "" {
+		if !a.loadedTrans {
+			a.loadTransSettings()
+		}
+		// An AI provider writes the summary: without one, the way to choose
+		// it takes Generate's place.
+		if _, ok := a.summaryProvider(); !ok {
+			a.emptyTab(c, t, "No summary yet", "Summaries are written by an AI provider. Choose one in Settings › Speech & translation.",
+				[]action{{"Choose an AI provider", true, func() {
+					a.settingsTab = tabSpeech
+					a.openSettings()
+				}}})
+			return
+		}
 		a.emptyTab(c, t, "No summary yet",
 			"Generate an overview, key points, action items, chapters and highlights from the transcript.",
 			[]action{{"Generate", true, func() { a.startSummary(m.ID) }}})
@@ -597,7 +498,7 @@ func (a *App) summaryTab(c *ui.Context, t *ui.Theme, m library.Media) {
 				ui.Column(c).Gap(0).Children(func() {
 					ui.Row(c).Padding(0, 0, 8, 0).Children(func() {
 						kit.Label(c, t, a.tr("Action items")).Grow(1)
-						mono(ui.Text(c, fmt.Sprintf("%d", len(a.sum.ActionItems)))).FontSize(10.5).TextColor(p.Label3)
+						mono(ui.Text(c, fmt.Sprintf("%d", len(a.sum.ActionItems)))).FontSize(11).TextColor(p.Label3)
 					})
 					for i, item := range a.sum.ActionItems {
 						ui.Row(c.Key(i)).FillWidth().Padding(8, 0).Gap(10).AlignItems(ui.Center).
@@ -627,15 +528,13 @@ func (a *App) summaryTab(c *ui.Context, t *ui.Theme, m library.Media) {
 		})
 	})
 	a.docFooter(c, t, func() {
-		ui.Icon(c, iconSparkles).FontSize(14).TextColor(p.Label3)
-		ui.Text(c, a.modelName(a.sum.Model, m.SummaryStatus)).FontSize(11.5).TextColor(p.Label3).
-			SingleLine().Grow(1).MinWidth(0)
+		kit.IconButton(c, t, iconRefresh, a.tr("Generate again"), func() {
+			a.startSummary(m.ID)
+		})
+		ui.Spacer(c)
 		kit.IconButton(c, t, iconCopy, a.tr("Copy the summary"), func() {
 			mygo.Clipboard.WriteText(a.sum.ContentMarkdown)
 		})
-		if kit.Button(c, t, kit.Secondary, iconRefresh, a.tr("Generate again"), false).Clicked() {
-			a.startSummary(m.ID)
-		}
 	})
 }
 
@@ -660,7 +559,7 @@ func (a *App) timedRow(c *ui.Context, t *ui.Theme, m library.Media, at int64, ti
 	}
 	row.Children(func() {
 		ui.Row(c).Gap(12).AlignItems(ui.Start).Children(func() {
-			mono(ui.Text(c, clock)).FontSize(11.5).TextColor(p.AccentInk).Width(44).Shrink(0)
+			mono(ui.Text(c, clock)).FontSize(12).TextColor(p.AccentInk).Width(44).Shrink(0)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 				ui.Text(c, title).FontSize(13).TextColor(p.Label)
 				if detail != "" {
@@ -685,7 +584,7 @@ func (a *App) highlight(c *ui.Context, t *ui.Theme, m library.Media, at int64, n
 	quote.Children(func() {
 		ui.Column(c).Gap(6).Children(func() {
 			ui.Text(c, "“"+note+"”").FontSize(13).TextColor(p.Label).Selectable()
-			mono(ui.Text(c, clock)).FontSize(11.5).TextColor(p.AccentInk)
+			mono(ui.Text(c, clock)).FontSize(12).TextColor(p.AccentInk)
 		})
 	})
 	if quote.Clicked() {
@@ -699,8 +598,10 @@ func (a *App) highlight(c *ui.Context, t *ui.Theme, m library.Media, at int64, n
 func (a *App) emptyTab(c *ui.Context, t *ui.Theme, title, detail string, actions []action) {
 	p := pal(t)
 	ui.Column(c).Grow(1).FillWidth().Center().Padding(24).Gap(8).Children(func() {
-		ui.Text(c, a.tr(title)).FontSize(16).FontWeight(600).TextColor(p.Label).TextAlign(ui.Center)
-		ui.Text(c, a.tr(detail)).FontSize(13).TextColor(p.Label3).MaxWidth(340).TextAlign(ui.Center)
+		ui.Text(c, a.tr(title)).FontSize(15).FontWeight(600).TextColor(p.Label).TextAlign(ui.Center)
+		if detail != "" {
+			ui.Text(c, a.tr(detail)).FontSize(13).TextColor(p.Label3).MaxWidth(340).TextAlign(ui.Center)
+		}
 		ui.Row(c).Gap(8).Padding(6, 0, 0, 0).Children(func() {
 			for _, act := range actions {
 				if !act.enabled {
@@ -719,9 +620,9 @@ func (a *App) emptyTab(c *ui.Context, t *ui.Theme, title, detail string, actions
 func (a *App) working(c *ui.Context, t *ui.Theme, title, detail string) {
 	p := pal(t)
 	ui.Column(c).Grow(1).FillWidth().Center().Padding(24).Gap(8).Children(func() {
-		ui.Spinner(c).Label(a.tr(title))
+		spinner(c, t, a.tr(title), 20)
 		ui.Text(c, a.tr(title)+"…").FontSize(13).FontWeight(500).TextColor(p.Label)
-		ui.Text(c, a.tr(detail)).FontSize(12.5).TextColor(p.Label3).MaxWidth(340).TextAlign(ui.Center)
+		ui.Text(c, a.tr(detail)).FontSize(13).TextColor(p.Label3).MaxWidth(340).TextAlign(ui.Center)
 		if !a.job.Running() {
 			return
 		}
@@ -809,33 +710,16 @@ func (a *App) langLabel(code string) string {
 	return langName(code)
 }
 
-func (a *App) saveRename(id int64) {
-	name := strings.TrimSpace(a.renameText)
-	if name == "" {
-		a.setError(fmt.Errorf("media name cannot be empty"))
-		return
-	}
+// saveRename renames a media; editable has trimmed name and kept it from
+// being blank.
+func (a *App) saveRename(id int64, name string) {
 	go func() {
 		if err := a.Lib.Rename(id, name); err != nil {
 			a.update(func() { a.setError(err) })
 			return
 		}
-		a.update(func() {
-			a.renameID, a.renameText = 0, ""
-			a.reload()
-		})
+		a.update(a.reload)
 	}()
-}
-
-func (a *App) mediaSourceLabel(m library.Media) string {
-	switch m.Source {
-	case "screenshot":
-		return a.tr("Screenshot")
-	case "import":
-		return a.tr("Imported")
-	default:
-		return a.tr("Recorded")
-	}
 }
 
 func durationOrDash(m library.Media) string {
@@ -912,23 +796,25 @@ func speakerInitials(name string, speaker int) string {
 	return initials.String()
 }
 
-func (a *App) saveSpeakerName(id int) {
-	name := strings.TrimSpace(a.renameSpeakerText)
-	if name == "" {
-		a.setError(fmt.Errorf("speaker name cannot be empty"))
-		return
-	}
+// saveSpeakerName renames a speaker of the transcript shown: a library voice
+// everywhere they were heard, a speaker who is no voice on this recording
+// only. editable has trimmed name and kept it from being blank.
+func (a *App) saveSpeakerName(id int, name string) {
+	mediaID := a.transcript.MediaID
 	go func() {
-		if err := a.ASR.RenameSpeaker(id, name); err != nil {
+		if err := a.ASR.RenameSpeakerIn(mediaID, id, name); err != nil {
 			a.update(func() { a.setError(err) })
 			return
 		}
 		a.update(func() {
+			a.loadedSpeakers = false // the library may show the voice
+			if a.transcript.MediaID != mediaID {
+				return
+			}
 			if a.transcript.SpeakerNames == nil {
 				a.transcript.SpeakerNames = map[int]string{}
 			}
 			a.transcript.SpeakerNames[id] = name
-			a.renameSpeakerID, a.renameSpeakerText = -1, ""
 		})
 	}()
 }

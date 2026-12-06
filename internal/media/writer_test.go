@@ -168,3 +168,82 @@ func benchmarkWriter(b *testing.B, width, height int) {
 		b.Fatal(err)
 	}
 }
+
+type fakeBGRAPathEncoder struct {
+	hw         bool
+	bgraCalls  int
+	nv12Calls  int
+	lastStride int
+	nv12Buf    []byte
+}
+
+func (f *fakeBGRAPathEncoder) parameterSets() ([]byte, []byte, bool) { return nil, nil, false }
+func (f *fakeBGRAPathEncoder) frame() ([]byte, error)                { return f.nv12Buf, nil }
+func (f *fakeBGRAPathEncoder) submit(time.Duration, sampleSink) error {
+	f.nv12Calls++
+	return nil
+}
+func (f *fakeBGRAPathEncoder) hardware() bool { return f.hw }
+func (f *fakeBGRAPathEncoder) submitBGRA(_ []byte, stride int, _ time.Duration, _ sampleSink) error {
+	f.bgraCalls++
+	f.lastStride = stride
+	return nil
+}
+func (f *fakeBGRAPathEncoder) drain(sampleSink) error { return nil }
+func (f *fakeBGRAPathEncoder) close()                 {}
+
+func TestWriterPrefersHardwareBGRAPath(t *testing.T) {
+	bgra := make([]byte, 16*16*4)
+
+	hwEnc := &fakeBGRAPathEncoder{hw: true, nv12Buf: make([]byte, 16*16*3/2)}
+	hwWriter := &Writer{cfg: WriterConfig{Width: 16, Height: 16, FPS: 30}, video: hwEnc}
+	if err := hwWriter.WriteVideo(bgra, 0, time.Second/30); err != nil {
+		t.Fatal(err)
+	}
+	if hwEnc.bgraCalls != 1 || hwEnc.nv12Calls != 0 || hwEnc.lastStride != 16*4 {
+		t.Fatalf("hw path: bgraCalls=%d nv12Calls=%d stride=%d, want 1/0/64",
+			hwEnc.bgraCalls, hwEnc.nv12Calls, hwEnc.lastStride)
+	}
+
+	swEnc := &fakeBGRAPathEncoder{hw: false, nv12Buf: make([]byte, 16*16*3/2)}
+	swWriter := &Writer{cfg: WriterConfig{Width: 16, Height: 16, FPS: 30}, video: swEnc}
+	if err := swWriter.WriteVideo(bgra, 0, time.Second/30); err != nil {
+		t.Fatal(err)
+	}
+	if swEnc.bgraCalls != 0 || swEnc.nv12Calls != 1 {
+		t.Fatalf("sw path: bgraCalls=%d nv12Calls=%d, want 0/1",
+			swEnc.bgraCalls, swEnc.nv12Calls)
+	}
+}
+
+type fakeGPUTextureEncoder struct {
+	fakeBGRAPathEncoder
+	dev      uintptr
+	texCalls int
+	lastTex  uintptr
+	lastW    int
+	lastH    int
+}
+
+func (f *fakeGPUTextureEncoder) gpuDevice() uintptr { return f.dev }
+func (f *fakeGPUTextureEncoder) submitGPUTexture(tex uintptr, w, h int, _ time.Duration, _ sampleSink) error {
+	f.texCalls++
+	f.lastTex = tex
+	f.lastW = w
+	f.lastH = h
+	return nil
+}
+
+func TestWriterHardwareTextureZeroCopyPath(t *testing.T) {
+	enc := &fakeGPUTextureEncoder{dev: 0x1234}
+	w := &Writer{cfg: WriterConfig{Width: 1920, Height: 1080, FPS: 30}, video: enc}
+	if got := w.GPUDevice(); got != 0x1234 {
+		t.Fatalf("GPUDevice() = %#x, want 0x1234", got)
+	}
+	if err := w.WriteVideoTexture(0x5678, 1920, 1080, 0, time.Second/30); err != nil {
+		t.Fatal(err)
+	}
+	if enc.texCalls != 1 || enc.lastTex != 0x5678 || enc.lastW != 1920 || enc.lastH != 1080 {
+		t.Fatalf("got texCalls=%d tex=%#x %dx%d", enc.texCalls, enc.lastTex, enc.lastW, enc.lastH)
+	}
+}

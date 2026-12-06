@@ -39,16 +39,17 @@ func setupTestTranslate(t *testing.T) (*Service, *asr.Service, *library.Service)
 func TestSettingsPersist(t *testing.T) {
 	trSvc, _, _ := setupTestTranslate(t)
 	cfg := Settings{
-		Provider: "custom",
-		BaseURL:  "https://api.openai.com/v1",
-		APIKey:   "sk-test-123",
-		Model:    "gpt-4o",
+		Provider:  ProviderGoogle,
+		GoogleKey: "gk-1", BingKey: "bk-1", BingRegion: "eastasia",
+		Prompt: "Translate {source} to {target}.",
 	}
 	if err := trSvc.SaveSettings(cfg); err != nil {
 		t.Fatal(err)
 	}
-	got := trSvc.GetSettings()
-	if got.Provider != "custom" || got.BaseURL != "https://api.openai.com/v1" || got.APIKey != "sk-test-123" || got.Model != "gpt-4o" {
+	db, _ := trSvc.store()
+	reopened := NewService(nil, nil, nil)
+	reopened.Open(db)
+	if got := reopened.GetSettings(); got != cfg {
 		t.Fatalf("settings mismatch: %+v", got)
 	}
 }
@@ -77,7 +78,7 @@ func TestRealOnlineTranslation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Translate to English using real online MyMemory endpoint
+	// Translate to English with the default translator, online
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 

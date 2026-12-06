@@ -12,9 +12,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -38,6 +40,11 @@ type Config struct {
 	Mic          bool   `json:"mic"`
 	SpeakerID    string `json:"speakerId,omitempty"`
 	MicrophoneID string `json:"microphoneId,omitempty"`
+	// Levels, when set, hears the level of each audio stream it records
+	// ("system", "mic") at most 20 times a second, so a window can show what is
+	// being captured without opening a second stream. It is called off the
+	// UI thread.
+	Levels func(name string, level float32) `json:"-"`
 }
 
 // State is the recording status, broadcast on StateChanged.
@@ -120,6 +127,7 @@ type session struct {
 	audio    []*audioStream
 	preview  *preview
 	cancel   context.CancelFunc
+	stopGPU  func()
 	gone     atomic.Bool
 	errMu    sync.Mutex
 	errCause error
@@ -253,9 +261,13 @@ func (r *Recorder) Start(cfg Config) error {
 		stopCapture()
 		_ = writer.Abort()
 	}
+	write := mix.write
+	if cfg.Levels != nil {
+		write = levelTap(cfg.Levels, time.Now, mix.write)
+	}
 	var audio []*audioStream
 	if cfg.SystemAudio {
-		as, err := startAudioStream(true, cfg.SpeakerID, sink, mix.write)
+		as, err := startAudioStream(true, cfg.SpeakerID, sink, write)
 		if err != nil {
 			stopAudio(audio)
 			stopAll()
@@ -264,7 +276,7 @@ func (r *Recorder) Start(cfg Config) error {
 		audio = append(audio, as)
 	}
 	if cfg.Mic {
-		as, err := startAudioStream(false, cfg.MicrophoneID, sink, mix.write)
+		as, err := startAudioStream(false, cfg.MicrophoneID, sink, write)
 		if err != nil {
 			stopAudio(audio)
 			stopAll()
@@ -272,10 +284,68 @@ func (r *Recorder) Start(cfg Config) error {
 		}
 		audio = append(audio, as)
 	}
-	preview := r.startPreview(cfg.SourceID)
+	// Share the recording's own capture stream with the preview instead of
+	// opening a second full-resolution WGC session + D3D11 staging buffer +
+	// Go BGRA ring on the same display.
+	preview := newPreview()
+	preview.offer(frame)
 	// A source that dies ends the recording the same way a failing writer does
 	// — one owner, one outcome, never a partial file reported as a success.
 	var fail func(error)
+	// When the hardware H.264 encoder exposes its ID3D11Device (ADR-0004) and
+	// the capture backend supports shared-device zero-copy handoff, reopen the
+	// capture stream on that device so 30 FPS encoding never touches CPU RAM.
+	type gpuZeroCopyBackend interface {
+		OpenWithGPUDevice(ctx context.Context, cfg StreamConfig, d3dDevice uintptr, onTex func(tex uintptr, width, height int, pts time.Duration)) (Stream, error)
+	}
+	zeroCopy := false
+	var gpuMu sync.Mutex
+	var gpuStopped bool
+	var gpuBasePTS, gpuLastPTS time.Duration
+	var gpuHasBase bool
+	var stopGPU func()
+	if d3dDev := writer.GPUDevice(); d3dDev != 0 {
+		if zb, ok := r.Backend.(gpuZeroCopyBackend); ok {
+			onTex := func(tex uintptr, w, h int, pts time.Duration) {
+				if sink.paused.Load() {
+					return
+				}
+				gpuMu.Lock()
+				defer gpuMu.Unlock()
+				if gpuStopped {
+					return
+				}
+				if !gpuHasBase {
+					gpuHasBase = true
+					gpuBasePTS = pts
+					gpuLastPTS = pts
+				}
+				rel := pts - gpuBasePTS
+				if rel < 0 {
+					rel = 0
+				}
+				dur := pts - gpuLastPTS
+				if dur <= 0 {
+					dur = time.Second / recordFPS
+				}
+				gpuLastPTS = pts
+				if err := writer.WriteVideoTexture(tex, w, h, rel, dur); err != nil && fail != nil {
+					fail(err)
+				}
+			}
+			if zstream, zerr := zb.OpenWithGPUDevice(ctx, StreamConfig{SourceID: cfg.SourceID, FPS: recordFPS, Cursor: true}, d3dDev, onTex); zerr == nil {
+				stream.Close()
+				stream = zstream
+				zeroCopy = true
+				stopGPU = func() {
+					gpuMu.Lock()
+					gpuStopped = true
+					gpuMu.Unlock()
+					_ = zstream.Close()
+				}
+			}
+		}
+	}
 	pump := newFramePump(func(bgra []byte, pts, dur time.Duration) error {
 		err := writer.WriteVideo(bgra, pts, dur)
 		if err != nil && fail != nil {
@@ -284,10 +354,12 @@ func (r *Recorder) Start(cfg Config) error {
 		return err
 	}, &sink.paused)
 	canvas := newCanvas(width, height)
-	pump.offer(canvas.fit(frame))
+	if !zeroCopy {
+		pump.offer(canvas.fit(frame))
+	}
 	sess := &session{
 		file: file, started: time.Now(), poster: poster, writer: writer, pump: pump,
-		mix: mix, audio: audio, preview: preview, cancel: cancel, sink: sink,
+		mix: mix, audio: audio, preview: preview, cancel: cancel, stopGPU: stopGPU, sink: sink,
 	}
 	fail = sess.fail
 	r.current = sess
@@ -310,41 +382,14 @@ func (r *Recorder) Start(cfg Config) error {
 				}
 				return
 			}
-			if !sess.sink.paused.Load() {
+			preview.offer(f)
+			if !zeroCopy && !sess.sink.paused.Load() {
 				pump.offer(canvas.fit(f))
 			}
 		}
 	}()
 	StateChanged.Broadcast(State{Recording: true, StartedAt: sess.started})
 	return nil
-}
-
-// startPreview runs the recording's own preview: a second native stream of the
-// same source, encoded at the preview's slow rate. It is a picture only, so a
-// source that cannot be previewed does not stop the recording.
-func (r *Recorder) startPreview(sourceID string) *preview {
-	pv := newPreview()
-	if r.Backend == nil || sourceID == "" {
-		return pv
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	stream, err := r.Backend.Open(ctx, StreamConfig{SourceID: sourceID, FPS: previewFPS, Cursor: true})
-	if err != nil {
-		cancel()
-		return pv
-	}
-	pv.own(cancel)
-	go func() {
-		defer stream.Close()
-		for {
-			f, err := stream.Next(ctx)
-			if err != nil {
-				return
-			}
-			pv.offer(f)
-		}
-	}()
-	return pv
 }
 
 // Stop finishes the recording, verifies the file and adds it to the
@@ -360,6 +405,9 @@ func (r *Recorder) Stop() (library.Media, error) {
 	defer sess.cleanup()
 
 	stopAudio(sess.audio)
+	if sess.stopGPU != nil {
+		sess.stopGPU()
+	}
 	sess.cancel()
 	sess.pump.close()
 	sess.mix.flush()
@@ -447,6 +495,9 @@ func (s *session) cleanup() {
 	s.cancel()
 	s.preview.close()
 	s.sink.close()
+	// Return the 4K WGC BGRA ring and canvas buffers to the OS promptly once
+	// the recording ends instead of waiting for Go's background scavenger.
+	go debug.FreeOSMemory()
 }
 
 func stopAudio(streams []*audioStream) {
@@ -471,7 +522,7 @@ func recordBitrate(width, height int) int {
 
 // Preview returns the latest JPEG frame of the active recording's preview, nil
 // before the first frame or when nothing records.
-func (r *Recorder) Preview() []byte {
+func (r *Recorder) Preview() *image.RGBA {
 	pv := r.previewOf()
 	if pv == nil {
 		return nil

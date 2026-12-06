@@ -238,3 +238,33 @@ func TestUnknownVersionIsRefused(t *testing.T) {
 		t.Errorf("the error does not say what adding a release takes: %v", err)
 	}
 }
+
+// Silero VAD's model installs only as the pinned bytes, once.
+func TestInstallVADChecksTheModel(t *testing.T) {
+	body := []byte("silero")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(body) }))
+	defer srv.Close()
+	oldURL, oldAsset := releaseURL, vadAsset
+	releaseURL = func(string, string) string { return srv.URL + "/x" }
+	t.Cleanup(func() { releaseURL, vadAsset = oldURL, oldAsset })
+	quiet := func(string, ...any) {}
+
+	dir := filepath.Join(t.TempDir(), "bin")
+	if err := InstallVAD(t.Context(), dir, t.TempDir(), false, quiet); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("bytes that are not the pinned model: %v", err)
+	}
+	if CheckVAD(dir) == nil {
+		t.Fatal("a refused model was installed")
+	}
+	vadAsset.sha = digestOf(t, body)
+	if err := InstallVAD(t.Context(), dir, t.TempDir(), false, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckVAD(dir); err != nil {
+		t.Fatal(err)
+	}
+	var said string
+	if err := InstallVAD(t.Context(), dir, t.TempDir(), false, func(f string, _ ...any) { said += f }); err != nil || !strings.Contains(said, "already installed") {
+		t.Fatalf("a second install did not leave the model alone: %q %v", said, err)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/egoist/mygo"
@@ -15,6 +16,7 @@ import (
 	"ottr/internal/asr"
 	"ottr/internal/jobs"
 	"ottr/internal/library"
+	"ottr/internal/providers"
 )
 
 // SummaryReady is broadcast when an AI summary is generated.
@@ -28,18 +30,15 @@ type Service struct {
 	asr      *asr.Service
 	jobs     *jobs.Service
 	settings Settings
+	ai       *providers.Store // the AI providers, opened with the database
 }
 
 func NewService(lib *library.Service, asrSvc *asr.Service, js *jobs.Service) *Service {
 	return &Service{
-		lib:  lib,
-		asr:  asrSvc,
-		jobs: js,
-		settings: Settings{
-			BaseURL: "https://api.deepseek.com/v1",
-			Model:   "deepseek-chat",
-			Prompt:  DefaultPrompt,
-		},
+		lib:      lib,
+		asr:      asrSvc,
+		jobs:     js,
+		settings: Settings{Prompt: DefaultPrompt},
 	}
 }
 
@@ -64,43 +63,58 @@ func (s *Service) loadSettingsLocked() {
 	if s.db == nil {
 		return
 	}
-	var baseURL, apiKey, model, prompt string
-	_ = s.db.QueryRow(`SELECT value FROM settings WHERE key = 'llm_base_url'`).Scan(&baseURL)
-	_ = s.db.QueryRow(`SELECT value FROM settings WHERE key = 'llm_api_key'`).Scan(&apiKey)
-	_ = s.db.QueryRow(`SELECT value FROM settings WHERE key = 'llm_model'`).Scan(&model)
-	_ = s.db.QueryRow(`SELECT value FROM settings WHERE key = 'llm_prompt'`).Scan(&prompt)
-
-	if baseURL != "" {
-		s.settings.BaseURL = baseURL
+	s.ai = providers.Open(s.db)
+	get := func(key string) (string, bool) {
+		var v string
+		err := s.db.QueryRow(`SELECT value FROM settings WHERE key = ?`, key).Scan(&v)
+		return v, err == nil
 	}
-	if apiKey != "" {
-		s.settings.APIKey = apiKey
-	}
-	if model != "" {
-		s.settings.Model = model
-	}
-	if prompt != "" {
+	if prompt, _ := get("llm_prompt"); prompt != "" {
 		s.settings.Prompt = prompt
+	}
+	if provider, ok := get("llm_provider"); ok {
+		s.settings.Provider = provider
+		return
+	}
+	// Before the AI providers, summaries kept one endpoint under llm_*; it is
+	// one of the providers now (providers.Store), and summaries use it.
+	baseURL, _ := get("llm_base_url")
+	if strings.TrimSpace(baseURL) == "" {
+		return
+	}
+	apiKey, _ := get("llm_api_key")
+	model, _ := get("llm_model")
+	old := providers.AI{BaseURL: strings.TrimSpace(baseURL), APIKey: strings.TrimSpace(apiKey), Model: strings.TrimSpace(model)}
+	list, _ := s.ai.List()
+	for _, p := range list {
+		if providers.Same(p, old) {
+			s.settings.Provider = p.ID
+			return
+		}
 	}
 }
 
-// GetSettings returns the current remote AI model configuration.
+// AI is the store of the AI providers summaries can use, which translation
+// shares; nil before Open.
+func (s *Service) AI() *providers.Store {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ai
+}
+
+// GetSettings returns how summaries are written.
 func (s *Service) GetSettings() Settings {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.settings
 }
 
-// SaveSettings updates and persists the AI model configuration.
+// SaveSettings updates and persists how summaries are written.
 func (s *Service) SaveSettings(cfg Settings) error {
 	db, err := s.store()
 	if err != nil {
 		return err
 	}
-	s.mu.Lock()
-	s.settings = cfg
-	s.mu.Unlock()
-
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -108,19 +122,55 @@ func (s *Service) SaveSettings(cfg Settings) error {
 	defer tx.Rollback()
 
 	upsert := `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`
-	if _, err := tx.Exec(upsert, "llm_base_url", cfg.BaseURL); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(upsert, "llm_api_key", cfg.APIKey); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(upsert, "llm_model", cfg.Model); err != nil {
+	if _, err := tx.Exec(upsert, "llm_provider", cfg.Provider); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(upsert, "llm_prompt", cfg.Prompt); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.settings = cfg
+	s.mu.Unlock()
+	return nil
+}
+
+// ErrNoProvider is a summary asked for with no AI provider to write it.
+var ErrNoProvider = errors.New("no AI provider is chosen for summaries; choose one in Settings › Speech & translation")
+
+// UseProvider writes summaries with an AI provider from now on, or, for "",
+// with none.
+func (s *Service) UseProvider(id string) (Settings, error) {
+	if _, ok := s.AI().Find(id); !ok && id != "" {
+		return Settings{}, fmt.Errorf("no AI provider %q", id)
+	}
+	cfg := s.GetSettings()
+	cfg.Provider = id
+	return cfg, s.SaveSettings(cfg)
+}
+
+// SetPrompt sets the instruction summaries start from.
+func (s *Service) SetPrompt(prompt string) (Settings, error) {
+	cfg := s.GetSettings()
+	cfg.Prompt = prompt
+	return cfg, s.SaveSettings(cfg)
+}
+
+// InUse is the AI provider summaries are written with, and whether there is
+// one: none was chosen, or the one chosen was removed.
+func (s *Service) InUse() (providers.AI, bool) {
+	return s.AI().Find(s.GetSettings().Provider)
+}
+
+// endpoint is the AI provider in use, as a summary's requests need it.
+func (s *Service) endpoint() (Endpoint, error) {
+	p, ok := s.InUse()
+	if !ok {
+		return Endpoint{}, ErrNoProvider
+	}
+	return Endpoint{BaseURL: p.BaseURL, APIKey: p.APIKey, Model: p.Model, Prompt: s.GetSettings().Prompt, Thinking: p.Thinking}, nil
 }
 
 // Get retrieves an existing summary for a media item.
@@ -180,9 +230,10 @@ func (s *Service) generate(ctx context.Context, mediaID int64, progress func(flo
 		return Summary{}, errors.New("no transcript found; please transcribe the media first")
 	}
 
-	s.mu.Lock()
-	cfg := s.settings
-	s.mu.Unlock()
+	cfg, err := s.endpoint()
+	if err != nil {
+		return Summary{}, err
+	}
 
 	db, err := s.store()
 	if err != nil {

@@ -1,18 +1,17 @@
 package summary
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"sort"
 	"strings"
 	"time"
 
 	"ottr/internal/asr"
+	"ottr/internal/providers"
 )
 
 type llmSummaryResponse struct {
@@ -47,7 +46,7 @@ type chatResponse struct {
 
 // GenerateSummary sends the transcript to the remote AI API and parses the
 // structured summary.
-func GenerateSummary(ctx context.Context, cfg Settings, mediaName string, tr asr.Transcript) (*Summary, error) {
+func GenerateSummary(ctx context.Context, cfg Endpoint, mediaName string, tr asr.Transcript) (*Summary, error) {
 	return generateSummary(ctx, cfg, mediaName, tr, nil)
 }
 
@@ -60,7 +59,7 @@ const maxChunkChars = 6000
 // a long one is summarized part by part, and the parts are rolled up into one
 // summary (map-reduce), keeping each part's chapters and highlights with the
 // timestamps they were written at.
-func generateSummary(ctx context.Context, cfg Settings, mediaName string, tr asr.Transcript, progress func(float64)) (*Summary, error) {
+func generateSummary(ctx context.Context, cfg Endpoint, mediaName string, tr asr.Transcript, progress func(float64)) (*Summary, error) {
 	if len(tr.Segments) == 0 {
 		return nil, errors.New("cannot summarize an empty transcript")
 	}
@@ -121,22 +120,22 @@ func generateSummary(ctx context.Context, cfg Settings, mediaName string, tr asr
 
 // completer is what one chat request needs: where to send it, and what to say.
 type completer struct {
-	url    string
-	key    string
-	model  string
-	prompt string
+	url      string
+	key      string
+	model    string
+	prompt   string
+	address  string // the provider's address as saved, which says how it asks for thinking
+	thinking string
 }
 
-func newCompleter(cfg Settings) (*completer, error) {
+func newCompleter(cfg Endpoint) (*completer, error) {
 	baseURL := strings.TrimRight(cfg.BaseURL, "/")
 	if baseURL == "" {
 		baseURL = "https://api.deepseek.com/v1"
 	}
-	if !strings.HasSuffix(baseURL, "/v1") && !strings.Contains(baseURL, "/v1/") {
-		baseURL += "/v1"
-	}
+	baseURL = providers.Endpoint(baseURL)
 	if cfg.APIKey == "" && !strings.Contains(baseURL, "localhost") && !strings.Contains(baseURL, "127.0.0.1") {
-		return nil, errors.New("API Key not configured. Please set your AI API key in Settings ▸ Provider (DeepSeek, OpenAI, SiliconFlow, or Ollama)")
+		return nil, errors.New("this AI provider has no API key; add it in Settings › Speech & translation")
 	}
 	model := cfg.Model
 	if model == "" {
@@ -150,7 +149,8 @@ func newCompleter(cfg Settings) (*completer, error) {
 	if prompt == "" {
 		prompt = DefaultPrompt
 	}
-	return &completer{url: baseURL + "/chat/completions", key: cfg.APIKey, model: model, prompt: prompt}, nil
+	return &completer{url: baseURL + "/chat/completions", key: cfg.APIKey, model: model, prompt: prompt,
+		address: cfg.BaseURL, thinking: cfg.Thinking}, nil
 }
 
 // userPrompt fills the instruction's variables and puts the transcript after
@@ -180,37 +180,20 @@ func languageName(code string) string {
 
 // chat asks the model one question and returns its text.
 func (c *completer) chat(ctx context.Context, system, user string) (string, error) {
-	reqBody, err := json.Marshal(chatRequest{
-		Model: c.model,
-		Messages: []chatMessage{
-			{Role: "system", Content: system},
-			{Role: "user", Content: user},
+	body, err := providers.Post(ctx, providers.Chat{
+		Client: &http.Client{Timeout: 90 * time.Second}, URL: c.url, APIKey: c.key,
+		BaseURL: c.address, Model: c.model, Thinking: c.thinking,
+		Body: chatRequest{
+			Model: c.model,
+			Messages: []chatMessage{
+				{Role: "system", Content: system},
+				{Role: "user", Content: user},
+			},
+			Temperature: 0.3,
 		},
-		Temperature: 0.3,
 	})
 	if err != nil {
-		return "", err
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(reqBody))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if c.key != "" {
-		req.Header.Set("Authorization", "Bearer "+c.key)
-	}
-
-	client := &http.Client{Timeout: 90 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
 		return "", fmt.Errorf("remote AI request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", err
 	}
 
 	var chatRes chatResponse

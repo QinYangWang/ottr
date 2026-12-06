@@ -3,7 +3,6 @@
 package capture
 
 import (
-	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -111,9 +110,9 @@ func TestPreviewerDrawsTheSource(t *testing.T) {
 
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
-		if frame := p.Frame(); len(frame) > 2 {
-			if !bytes.HasPrefix(frame, []byte{0xFF, 0xD8}) || !bytes.HasSuffix(frame, []byte{0xFF, 0xD9}) {
-				t.Fatalf("a frame that is not a JPEG: % x", frame[:4])
+		if frame := p.Frame(); frame != nil {
+			if frame.Bounds().Dx() == 0 || frame.Bounds().Dx() > previewWidth {
+				t.Fatalf("a preview picture of %v", frame.Bounds())
 			}
 			return
 		}
@@ -135,10 +134,7 @@ func TestRecordScreenWithSystemAudio(t *testing.T) {
 	}
 	deadline := time.Now().Add(8 * time.Second)
 	for {
-		if frame := r.Preview(); len(frame) > 100 {
-			if !bytes.HasPrefix(frame, []byte{0xFF, 0xD8}) {
-				t.Fatal("preview frame is not a JPEG")
-			}
+		if frame := r.Preview(); frame != nil && frame.Bounds().Dx() > 0 {
 			break
 		}
 		if time.Now().After(deadline) {

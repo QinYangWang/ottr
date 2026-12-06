@@ -6,8 +6,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -18,6 +20,7 @@ import (
 	"ottr/internal/jobs"
 	"ottr/internal/library"
 	"ottr/internal/models"
+	"ottr/internal/settings"
 )
 
 // TranscriptReady is broadcast when a media file finishes transcribing.
@@ -34,12 +37,32 @@ type Service struct {
 	models    *models.Manager
 	jobs      *jobs.Service
 	speakerMu sync.Mutex
+	rtMu      sync.Mutex
+	rtCache   Runtime
 	pool      recognizers
+	livePool  recognizers
+}
+
+// Close releases any pooled recognizer or worker subprocess so all native
+// memory is returned to the OS.
+func (s *Service) Close() {
+	s.pool.release()
+	s.livePool.release()
 }
 
 // NewService creates a transcription service.
 func NewService(lib *library.Service, mm *models.Manager, js *jobs.Service) *Service {
-	return &Service{lib: lib, models: mm, jobs: js}
+	return &Service{
+		lib:      lib,
+		models:   mm,
+		jobs:     js,
+		livePool: recognizers{threads: liveThreads()},
+	}
+}
+
+func (s *Service) setLibPath(path string) {
+	s.pool.setLibPath(path)
+	s.livePool.setLibPath(path)
 }
 
 // Open connects the service to the database.
@@ -90,7 +113,7 @@ func (s *Service) Get(mediaID int64) (Transcript, error) {
 	if err := rows.Err(); err != nil {
 		return Transcript{}, err
 	}
-	tr.SpeakerNames, err = s.speakerNames()
+	tr.SpeakerNames, err = s.speakerNames(mediaID)
 	return tr, err
 }
 
@@ -181,9 +204,11 @@ func RecognizedShare(p float64) float64 {
 // recognition is what one transcription needs: where the media is, and which
 // model reads it.
 type recognition struct {
-	mediaID int64
-	path    string
-	model   models.ASRModel
+	mediaID    int64
+	path       string
+	durationMs int64
+	libPath    string
+	model      models.ASRModel
 }
 
 // prepare checks that the media can be transcribed and marks it pending, so
@@ -196,7 +221,8 @@ func (s *Service) prepare(mediaID int64) (recognition, error) {
 	if !m.HasAudio {
 		return recognition{}, errors.New("this media file has no audio stream to transcribe")
 	}
-	if err := s.ready(); err != nil {
+	libPath, err := s.readyLib()
+	if err != nil {
 		return recognition{}, err
 	}
 	mdl, err := s.models.FindASRModel()
@@ -211,47 +237,65 @@ func (s *Service) prepare(mediaID int64) (recognition, error) {
 		return recognition{}, err
 	}
 	library.Changed.Broadcast(struct{}{})
-	return recognition{mediaID: mediaID, path: m.Path, model: *mdl}, nil
+	return recognition{mediaID: mediaID, path: m.Path, durationMs: m.DurationMs, libPath: libPath, model: *mdl}, nil
 }
 
 // recognize turns the audio into segments and stores them.
 func (s *Service) recognize(ctx context.Context, r recognition, progress func(float64)) error {
-	tmpWav := filepath.Join(os.TempDir(), fmt.Sprintf("ottr-asr-%d-%d.wav", r.mediaID, time.Now().UnixNano()))
-	defer os.Remove(tmpWav)
+	_, _, diarErr := s.models.DiarizationModels()
+	hasDiarization := diarErr == nil
 
-	progress(PhaseExtracting)
-	if err := ExtractWav(ctx, r.path, tmpWav); err != nil {
-		return s.endFailed(r.mediaID, ctx, err)
-	}
-	samples, rate, err := readWav(tmpWav)
-	if err != nil {
-		return s.endFailed(r.mediaID, ctx, err)
-	}
-	if rate <= 0 {
-		return s.endFailed(r.mediaID, ctx, fmt.Errorf("read %s: no sample rate", tmpWav))
-	}
-	progress(PhaseRecognizing)
-	// Diarization and recognition both read the same samples and neither needs
-	// the other's result: run them side by side so the wall time is the longer
-	// of the two, not their sum.
-	diar := make(chan diarization, 1)
-	go func() {
-		found, _ := s.diarizeFor(samples)
-		diar <- found
-	}()
-	segments, err := recognizeOffline(ctx, &s.pool, r.model, samples, rate, func(share float64) {
-		progress(PhaseRecognizing + share*(PhaseSpeakers-PhaseRecognizing))
-	})
-	if err != nil {
-		return s.endFailed(r.mediaID, ctx, err)
-	}
-	progress(PhaseSpeakers)
-	if found := <-diar; len(found.ranges) > 0 {
-		// Speaker labels enrich the transcript; failing to place them must not
-		// throw the recognized text away.
-		if labeled, err := s.assignSpeakers(samples, found, segments); err == nil {
-			segments = labeled
+	var segments []Segment
+	if !hasDiarization {
+		// Stream 16 kHz PCM directly into the piece cutter and batch decoder:
+		// no temporary WAV file and O(1) audio memory regardless of duration.
+		progress(PhaseRecognizing)
+		var err error
+		segments, err = recognizeMediaStream(ctx, &s.pool, r.model, r.path, r.durationMs, s.VADModel(), func(share float64) {
+			progress(PhaseRecognizing + share*(PhaseSpeakers-PhaseRecognizing))
+		})
+		if err != nil {
+			return s.endFailed(r.mediaID, ctx, err)
 		}
+		progress(PhaseSpeakers)
+	} else {
+		progress(PhaseExtracting)
+		// Stream 16 kHz PCM into a temporary raw float32 file so the main
+		// process stays O(1) memory (~64 KB) even for multi-hour recordings,
+		// while diarization and ASR still run in parallel.
+		pcmPath, totalSamples, err := writePCMFloat32File(ctx, r.path)
+		if err != nil {
+			return s.endFailed(r.mediaID, ctx, err)
+		}
+		defer os.Remove(pcmPath)
+
+		progress(PhaseRecognizing)
+		diarCtx, cancelDiar := context.WithCancel(ctx)
+		defer cancelDiar()
+		diar := make(chan diarization, 1)
+		go func() {
+			found, _ := s.diarizeFile(diarCtx, r.libPath, pcmPath)
+			diar <- found
+		}()
+		segments, err = recognizePCMStream(ctx, &s.pool, r.model, int(totalSamples), s.VADModel(), func(onChunk func([]float32) error) error {
+			return streamPCMFloat32File(ctx, pcmPath, onChunk)
+		}, func(share float64) {
+			progress(PhaseRecognizing + share*(PhaseSpeakers-PhaseRecognizing))
+		})
+		if err != nil {
+			cancelDiar()
+			<-diar
+			return s.endFailed(r.mediaID, ctx, err)
+		}
+		progress(PhaseSpeakers)
+		if found := <-diar; len(found.ranges) > 0 {
+			// Speaker labels enrich the transcript; failing to place them must not
+			// throw the recognized text away.
+			if labeled, err := s.assignSpeakersFromFile(r.libPath, pcmPath, totalSamples, found, segments); err == nil {
+				segments = labeled
+			}
+		}
+		go debug.FreeOSMemory()
 	}
 	progress(PhaseSaving)
 	if err := s.saveTranscript(r.mediaID, segments); err != nil {
@@ -325,7 +369,27 @@ func (s *Service) saveTranscript(mediaID int64, segments []Segment) error {
 	if _, err := tx.Exec(`UPDATE media SET transcript_status = 'done' WHERE id = ?`, mediaID); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.saveSubtitles(db, mediaID, segments)
+	return nil
+}
+
+// saveSubtitles also writes a finished transcript as .srt beside its video,
+// with its name, unless that is turned off. The transcript is saved already,
+// so a file that cannot be written is logged, not a failed transcription.
+func (s *Service) saveSubtitles(db *sql.DB, mediaID int64, segments []Segment) {
+	if !settings.SubtitlesOn(settings.Lookup(db, settings.SubtitlesWithVideo)) || s.lib == nil {
+		return
+	}
+	m, err := s.lib.Get(mediaID)
+	if err == nil && m.Path != "" {
+		err = os.WriteFile(library.SubtitlePath(m.Path, ".srt"), []byte(FormatSRT(segments)), 0o644)
+	}
+	if err != nil {
+		log.Printf("save the subtitles of media %d: %v", mediaID, err)
+	}
 }
 
 // Export prompts the user to save the transcript as SRT, VTT or TXT.
@@ -347,7 +411,7 @@ func (s *Service) ExportWith(ctx context.Context, mediaID int64, format string, 
 	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 		Parent:      mygo.CallerWindow(ctx),
 		Title:       "Export Transcript",
-		DefaultPath: m.Name + "." + ext,
+		DefaultPath: exportPath(m.Path, m.Name+"."+ext),
 		Filters: []mygo.FileFilter{
 			{Name: strings.ToUpper(ext) + " Files", Extensions: []string{ext}},
 		},
@@ -375,4 +439,13 @@ func (s *Service) ExportTo(mediaID int64, format string, opts ExportOptions, pat
 		return fmt.Errorf("write transcript file: %w", err)
 	}
 	return nil
+}
+
+// exportPath is where an export's save dialog opens with name: the folder
+// of the video, where its subtitles are saved.
+func exportPath(mediaPath, name string) string {
+	if mediaPath == "" {
+		return name
+	}
+	return filepath.Join(filepath.Dir(mediaPath), name)
 }

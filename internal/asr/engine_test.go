@@ -43,7 +43,7 @@ func TestOfflineModelCanBeUsedForLiveRecognition(t *testing.T) {
 	svc := NewService(nil, nil, nil)
 	st, err := svc.newStreamer(models.ASRModel{Dir: "offline-model"})
 	if st != nil {
-		st.destroy()
+		st.close()
 	}
 	if err != nil && strings.Contains(err.Error(), "choose a streaming model") {
 		t.Fatalf("offline model was rejected for live recognition: %v", err)
@@ -53,7 +53,7 @@ func TestOfflineModelCanBeUsedForLiveRecognition(t *testing.T) {
 func TestGroupTokensMergesSingleCharacterFragments(t *testing.T) {
 	tokens := []string{"課", "長", "は", "い", "は", "い"}
 	timestamps := []float64{0, 1.5, 10, 19, 20, 29}
-	segments := groupTokens(tokens, timestamps, 12000)
+	segments := groupTokens(tokens, timestamps, 12000, true)
 	if len(segments) != 1 || segments[0].Text != "課長はいはい" {
 		t.Fatalf("short fragments were not merged: %+v", segments)
 	}
@@ -86,5 +86,49 @@ func TestGroupTokensEmpty(t *testing.T) {
 	segs := GroupTokens(nil, nil)
 	if len(segs) != 0 {
 		t.Fatalf("want empty, got %d", len(segs))
+	}
+}
+
+// A transcript line is no wider than a live one: a long sentence of word
+// tokens (Qwen3 ASR's) is cut after a comma, not run on for 25 tokens.
+func TestGroupTokensCutsLongLines(t *testing.T) {
+	text := []string{"何か", "悪い", "こと", "してる", "ような", "気持ち", "に", "なる", "こと", "なんですけど", "、",
+		"だから", "まあ", "できるだけ", "捨てない", "ように", "工夫", "を", "して", "料理", "を", "する", "ように", "しています", "。"}
+	segs := groupTokens(text, spreadTokens(text, 8), 2000, false)
+	if len(segs) != 2 || !strings.HasSuffix(segs[0].Text, "、") {
+		t.Fatalf("the sentence was not cut at its comma: %+v", segs)
+	}
+	for _, s := range segs {
+		if cells(s.Text) > offlineMaxWidth {
+			t.Errorf("a line is %d cells: %q", cells(s.Text), s.Text)
+		}
+	}
+	if segs[1].StartMs <= segs[0].StartMs {
+		t.Errorf("the second line does not start later: %+v", segs)
+	}
+}
+
+// Tokens all at 0 are untimed: they are spread over their piece by letters,
+// and the gaps that makes are not read as pauses.
+func TestUntimedTokensAreSpread(t *testing.T) {
+	tokens := []string{"料理", "をする", "のは", "めっちゃ", "早い", "です", "。"}
+	if timedTokens(tokens, make([]float64, len(tokens))) {
+		t.Fatal("tokens all at 0 count as timed")
+	}
+	at := spreadTokens(tokens, 7)
+	if at[0] != 0 || at[len(at)-1] > 7 || at[1] <= at[0] {
+		t.Fatalf("spread times: %v", at)
+	}
+	if segs := groupTokens(tokens, at, 2000, false); len(segs) != 1 {
+		t.Fatalf("spread gaps were read as pauses: %+v", segs)
+	}
+}
+
+// Joining a fragment to the line before it never makes that line too wide.
+func TestShortFragmentsJoinOnlyWhereTheyFit(t *testing.T) {
+	long := Segment{StartMs: 0, EndMs: 4000, Text: strings.Repeat("あ", 44)}
+	short := Segment{StartMs: 4100, EndMs: 4500, Text: "いい"}
+	if got := mergeShortSegments([]Segment{long, short}, 2000); len(got) != 2 {
+		t.Fatalf("a fragment was joined past the width: %+v", got)
 	}
 }

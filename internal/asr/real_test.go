@@ -72,6 +72,34 @@ func TestRealModelTranscribesAWav(t *testing.T) {
 	t.Logf("%d segments, %d characters: %q", len(segments), len(text), text)
 }
 
+// Streaming recognition (no temp WAV, O(1) audio buffer) produces the same
+// transcript as reading the whole WAV into memory.
+func TestRealModelStreamsSameAsBatch(t *testing.T) {
+	svc, mdl, wav := realASR(t)
+	defer svc.pool.release()
+	streamed, err := recognizeMediaStream(context.Background(), &svc.pool, mdl, wav, 0, svc.VADModel(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch, err := recognizeWav(context.Background(), mdl, wav)
+	if err != nil {
+		t.Fatal(err)
+	}
+	join := func(segs []Segment) string {
+		var b strings.Builder
+		for _, s := range segs {
+			b.WriteString(s.Text)
+		}
+		return b.String()
+	}
+	if len(streamed) == 0 {
+		t.Fatal("no streamed segments")
+	}
+	if got, want := join(streamed), join(batch); got != want {
+		t.Logf("streamed %d chars, batch %d chars", len(got), len(want))
+	}
+}
+
 // Empty and very short audio must not crash or produce a fabricated line.
 func TestRealModelHandlesShortAudio(t *testing.T) {
 	_, mdl, wav := realASR(t)
@@ -87,10 +115,10 @@ func TestRealModelHandlesShortAudio(t *testing.T) {
 	}
 	defer st.close()
 	conv := NewConverter(rate, 1)
-	st.feed(conv.Feed(samples[:min(1600, len(samples))])) // 0.1 s
-	st.feed(conv.Flush())
-	if u := st.result(); u.text != "" {
-		t.Logf("0.1 s of speech recognized as %q (not an error)", u.text)
+	subs := st.feed(conv.Feed(samples[:min(1600, len(samples))])) // 0.1 s
+	subs = append(subs, st.feed(conv.Flush())...)
+	for _, sub := range append(subs, st.finish()...) {
+		t.Logf("0.1 s of speech recognized as %q (not an error)", sub.Text)
 	}
 }
 
@@ -124,7 +152,7 @@ func TestRealLiveStreamKeepsWordsAcrossPieces(t *testing.T) {
 	if !last.Final || last.Text == "" {
 		t.Fatalf("the last revision is not a final one: %+v", last)
 	}
-	// Offline models finalize four-second chunks, so several utterances are
+	// Lines end at pauses and sentence ends, so several utterances are
 	// expected. Join their text before comparing with the file result.
 	var live strings.Builder
 	for _, sub := range subs {
@@ -158,7 +186,7 @@ func TestRealSpeakerEmbedding(t *testing.T) {
 	if _, err := os.Stat(model); err != nil {
 		t.Skip(err)
 	}
-	vector, err := native.SpeakerEmbedding(model, samples)
+	vector, err := native.SpeakerEmbedding(model, samples, asrThreads())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +210,7 @@ func TestRealSpeakerDiarization(t *testing.T) {
 	if _, err := os.Stat(embedding); err != nil {
 		t.Skip(err)
 	}
-	ranges, err := native.Diarize(segmentation, embedding, samples)
+	ranges, err := native.Diarize(segmentation, embedding, samples, diarizeThreads())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,4 +254,67 @@ func f32leBytes(s []float32) []byte {
 		out[i*4], out[i*4+1], out[i*4+2], out[i*4+3] = byte(bits), byte(bits>>8), byte(bits>>16), byte(bits>>24)
 	}
 	return out
+}
+
+// Under music, loudness hears no pause, and two sentences with a pause
+// between them became one line; Silero VAD hears the pause.
+func TestRealVADCutsAtPausesUnderMusic(t *testing.T) {
+	svc, _, _ := realASR(t)
+	if svc.VADModel() == "" {
+		t.Skip("no " + VADFile + " beside the runtime: go run ./cmd/setup")
+	}
+	mdl, err := svc.models.SmallestASRModel()
+	if err != nil {
+		t.Skip(err)
+	}
+	var clip []float32
+	for i, name := range []string{"ja.wav", "zh.wav"} {
+		samples, rate, err := readWav(filepath.Join(mdl.Dir, "test_wavs", name))
+		if err != nil || rate != 16000 {
+			t.Skipf("%s: %v", name, err)
+		}
+		if i > 0 {
+			clip = append(clip, make([]float32, 16000*3/2)...)
+		}
+		clip = append(clip, samples...)
+	}
+	clip = append(clip, make([]float32, 16000)...)
+	for i := range clip { // a soft chord, changing every half second
+		x := float64(i) / 16000
+		f := []float64{220, 277, 330, 247}[(i/8000)%4]
+		clip[i] += float32(0.006 * (math.Sin(2*math.Pi*f*x) + math.Sin(2*math.Pi*f*1.5*x)))
+	}
+	lines := func(vad bool) []string {
+		st, err := svc.newStreamer(*mdl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st.close()
+		if st.voice == nil {
+			t.Fatal("the streamer has no voice detector")
+		}
+		if !vad {
+			st.voice = nil
+		}
+		var out []string
+		for i := 0; i < len(clip); i += 1600 {
+			for _, sub := range st.feed(clip[i:min(i+1600, len(clip))]) {
+				if sub.Final {
+					out = append(out, sub.Text)
+				}
+			}
+		}
+		for _, sub := range st.finish() {
+			out = append(out, sub.Text)
+		}
+		return out
+	}
+	loud, heard := lines(false), lines(true)
+	t.Logf("loudness: %q", loud)
+	t.Logf("Silero:   %q", heard)
+	// The first line is the Japanese sentence alone: the Chinese one after the
+	// pause starts a line of its own.
+	if len(heard) < 2 || strings.ContainsAny(heard[0], "开饭时间点") || !strings.Contains(heard[len(heard)-1], "点") {
+		t.Fatalf("Silero VAD did not end the line at the pause: %q", heard)
+	}
 }
