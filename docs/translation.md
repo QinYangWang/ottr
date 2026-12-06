@@ -94,7 +94,7 @@ the spoken language ([Transcription](transcription.md)), then **Translation**, *
 providers**, **Summaries** and **AI prompts**, and no Save. **Translation** lists Index-Translate and the AI providers,
 with In use or Use, and a settings button on each AI provider; there are no key fields.
 **AI providers** is a card for each catalog entry, three to a row (two on a mid window,
-one on a narrow one) — its svgl mark (or Simple Icons', or its initial) and its name on the left, with
+one on a narrow one) — its svgl mark (or its initial) and its name on the left, with
 what it is under it, and **+** on the right — then a card for each provider added by its
 address, and **Custom provider** to add one that way. A connected card shows its model, and
 Configure and Remove instead of +. + opens the provider's dialog: **Connect with

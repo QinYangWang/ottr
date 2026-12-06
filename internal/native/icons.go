@@ -9,11 +9,10 @@ import (
 // The icons are Vadivam's (https://vadivam.praveenjuge.com, MIT, vadivam
 // 0.0.82): 24x24 with Lucide's names, the outline set stroked and the solid
 // set filled, both in currentColor, so that ui.Icon paints them in the color of
-// the text around them. The AI providers' marks are Simple Icons' (CC0, in
-// icons/simple), which ui.Icon paints in the text's color too. See
-// icons/README.md.
+// the text around them. The AI providers' marks are svgl's (https://svgl.app,
+// MIT, in icons/svgl), drawn in their own colors. See icons/README.md.
 //
-//go:embed icons/*.svg icons/vadivam/outline/*.svg icons/vadivam/solid/*.svg icons/simple/*.svg icons/svgl/*.svg
+//go:embed icons/vadivam/outline/*.svg icons/vadivam/solid/*.svg icons/svgl/*.svg
 var iconFiles embed.FS
 
 func loadIcon(name string) *ui.SVG {
@@ -29,9 +28,6 @@ func outline(name string) *ui.SVG { return loadIcon("vadivam/outline/" + name) }
 
 // solid is one icon of Vadivam's solid set, the outline's filled twin.
 func solid(name string) *ui.SVG { return loadIcon("vadivam/solid/" + name) }
-
-// simpleIcon is one brand mark of Simple Icons, by its slug.
-func simpleIcon(slug string) *ui.SVG { return loadIcon("simple/" + slug) }
 
 // brandMark is a provider's mark from svgl, drawn in its own colors: one for
 // light grounds and one for dark, the same where the mark reads on both.
