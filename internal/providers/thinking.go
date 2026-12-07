@@ -169,9 +169,33 @@ type Chat struct {
 // ErrLimited is a provider answering 429: too many requests for now.
 var ErrLimited = errors.New("the provider asks to slow down")
 
+// StatusError is a provider answering with an HTTP error status and a
+// non-JSON body, such as an HTML gateway timeout or reverse-proxy error page.
+type StatusError struct {
+	Code   int
+	Status string
+	Body   string
+}
+
+func (e *StatusError) Error() string {
+	status := strings.TrimSpace(e.Status)
+	if status == "" {
+		status = strings.TrimSpace(fmt.Sprintf("%d %s", e.Code, http.StatusText(e.Code)))
+	}
+	snippet := strings.TrimSpace(e.Body)
+	if snippet == "" || strings.HasPrefix(snippet, "<") {
+		return fmt.Sprintf("HTTP %s", status)
+	}
+	if len(snippet) > 160 {
+		snippet = snippet[:160] + "..."
+	}
+	return fmt.Sprintf("HTTP %s: %s", status, snippet)
+}
+
 // Post sends the request and returns the response body, whatever its
-// status, for the caller to read, and ErrLimited with it for a 429. A
-// provider that answers 400 to a request asking for a thinking level is
+// status when the body is JSON, and ErrLimited with it for a 429. Non-JSON
+// HTTP error responses (e.g. HTML 504/502/404 pages) return a *StatusError.
+// A provider that answers 400 to a request asking for a thinking level is
 // asked once more without it; when that answer is not refused too, the
 // model is remembered as not taking the level (RejectedThinking), and later
 // requests go without it.
@@ -180,10 +204,10 @@ func Post(ctx context.Context, r Chat) ([]byte, error) {
 	if _, refused := RejectedThinking(r.BaseURL, r.Model, r.Thinking); refused {
 		fields = nil
 	}
-	status, body, err := post(ctx, r, fields)
+	status, statusText, body, err := post(ctx, r, fields)
 	if err == nil && status == http.StatusBadRequest && fields != nil {
 		var retryBody []byte
-		if status, retryBody, err = post(ctx, r, nil); err != nil {
+		if status, statusText, retryBody, err = post(ctx, r, nil); err != nil {
 			return nil, err
 		}
 		if status < http.StatusBadRequest {
@@ -193,20 +217,25 @@ func Post(ctx context.Context, r Chat) ([]byte, error) {
 		}
 		body = retryBody
 	}
-	if err == nil && status == http.StatusTooManyRequests {
-		err = ErrLimited
+	if err == nil {
+		switch {
+		case status == http.StatusTooManyRequests:
+			err = ErrLimited
+		case status >= http.StatusBadRequest && !json.Valid(body):
+			err = &StatusError{Code: status, Status: statusText, Body: string(body)}
+		}
 	}
 	return body, err
 }
 
-func post(ctx context.Context, r Chat, fields map[string]any) (int, []byte, error) {
+func post(ctx context.Context, r Chat, fields map[string]any) (int, string, []byte, error) {
 	payload, err := withFields(r.Body, fields)
 	if err != nil {
-		return 0, nil, err
+		return 0, "", nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.URL, bytes.NewReader(payload))
 	if err != nil {
-		return 0, nil, err
+		return 0, "", nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if r.UserAgent != "" {
@@ -217,11 +246,11 @@ func post(ctx context.Context, r Chat, fields map[string]any) (int, []byte, erro
 	}
 	resp, err := r.Client.Do(req)
 	if err != nil {
-		return 0, nil, fmt.Errorf("AI request failed: %w", err)
+		return 0, "", nil, fmt.Errorf("AI request failed: %w", err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
-	return resp.StatusCode, body, err
+	return resp.StatusCode, resp.Status, body, err
 }
 
 // withFields is body as JSON with fields added at its top level.

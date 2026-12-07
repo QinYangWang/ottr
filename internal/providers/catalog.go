@@ -92,8 +92,12 @@ var versioned = regexp.MustCompile(`/v\d+[a-z]*(/|$)`)
 // Endpoint is the base requests go under: the address as typed when its path
 // names a version (/v1, Zhipu's /v4, Gemini's /v1beta/openai), else with /v1
 // after it, as a bare host or an older custom address was always asked.
+// A trailing /chat/completions is stripped so callers can append it safely.
 func Endpoint(baseURL string) string {
 	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if strings.HasSuffix(strings.ToLower(base), "/chat/completions") {
+		base = strings.TrimRight(base[:len(base)-len("/chat/completions")], "/")
+	}
 	if u, err := url.Parse(base); err == nil && versioned.MatchString(u.Path) {
 		return base
 	}
