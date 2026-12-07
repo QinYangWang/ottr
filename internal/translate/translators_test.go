@@ -360,3 +360,116 @@ func TestAIProviderAtAVersionedAddress(t *testing.T) {
 		t.Errorf("translated %q, asking %s", out, asked)
 	}
 }
+
+// Long transcripts are translated in bounded batches so upstream proxies do
+// not time out and reply with HTML 504 pages.
+func TestOpenAICompatibleBatchesLongTranscripts(t *testing.T) {
+	url, h := fakeServer(t, func(body string) string {
+		prompt := userPrompt(t, body)
+		var out []string
+		for _, line := range strings.Split(prompt, "\n") {
+			line = strings.TrimSpace(line)
+			if len(line) > 0 && line[0] >= '1' && line[0] <= '9' && strings.Contains(line, ". ") {
+				parts := strings.SplitN(line, ". ", 2)
+				out = append(out, parts[0]+". ZH:"+parts[1])
+			}
+		}
+		resp, _ := json.Marshal(map[string]any{
+			"choices": []map[string]any{
+				{"message": map[string]any{"content": strings.Join(out, "\n")}},
+			},
+		})
+		return string(resp)
+	})
+
+	tr := NewOpenAICompatibleTranslator(url+"/v1", "", IndexModel, DefaultPrompt)
+	tr.index = true
+	texts := make([]string, 25)
+	for i := range texts {
+		texts[i] = "line " + string(rune('A'+i))
+	}
+	got, err := tr.Translate(context.Background(), texts, "en", "zh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.requests != 3 {
+		t.Errorf("expected 3 batches for 25 Index-Translate lines, got %d requests", h.requests)
+	}
+	if len(got) != 25 || got[0] != "ZH:line A" || got[24] != "ZH:line Y" {
+		t.Fatalf("unexpected batched translation: len=%d first=%q last=%q", len(got), got[0], got[len(got)-1])
+	}
+}
+
+// If a batch still hits a gateway timeout (HTTP 504 HTML), the translator
+// splits it in half and retries so translation completes cleanly.
+func TestOpenAICompatibleSplitsBatchOnGatewayTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		prompt := userPrompt(t, string(body))
+		var lines []string
+		for _, line := range strings.Split(prompt, "\n") {
+			line = strings.TrimSpace(line)
+			if len(line) > 0 && line[0] >= '1' && line[0] <= '9' && strings.Contains(line, ". ") {
+				lines = append(lines, line)
+			}
+		}
+		if len(lines) > 3 {
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(http.StatusGatewayTimeout)
+			w.Write([]byte("<html><head><title>504 Gateway Time-out</title></head><body>openresty</body></html>"))
+			return
+		}
+		var out []string
+		for _, line := range lines {
+			parts := strings.SplitN(line, ". ", 2)
+			out = append(out, parts[0]+". OK:"+parts[1])
+		}
+		resp, _ := json.Marshal(map[string]any{
+			"choices": []map[string]any{
+				{"message": map[string]any{"content": strings.Join(out, "\n")}},
+			},
+		})
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(resp)
+	}))
+	defer srv.Close()
+
+	tr := NewOpenAICompatibleTranslator(srv.URL+"/v1", "k", "m", DefaultPrompt)
+	texts := []string{"one", "two", "three", "four", "five", "six"}
+	got, err := tr.Translate(context.Background(), texts, "en", "zh")
+	if err != nil {
+		t.Fatalf("expected split retry to succeed, got: %v", err)
+	}
+	if len(got) != 6 || got[0] != "OK:one" || got[5] != "OK:six" {
+		t.Fatalf("unexpected split translation: %q", got)
+	}
+}
+
+// HTML responses on single-line requests report the HTTP status or an HTML
+// response error instead of a raw JSON syntax error on '<'.
+func TestOpenAICompatibleHTMLResponsesReportClearErrors(t *testing.T) {
+	srv504 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusGatewayTimeout)
+		w.Write([]byte("<html><head><title>504 Gateway Time-out</title></head></html>"))
+	}))
+	defer srv504.Close()
+
+	_, err := NewOpenAICompatibleTranslator(srv504.URL+"/v1", "k", "m", "").
+		Translate(context.Background(), []string{"Hi"}, "en", "zh")
+	if err == nil || !strings.Contains(err.Error(), "HTTP 504") || strings.Contains(err.Error(), "invalid character '<'") {
+		t.Errorf("expected HTTP 504 error, got: %v", err)
+	}
+
+	srv200HTML := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte("<!DOCTYPE html><html><body>Login</body></html>"))
+	}))
+	defer srv200HTML.Close()
+
+	_, err = NewOpenAICompatibleTranslator(srv200HTML.URL+"/v1", "k", "m", "").
+		Translate(context.Background(), []string{"Hi"}, "en", "zh")
+	if err == nil || !strings.Contains(err.Error(), "HTML instead of JSON") || strings.Contains(err.Error(), "invalid character '<'") {
+		t.Errorf("expected HTML-instead-of-JSON error, got: %v", err)
+	}
+}

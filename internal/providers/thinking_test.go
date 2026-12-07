@@ -98,3 +98,36 @@ func TestPostKeepsALevelThatWasNotTheProblem(t *testing.T) {
 		t.Error("the level was blamed for an error leaving it out did not cure")
 	}
 }
+
+// Non-JSON HTTP error responses (e.g. HTML 504 gateway timeouts) surface as a
+// StatusError rather than leaving callers to fail JSON decoding on '<'.
+func TestPostReturnsStatusErrorOnNonJSONError(t *testing.T) {
+	htmlSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusGatewayTimeout)
+		w.Write([]byte("<html><head><title>504 Gateway Time-out</title></head></html>"))
+	}))
+	defer htmlSrv.Close()
+
+	_, err := Post(context.Background(), Chat{
+		Client: htmlSrv.Client(), URL: htmlSrv.URL + "/v1/chat/completions",
+		BaseURL: htmlSrv.URL + "/v1", Model: "m", Body: map[string]any{"model": "m"},
+	})
+	var se *StatusError
+	if err == nil || !strings.Contains(err.Error(), "504") || strings.Contains(err.Error(), "<html>") {
+		t.Fatalf("expected clean 504 error, got: %v", err)
+	}
+	if !strings.HasPrefix(err.Error(), "HTTP 504") {
+		t.Errorf("unexpected error format: %v", err)
+	}
+	if ok := func() bool {
+		var target *StatusError
+		if err != nil {
+			target, _ = err.(*StatusError)
+		}
+		se = target
+		return se != nil && se.Code == http.StatusGatewayTimeout
+	}(); !ok {
+		t.Errorf("expected *StatusError with code 504, got %T (%v)", err, err)
+	}
+}
