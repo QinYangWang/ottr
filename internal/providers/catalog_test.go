@@ -17,6 +17,8 @@ func TestEndpoint(t *testing.T) {
 		"https://relay.example.com/openai":                        "https://relay.example.com/openai/v1",
 		"https://vendor.example.com/v1x/api":                      "https://vendor.example.com/v1x/api",
 		" http://localhost:11434 ":                                "http://localhost:11434/v1",
+		"https://api.openai.com/v1/chat/completions":              "https://api.openai.com/v1",
+		"https://open.bigmodel.cn/api/paas/v4/chat/completions/":  "https://open.bigmodel.cn/api/paas/v4",
 	} {
 		if got := Endpoint(in); got != want {
 			t.Errorf("Endpoint(%q) = %q, want %q", in, got, want)

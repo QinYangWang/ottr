@@ -97,10 +97,87 @@ type chatResponse struct {
 	} `json:"error,omitempty"`
 }
 
+// Batch bounds keep each chat completions request well below upstream
+// gateway timeouts (e.g. Index-Translate's 30s proxy timeout) and model
+// output-length limits.
+const (
+	indexMaxBatchLines = 10
+	indexMaxBatchChars = 800
+	llmMaxBatchLines   = 30
+	llmMaxBatchChars   = 3000
+)
+
 func (o *OpenAICompatibleTranslator) Translate(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
 	if len(texts) == 0 {
 		return nil, nil
 	}
+	maxLines, maxChars := llmMaxBatchLines, llmMaxBatchChars
+	if o.index {
+		maxLines, maxChars = indexMaxBatchLines, indexMaxBatchChars
+	}
+	out := make([]string, 0, len(texts))
+	for _, part := range chunkTexts(texts, maxLines, maxChars) {
+		translated, err := o.translateBatch(ctx, part, sourceLang, targetLang)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, translated...)
+	}
+	return out, nil
+}
+
+func chunkTexts(texts []string, maxLines, maxChars int) [][]string {
+	var chunks [][]string
+	start, chars := 0, 0
+	for i, t := range texts {
+		n := len([]rune(t))
+		if i > start && (i-start >= maxLines || chars+n > maxChars) {
+			chunks = append(chunks, texts[start:i])
+			start, chars = i, 0
+		}
+		chars += n
+	}
+	if start < len(texts) {
+		chunks = append(chunks, texts[start:])
+	}
+	return chunks
+}
+
+func (o *OpenAICompatibleTranslator) translateBatch(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
+	out, err := o.translateOnce(ctx, texts, sourceLang, targetLang)
+	if err != nil && len(texts) > 1 && ctx.Err() == nil && isSplittableError(err) {
+		mid := len(texts) / 2
+		left, lerr := o.translateBatch(ctx, texts[:mid], sourceLang, targetLang)
+		if lerr != nil {
+			return nil, lerr
+		}
+		right, rerr := o.translateBatch(ctx, texts[mid:], sourceLang, targetLang)
+		if rerr != nil {
+			return nil, rerr
+		}
+		return append(left, right...), nil
+	}
+	return out, err
+}
+
+func isSplittableError(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var statusErr *providers.StatusError
+	if errors.As(err, &statusErr) {
+		switch statusErr.Code {
+		case http.StatusGatewayTimeout,
+			http.StatusBadGateway,
+			http.StatusServiceUnavailable,
+			http.StatusRequestEntityTooLarge:
+			return true
+		}
+	}
+	return false
+}
+
+func (o *OpenAICompatibleTranslator) translateOnce(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
 	from := sourceLang
 	if from == "auto" || from == "" {
 		from = "the source language"
@@ -138,6 +215,9 @@ func (o *OpenAICompatibleTranslator) Translate(ctx context.Context, texts []stri
 	}
 	var chatRes chatResponse
 	if err := json.Unmarshal(body, &chatRes); err != nil {
+		if strings.HasPrefix(strings.TrimSpace(string(body)), "<") {
+			return nil, errors.New("decode llm response: endpoint returned HTML instead of JSON")
+		}
 		return nil, fmt.Errorf("decode llm response: %w", err)
 	}
 	if chatRes.Error != nil && chatRes.Error.Message != "" {
