@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 // Supported is one model Ottr can install by itself: where the archive or GGUF
@@ -100,6 +99,28 @@ var supported = []Supported{
 		URL:      "https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/main/cohere-transcribe-2-q8_0.gguf",
 		SHA256:   "4f9e7fa9b5af1f4f993d6984f2218ffa38502a8578dc821f99aecefbea561820",
 		FileName: "cohere-transcribe-2-q8_0.gguf",
+	},
+	{
+		ID:       "crispasr-haas-ja-v1.0-q4_k",
+		Kind:     KindHaasJA,
+		Engine:   EngineCrispASR,
+		Name:     "Haas-ja v1.0 (Q4_K)",
+		Detail:   "ja · FastConformer + TDT",
+		Size:     386398272,
+		URL:      "https://huggingface.co/cstr/Haas-ja-v1.0-GGUF/resolve/main/haas-ja-v1.0-q4_k.gguf",
+		SHA256:   "873bff08c312edcfc5651709d4a52ca8526cc7abedcf162b7f3f27f245db85fe",
+		FileName: "haas-ja-v1.0-q4_k.gguf",
+	},
+	{
+		ID:       "crispasr-haas-ja-v1.0-q8_0",
+		Kind:     KindHaasJA,
+		Engine:   EngineCrispASR,
+		Name:     "Haas-ja v1.0 (Q8_0)",
+		Detail:   "ja · FastConformer + TDT · recommended",
+		Size:     656182656,
+		URL:      "https://huggingface.co/cstr/Haas-ja-v1.0-GGUF/resolve/main/haas-ja-v1.0-q8_0.gguf",
+		SHA256:   "630fb47ac99d5111b0f99a7488857405611f05d7acae0fb2ceba4847ae1f9a2c",
+		FileName: "haas-ja-v1.0-q8_0.gguf",
 	},
 }
 
@@ -251,12 +272,27 @@ func (m *Manager) Install(ctx context.Context, s Supported, progress func(float6
 	if singleFile {
 		downloadShare = 0.98
 	}
-	err = fetch(ctx, s.URL, io.MultiWriter(archive, hash), s.Size, func(p float64) {
-		report(p * downloadShare)
-	})
-	if err != nil {
+	var fetchErr error
+	for _, candidate := range DownloadURLs(s.URL) {
+		if err := archive.Truncate(0); err != nil {
+			archive.Close()
+			return err
+		}
+		if _, err := archive.Seek(0, io.SeekStart); err != nil {
+			archive.Close()
+			return err
+		}
+		hash.Reset()
+		fetchErr = fetch(ctx, candidate, io.MultiWriter(archive, hash), s.Size, func(p float64) {
+			report(p * downloadShare)
+		})
+		if fetchErr == nil || ctx.Err() != nil {
+			break
+		}
+	}
+	if fetchErr != nil {
 		archive.Close()
-		return err
+		return fetchErr
 	}
 	if err := archive.Close(); err != nil {
 		return err
@@ -304,7 +340,7 @@ func fetch(ctx context.Context, url string, w io.Writer, size int64, progress fu
 	if err != nil {
 		return err
 	}
-	client := &http.Client{Timeout: 2 * time.Hour}
+	client := DownloadHTTPClient()
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("download %s: %w", url, err)

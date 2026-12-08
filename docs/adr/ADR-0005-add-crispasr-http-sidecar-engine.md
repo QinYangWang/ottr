@@ -135,6 +135,6 @@ CrispASR exclusively:
 
 - [`internal/asr/crispasr_client.go`](../../internal/asr/crispasr_client.go) — zero-cgo single-task CLI runner, `--stream --stream-json` live pipe with `--vad`, and JSON/NDJSON parsers.
 - [`internal/asr/crispasr_assets.go`](../../internal/asr/crispasr_assets.go) — pinned `crispasr` v0.8.57 release archives and `firered-vad.gguf` SHA-256 installer.
-- [`internal/models/models.go`](../../internal/models/models.go), [`internal/models/download.go`](../../internal/models/download.go) — `.gguf`-only detection (`EngineCrispASR`) and pinned SenseVoice Q4_K/Q8_0, Cohere Transcribe 2 Nano Q4_K/Q8_0, and Cohere Transcribe 2 Q4_K/Q8_0 (`cohere_v2`) downloads.
+- [`internal/models/models.go`](../../internal/models/models.go), [`internal/models/download.go`](../../internal/models/download.go), [`internal/models/mirror.go`](../../internal/models/mirror.go) — `.gguf`-only detection (`EngineCrispASR`), pinned SenseVoice Q4_K/Q8_0, Cohere Transcribe 2 Nano Q4_K/Q8_0, Cohere Transcribe 2 Q4_K/Q8_0 (`cohere_v2`), and Haas-ja v1.0 Q4_K/Q8_0 (`haas`) downloads, plus China mirror fallback (`hf-mirror.com` / `HF_ENDPOINT` / `OTTR_HF_MIRROR` / `OTTR_GH_MIRROR`).
 - [`internal/arch_test.go`](../../internal/arch_test.go) — `TestArchCgoConfined` forbids cgo in `internal/asr`; `TestArchNoExternalMediaExec` allows `os/exec` only in `internal/asr/crispasr_client.go`.
 - Mechanical: `GOOS={linux,darwin,windows} CGO_ENABLED=0 go build ./...`; `CGO_ENABLED=1 go test ./internal ./internal/asr ./internal/models`.

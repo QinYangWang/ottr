@@ -14,7 +14,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
+
+	"ottr/internal/models"
 )
 
 // Target is a GOOS/GOARCH pair CrispASR ships prebuilt binaries for.
@@ -228,12 +229,23 @@ func checksum(path, want string) (bool, error) {
 	return hex.EncodeToString(h.Sum(nil)) == want, nil
 }
 
-func downloadChecked(ctx context.Context, url, dst, wantSHA string) error {
+func downloadChecked(ctx context.Context, rawURL, dst, wantSHA string) error {
+	var lastErr error
+	for _, url := range models.DownloadURLs(rawURL) {
+		lastErr = downloadCheckedOnce(ctx, url, dst, wantSHA)
+		if lastErr == nil || ctx.Err() != nil {
+			return lastErr
+		}
+	}
+	return lastErr
+}
+
+func downloadCheckedOnce(ctx context.Context, url, dst, wantSHA string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
 	}
-	client := &http.Client{Timeout: 30 * time.Minute}
+	client := models.DownloadHTTPClient()
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("download %s: %w", url, err)
