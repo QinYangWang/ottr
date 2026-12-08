@@ -96,21 +96,30 @@ type App struct {
 	theme    string // system | light | dark
 	language string // en | zh
 
-	// Top-bar performance monitor (enabled via Settings › General).
-	Logs          *LogStore
-	perfMonitor   bool
-	perfCPU       float64
-	perfMem       uint64
-	perfAt        time.Time
-	perfPrevCPU   map[int]uint64
-	perfLoggedAt  time.Time
-	perfLoggedCPU float64
-	perfLoggedMem uint64
+	// Top-bar performance monitor (enabled via Settings › Performance & logs).
+	Logs                 *LogStore
+	perfMonitor          bool
+	perfCPU              float64
+	perfMem              uint64
+	perfASRCPU           float64
+	perfASRMem           uint64
+	perfASRProcs         int
+	perfLlamaCPU         float64
+	perfLlamaMem         uint64
+	perfLlamaProcs       int
+	perfAt               time.Time
+	perfPrevCPU          map[int]uint64
+	perfLoggedAt         time.Time
+	perfLoggedCPU        float64
+	perfLoggedMem        uint64
+	perfLoggedProcs      int
+	perfLoggedLlamaProcs int
 
 	// recorderOpen shows the recorder (New Recording, or the live page) instead
 	// of the library, which is the home page.
 	recorderOpen    bool
 	libraryGridView bool
+	inspectID       int64 // media selected in the library's right-hand inspector
 	// captionsOpen shows the recorder's live captions panel beside the
 	// picture; the captions button in the recorder bar flips it.
 	captionsOpen bool
@@ -177,18 +186,22 @@ type App struct {
 	// Translation of the provisional transcript: what each finalized line
 	// became in trLang, the requests in flight, and a generation that drops
 	// results a switch or a language change made stale.
-	liveTranslate   bool
-	liveTrans       map[int64]liveTranslation
-	liveTransBusy   map[int64]bool
-	liveTransErr    string
-	liveTransGen    int64
-	liveTransPaused bool // the translator asked to slow down; final lines wait
-	liveTranslator  func(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error)
-	preview         *ui.Bitmap
-	previewW        int
-	previewH        int
-	previewAt       time.Time
-	previewImg      *image.RGBA // the picture preview shows, to skip one shown already
+	liveTranslate     bool
+	liveTrans         map[int64]liveTranslation
+	liveTransBusy     map[int64]bool
+	liveTransFailed   map[int64]string
+	liveTransInFlight int
+	liveTransCtx      context.Context
+	liveTransCancel   context.CancelFunc
+	liveTransErr      string
+	liveTransGen      int64
+	liveTransPaused   bool // the translator asked to slow down; final lines wait
+	liveTranslator    func(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error)
+	preview           *ui.Bitmap
+	previewW          int
+	previewH          int
+	previewAt         time.Time
+	previewImg        *image.RGBA // the picture preview shows, to skip one shown already
 
 	// Playback belongs to the selected media and is closed before switching.
 	playback    playback
@@ -202,8 +215,11 @@ type App struct {
 	videoFull bool
 	// poster is the open media's still at its own size, for the player
 	// before it plays; posterID is the media it belongs to.
-	poster   *ui.Bitmap
-	posterID int64
+	poster      *ui.Bitmap
+	posterID    int64
+	waveID      int64
+	wavePeaks   []float32
+	waveLoading bool
 
 	// The session shown, and its three tabs.
 	transcript       asr.Transcript
@@ -225,8 +241,9 @@ type App struct {
 	sum              summary.Summary
 	sumLoaded        bool
 	segQuery         string
-	segHit           int  // the search match shown, of those the query finds
-	sumLoading       bool // a read of the summary is in flight
+	segHit           int   // the search match shown, of those the query finds
+	scrollToSegID    int64 // one-shot target segment to scroll into view in transcriptTab
+	sumLoading       bool  // a read of the summary is in flight
 
 	// job is background work over the media shown: what it does, how far it
 	// has come, and what became of it.
@@ -278,6 +295,22 @@ type App struct {
 	providerModelsErr  string
 	providerModelsBusy bool
 	thinking           effort.Slider // providerForm's thinking level
+
+	// Local translation models (llama-server GGUF).
+	localTransModels     []translate.LocalModelOffer
+	localTransLoaded     bool
+	localTransDLID       string
+	localTransDLProgress float64
+	localTransDLErrID    string
+	localTransDLErr      string
+	localTransDelete     string
+
+	// Advanced speech recognition (VAD gating & decoder tuning).
+	asrTuning          asr.Tuning
+	asrTuningPresets   []asr.TuningPreset
+	asrTuningLoaded    bool
+	asrAdvancedOpen    bool
+	asrPresetNameInput string
 
 	confirmDel bool
 	delID      int64
@@ -528,13 +561,8 @@ func (a *App) frame(c *ui.Context, t *ui.Theme) {
 			lower(func() {
 				if layout != "narrow" {
 					a.railSidebar(c, t)
-					_, detail := a.current()
-					switch {
-					case a.settingsOpen:
+					if a.settingsOpen {
 						a.settingsSidebar(c, t)
-					case a.recording, a.onboarding, a.subtitlesOpen:
-					case detail && a.sidebarVisible(layout):
-						a.mediaColumn(c, t)
 					}
 				}
 				pane := ui.Column(c).Grow(1).MinWidth(0).Clip().Background(p.Window)
@@ -654,9 +682,13 @@ func (a *App) mirror(c *ui.Context) {
 		// The source is live only while New Recording is visible; other pages
 		// and a minimized window schedule no periodic redraws.
 		if a.Preview != nil && a.previewVisible() {
+			prevErr := a.previewErr
 			a.previewErr = ""
 			if err := a.Preview.Err(); err != nil {
 				a.previewErr = err.Error()
+				if a.previewErr != prevErr {
+					a.logEvent("error", "preview: "+a.previewErr)
+				}
 			}
 			a.grabPreview()
 			c.After(200 * time.Millisecond)
@@ -698,6 +730,9 @@ func (a *App) reviseLive(sub asr.LiveSubtitle) {
 		a.liveWarn = sub.Warn
 		return
 	case sub.Error != "":
+		if sub.Error != a.liveWarn {
+			a.logEvent("error", "asr: "+sub.Error)
+		}
 		a.liveWarn = sub.Error
 		return
 	case sub.Text == "":
@@ -706,12 +741,15 @@ func (a *App) reviseLive(sub asr.LiveSubtitle) {
 	a.liveWarn = ""
 	at := sub.StartMs
 	if i := a.liveIndex(sub.Utterance); i >= 0 {
+		if a.late[i].text != sub.Text {
+			delete(a.liveTransFailed, sub.Utterance)
+		}
 		a.late[i].text, a.late[i].at, a.late[i].final = sub.Text, at, sub.Final
 	} else {
 		a.late = append(a.late, liveLine{at: at, utterance: sub.Utterance, text: sub.Text, final: sub.Final})
 	}
 	if sub.Final {
-		a.translateLiveLine(sub.Utterance, sub.Text)
+		a.pumpLiveTranslation()
 	}
 }
 
@@ -772,6 +810,9 @@ func (a *App) afterJob(job jobs.Job) {
 		a.loadSummary()
 	}
 	if job.Kind == jobs.KindTranscribe && job.State == jobs.StateFailed && job.MediaID == a.sel {
+		if job.Error != "" {
+			a.logEvent("error", fmt.Sprintf("%s: %s", job.Kind, job.Error))
+		}
 		// A failed transcript gets its own dialog: what stopped, and what
 		// to do about it.
 		a.failedJob, a.failedOpen = job, true
@@ -816,6 +857,7 @@ func (a *App) setError(err error) {
 		return
 	}
 	a.err = err.Error()
+	a.logEvent("error", a.err)
 }
 
 // reload reads the library as the search asks, and follows the media shown:
@@ -879,10 +921,11 @@ func (a *App) forget() {
 	a.sel = 0
 	a.editKey, a.editText, a.editFocused = "", "", false
 	a.poster, a.posterID = nil, 0
+	a.waveID, a.wavePeaks, a.waveLoading = 0, nil, false
 	a.transcript, a.segs = asr.Transcript{}, nil
 	a.trLoaded, a.sumLoaded = false, false
 	a.trans, a.sum = translate.Translation{}, summary.Summary{}
-	a.transLang, a.segQuery, a.segSearchOpen, a.segHit = "", "", false, 0
+	a.transLang, a.segQuery, a.segSearchOpen, a.segHit, a.scrollToSegID = "", "", false, 0, 0
 	a.sumLoading = false
 	a.showTranslation = false
 	a.lang = langCode(a.defaultLanguage)

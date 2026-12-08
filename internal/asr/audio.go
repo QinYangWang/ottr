@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,6 +59,75 @@ func ExtractWav(ctx context.Context, mediaPath, wavPath string) error {
 // errUnsupportedFormat says the Go decoders do not read this file's sound: its
 // container, or its codec (HE-AAC).
 var errUnsupportedFormat = errors.New("this sound has no Go decoder")
+
+// ExtractWaveform decodes mediaPath in-process and computes a normalized
+// amplitude envelope with exactly buckets entries in [0, 1] for timeline
+// rendering.
+func ExtractWaveform(ctx context.Context, mediaPath string, buckets int) ([]float32, error) {
+	if buckets <= 0 {
+		buckets = 160
+	}
+	// Accumulate RMS energy in 20 ms frames (320 samples at 16 kHz) so even a
+	// multi-hour recording uses negligible memory before downsampling.
+	const frameSize = 320
+	var frames []float32
+	var sumSq float64
+	count := 0
+	err := decodePCM(ctx, mediaPath, func(samples []float32) error {
+		for _, s := range samples {
+			v := float64(s)
+			sumSq += v * v
+			count++
+			if count >= frameSize {
+				frames = append(frames, float32(math.Sqrt(sumSq/float64(count))))
+				sumSq, count = 0, 0
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if count > 0 {
+		frames = append(frames, float32(math.Sqrt(sumSq/float64(count))))
+	}
+	if len(frames) == 0 {
+		return nil, errors.New("asr: no audio samples decoded")
+	}
+	return resampleWaveform(frames, buckets), nil
+}
+
+func resampleWaveform(frames []float32, buckets int) []float32 {
+	out := make([]float32, buckets)
+	n := len(frames)
+	var peak float32
+	for i := 0; i < buckets; i++ {
+		start := i * n / buckets
+		end := (i + 1) * n / buckets
+		if end <= start {
+			end = min(start+1, n)
+		}
+		var mx float32
+		for j := start; j < end; j++ {
+			if frames[j] > mx {
+				mx = frames[j]
+			}
+		}
+		out[i] = mx
+		if mx > peak {
+			peak = mx
+		}
+	}
+	if peak <= 0 {
+		return out
+	}
+	for i, v := range out {
+		// Gentle sqrt compression makes quiet speech clearly visible alongside loud peaks.
+		norm := float32(math.Sqrt(float64(v / peak)))
+		out[i] = min(1, max(0.06, norm))
+	}
+	return out
+}
 
 // decodePCM streams a media file's audio as 16 kHz mono float32 chunks straight
 // into emit, with no temporary WAV file and no full-file buffer.

@@ -100,45 +100,94 @@ func (a *App) perfBadge(c *ui.Context, t *ui.Theme) {
 		a.samplePerfNow()
 	}
 	c.After(perfInterval)
-	ui.Row(c).Height(22).Padding(0, 8).Radius(kit.RadiusSM).AlignItems(ui.Center).
-		Background(p.Hover).Shrink(0).Children(func() {
-		mono(ui.Text(c, formatPerf(a.perfCPU, a.perfMem))).FontSize(11).LineHeight(1).TextColor(p.Label2).SingleLine()
+	ui.Row(c).Height(22).Padding(2, 8, 0, 8).Margin(1, 0, 0, 0).Radius(kit.RadiusSM).AlignItems(ui.Center).
+		Background(p.Hover).Shrink(0).Tooltip(a.perfTooltip()).Children(func() {
+		mono(ui.Text(c, a.perfSummary())).FontSize(11).LineHeight(1).TextColor(p.Label2).SingleLine()
 	})
+}
+
+func (a *App) perfSummary() string {
+	return formatPerfFull(a.perfCPU, a.perfMem, a.perfASRProcs, a.perfASRCPU, a.perfASRMem,
+		a.perfLlamaProcs, a.perfLlamaCPU, a.perfLlamaMem)
+}
+
+func (a *App) perfTooltip() string {
+	ottrCPU := max(0, a.perfCPU-a.perfASRCPU-a.perfLlamaCPU)
+	var ottrMem uint64
+	sidecarMem := a.perfASRMem + a.perfLlamaMem
+	if a.perfMem >= sidecarMem {
+		ottrMem = a.perfMem - sidecarMem
+	}
+	asrLine := a.tr("Idle")
+	if a.perfASRProcs > 0 {
+		asrLine = formatPerf(a.perfASRCPU, a.perfASRMem)
+	}
+	llamaLine := a.tr("Idle")
+	if a.perfLlamaProcs > 0 {
+		llamaLine = formatPerf(a.perfLlamaCPU, a.perfLlamaMem)
+	}
+	return fmt.Sprintf("Ottr: %s\nCrispASR: %s\nllama-server: %s",
+		formatPerf(ottrCPU, ottrMem), asrLine, llamaLine)
 }
 
 func (a *App) samplePerfNow() {
 	now := time.Now()
 	nextCPU := map[int]uint64{}
 
-	mem := sysres.Process().RSS
+	selfMem := sysres.Process().RSS
 	selfCPU := sysres.CPUTime()
 	nextCPU[0] = selfCPU
 
-	var delta uint64
+	var selfDelta, asrDelta, llamaDelta uint64
 	if prev, ok := a.perfPrevCPU[0]; ok && selfCPU >= prev {
-		delta += selfCPU - prev
+		selfDelta = selfCPU - prev
 	}
-	if a.ASR != nil {
-		for _, pid := range a.ASR.WorkerPIDs() {
+	sampleSidecar := func(pids []int) (procs int, mem uint64, delta uint64) {
+		procs = len(pids)
+		for _, pid := range pids {
 			mem += sysres.ProcessByPID(pid).RSS
 			wCPU := sysres.CPUTimeByPID(pid)
 			nextCPU[pid] = wCPU
-			if prev, ok := a.perfPrevCPU[pid]; ok && wCPU >= prev {
-				delta += wCPU - prev
+			if prev, ok := a.perfPrevCPU[pid]; ok {
+				if wCPU >= prev {
+					delta += wCPU - prev
+				}
+			} else if !a.perfAt.IsZero() {
+				delta += wCPU
 			}
 		}
+		return procs, mem, delta
+	}
+
+	var asrMem, llamaMem uint64
+	var asrProcs, llamaProcs int
+	if a.ASR != nil {
+		asrProcs, asrMem, asrDelta = sampleSidecar(a.ASR.WorkerPIDs())
+	}
+	if a.Trans != nil {
+		llamaProcs, llamaMem, llamaDelta = sampleSidecar(a.Trans.WorkerPIDs())
 	}
 
 	if !a.perfAt.IsZero() {
 		if dt := now.Sub(a.perfAt).Seconds(); dt > 0 {
 			cores := float64(max(runtime.NumCPU(), 1))
-			pct := (float64(delta) / 1e7) / (dt * cores) * 100
-			a.perfCPU = min(100, max(0, pct))
+			toPct := func(ticks uint64) float64 {
+				return min(100, max(0, (float64(ticks)/1e7)/(dt*cores)*100))
+			}
+			a.perfASRCPU = toPct(asrDelta)
+			a.perfLlamaCPU = toPct(llamaDelta)
+			a.perfCPU = toPct(selfDelta + asrDelta + llamaDelta)
 		}
 	} else {
 		a.perfCPU = 0
+		a.perfASRCPU = 0
+		a.perfLlamaCPU = 0
 	}
-	a.perfMem = mem
+	a.perfASRMem = asrMem
+	a.perfASRProcs = asrProcs
+	a.perfLlamaMem = llamaMem
+	a.perfLlamaProcs = llamaProcs
+	a.perfMem = selfMem + asrMem + llamaMem
 	a.perfAt = now
 	a.perfPrevCPU = nextCPU
 
@@ -153,24 +202,40 @@ func (a *App) samplePerfNow() {
 		} else {
 			memDiff = a.perfLoggedMem - a.perfMem
 		}
-		if a.perfLoggedAt.IsZero() || now.Sub(a.perfLoggedAt) >= 5*time.Second || cpuDiff >= 5 || memDiff >= 20<<20 {
+		procsChanged := a.perfASRProcs != a.perfLoggedProcs || a.perfLlamaProcs != a.perfLoggedLlamaProcs
+		if a.perfLoggedAt.IsZero() || procsChanged || now.Sub(a.perfLoggedAt) >= 5*time.Second || cpuDiff >= 5 || memDiff >= 20<<20 {
 			a.perfLoggedAt = now
 			a.perfLoggedCPU = a.perfCPU
 			a.perfLoggedMem = a.perfMem
-			a.logEvent("perf", formatPerf(a.perfCPU, a.perfMem))
+			a.perfLoggedProcs = a.perfASRProcs
+			a.perfLoggedLlamaProcs = a.perfLlamaProcs
+			a.logEvent("perf", a.perfSummary())
 		}
 	}
 }
 
-func formatPerf(cpu float64, mem uint64) string {
-	var memText string
+func formatMem(mem uint64) string {
 	switch {
 	case mem >= 1<<30:
-		memText = fmt.Sprintf("%.2f GB", float64(mem)/float64(1<<30))
+		return fmt.Sprintf("%.2f GB", float64(mem)/float64(1<<30))
 	default:
-		memText = fmt.Sprintf("%d MB", (mem+(1<<19))>>20)
+		return fmt.Sprintf("%d MB", (mem+(1<<19))>>20)
 	}
-	return fmt.Sprintf("CPU %.1f%% · RAM %s", cpu, memText)
+}
+
+func formatPerf(cpu float64, mem uint64) string {
+	return fmt.Sprintf("CPU %.1f%% · RAM %s", cpu, formatMem(mem))
+}
+
+func formatPerfFull(cpu float64, mem uint64, asrProcs int, asrCPU float64, asrMem uint64, llamaProcs int, llamaCPU float64, llamaMem uint64) string {
+	out := formatPerf(cpu, mem)
+	if asrProcs > 0 {
+		out += fmt.Sprintf(" · ASR %.1f%% %s", asrCPU, formatMem(asrMem))
+	}
+	if llamaProcs > 0 {
+		out += fmt.Sprintf(" · MT %.1f%% %s", llamaCPU, formatMem(llamaMem))
+	}
+	return out
 }
 
 // toolbar is a page's second-row title and tools. On desktop the global top
@@ -194,7 +259,11 @@ func (a *App) toolbar(c *ui.Context, t *ui.Theme, lead, tools func()) {
 		}
 		leadRow.Children(func() {
 			if a.sidebarToggleShown(layout) {
-				kit.IconButton(c, t, iconPanelLeft, a.tr("Show Sidebar"), func() { a.sidebarToggled = !a.sidebarToggled })
+				label := a.tr("Show Sidebar")
+				if a.sidebarVisible(layout) {
+					label = a.tr("Hide Sidebar")
+				}
+				kit.IconButton(c, t, iconPanelLeft, label, func() { a.sidebarToggled = !a.sidebarToggled })
 			}
 			if layout == "narrow" && !(detail || a.settingsOpen) {
 				wordmark(c, t)
@@ -231,12 +300,11 @@ func toolbarLeft(c *ui.Context) float32 {
 	return 16
 }
 
-// sidebarToggleShown says whether the toolbar starts with Show Sidebar: on an
-// item page whose media list the layout hides.
+// sidebarToggleShown is false: playback uses the full pane without a left
+// media list column or collapse button.
 func (a *App) sidebarToggleShown(layout string) bool {
-	_, detail := a.current()
-	hasList := detail && !a.recording && !a.onboarding && !a.settingsOpen && !a.subtitlesOpen
-	return layout != "narrow" && hasList && !a.sidebarVisible(layout)
+	_ = layout
+	return false
 }
 
 // toolbarRightIcon is a page's right margin when its toolbar ends in an icon

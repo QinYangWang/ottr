@@ -1,9 +1,14 @@
 package providers
 
 import (
+	"context"
 	"database/sql"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"sync"
 	"testing"
 
@@ -45,7 +50,7 @@ func TestSaveListRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := Open(db)
-	if got, ok := other.Find(p.ID); !ok || got != p {
+	if got, ok := other.Find(p.ID); !ok || !reflect.DeepEqual(got, p) {
 		t.Errorf("another store finds %+v, %v; want %+v", got, ok, p)
 	}
 	if list, _ := other.List(); len(list) != 1 {
@@ -56,6 +61,79 @@ func TestSaveListRemove(t *testing.T) {
 	}
 	if _, ok := other.Find(p.ID); ok {
 		t.Error("the removed provider is still found")
+	}
+}
+
+func TestCustomHeadersAndPresetDefaults(t *testing.T) {
+	// OpenCode Go preset sends User-Agent and a stable x-opencode-session for
+	// both the zen/go and legacy inference/go routes.
+	for _, base := range []string{"https://opencode.ai/zen/go/v1", "https://opencode.ai/inference/go/openai/v1"} {
+		hdrs := PresetDefaultHeaders(base)
+		if hdrs["User-Agent"] == "" || !strings.HasPrefix(hdrs["x-opencode-session"], "ottr-") {
+			t.Fatalf("OpenCode Go (%s) default headers = %v", base, hdrs)
+		}
+	}
+	// OpenRouter preset sends attribution headers.
+	orHdrs := PresetDefaultHeaders("https://openrouter.ai/api/v1")
+	if orHdrs["HTTP-Referer"] == "" || orHdrs["X-OpenRouter-Title"] != "Ottr" {
+		t.Fatalf("OpenRouter default headers = %v", orHdrs)
+	}
+
+	// Custom headers override preset defaults case-insensitively.
+	merged := ResolvedHeaders("https://opencode.ai/zen/go/v1", map[string]string{
+		"user-agent": "my-custom-agent/2.0",
+		"X-Team":     "alpha",
+	})
+	if merged["user-agent"] != "my-custom-agent/2.0" || merged["User-Agent"] != "" || merged["X-Team"] != "alpha" || merged["x-opencode-session"] == "" {
+		t.Fatalf("ResolvedHeaders mismatch: %v", merged)
+	}
+
+	// ParseHeaders / FormatHeaders round-trip and persist via Store.Save.
+	parsed := ParseHeaders("X-Foo: bar\n# comment\nX-Custom: baz:1\ninvalid\n")
+	if parsed["X-Foo"] != "bar" || parsed["X-Custom"] != "baz:1" || len(parsed) != 2 {
+		t.Fatalf("ParseHeaders = %v", parsed)
+	}
+	if formatted := FormatHeaders(parsed); formatted != "X-Custom: baz:1\nX-Foo: bar" {
+		t.Fatalf("FormatHeaders = %q", formatted)
+	}
+	db := testDB(t)
+	saved, err := Open(db).Save(AI{BaseURL: "https://opencode.ai/zen/go/v1", APIKey: "k", Model: "m", Headers: parsed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := Open(db).Find(saved.ID)
+	if !ok || !reflect.DeepEqual(got.Headers, parsed) {
+		t.Fatalf("persisted headers = %v, want %v", got.Headers, parsed)
+	}
+
+	// Both Post and ListModelsWithHeaders forward custom headers on the wire.
+	var gotPostHdr, gotListHdr http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			gotListHdr = r.Header.Clone()
+			_, _ = w.Write([]byte(`{"data":[{"id":"m1"}]}`))
+			return
+		}
+		gotPostHdr = r.Header.Clone()
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"ok"}}]}`))
+	}))
+	defer srv.Close()
+
+	custom := map[string]string{"X-Custom-Auth": "abc", "x-opencode-session": "sess-1"}
+	if _, err := ListModelsWithHeaders(context.Background(), srv.URL+"/v1", "k", custom); err != nil {
+		t.Fatal(err)
+	}
+	if gotListHdr.Get("X-Custom-Auth") != "abc" || gotListHdr.Get("x-opencode-session") != "sess-1" {
+		t.Errorf("ListModelsWithHeaders headers = %v", gotListHdr)
+	}
+	if _, err := Post(context.Background(), Chat{
+		Client: srv.Client(), URL: srv.URL + "/v1/chat/completions", APIKey: "k",
+		BaseURL: srv.URL + "/v1", Model: "m1", Headers: custom, Body: map[string]any{"model": "m1"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if gotPostHdr.Get("X-Custom-Auth") != "abc" || gotPostHdr.Get("x-opencode-session") != "sess-1" {
+		t.Errorf("Post headers = %v", gotPostHdr)
 	}
 }
 

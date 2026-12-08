@@ -141,7 +141,7 @@ func (a *App) deleteMedia(m library.Media, withFile, keepText bool) {
 	}
 	path := strings.TrimSuffix(m.Path, filepath.Ext(m.Path)) + ".txt"
 	go func() {
-		err := a.ASR.ExportTo(m.ID, "txt", asr.ExportOptions{Speakers: true, Timestamps: true}, path)
+		err := a.ASR.ExportTo(m.ID, "txt", asr.ExportOptions{Speakers: false, Timestamps: true}, path)
 		a.update(func() {
 			if err != nil {
 				a.setError(err)
@@ -160,7 +160,7 @@ var exportFormats = []struct{ ext, name, detail string }{
 	{"srt", "SRT subtitles", ".srt · timed lines for any player"},
 	{"txt", "Plain text", ".txt · one line per segment"},
 	{"md", "Markdown", ".md · with the summary on top"},
-	{"docx", "Word document", ".docx · with speakers"},
+	{"docx", "Word document", ".docx · formatted document"},
 }
 
 var exportTransFormats = []struct{ ext, name, detail string }{
@@ -172,7 +172,7 @@ var exportTransFormats = []struct{ ext, name, detail string }{
 // openExport shows the export dialog for the media shown.
 func (a *App) openExport(m library.Media) {
 	if a.exportFormat == "" {
-		a.exportFormat, a.exportSpeakers, a.exportTimestamps = "srt", true, true
+		a.exportFormat, a.exportSpeakers, a.exportTimestamps = "srt", false, true
 	}
 	if a.exportTransFormat == "" {
 		a.exportTransFormat = "srt"
@@ -197,7 +197,7 @@ func (a *App) exportDialog(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
 	a.modal(c, t, &a.exportOpen, 460, func() {
 		dialogHead(c, t, nil, false, a.tr("Export"),
-			a.trf("%s · %d segments · %d speakers", m.Name, len(a.segs), speakerCount(a.segs)), &a.exportOpen)
+			a.trf("%s · %d segments", m.Name, len(a.segs)), &a.exportOpen)
 		a.exportKinds(c, t)
 		ext := a.exportFormat
 		switch a.exportKind {
@@ -235,7 +235,6 @@ func (a *App) exportDialog(c *ui.Context, t *ui.Theme) {
 					transLabel = a.trf("Include %s under each line", name)
 				}
 				a.exportSwitch(c, t, transLabel, &a.exportTranslation, transWhy)
-				a.exportSwitch(c, t, "Speaker names", &a.exportSpeakers, "")
 				timesWhy := ""
 				if a.exportFormat == "srt" {
 					timesWhy = a.tr("Subtitles are always timed")
@@ -416,7 +415,7 @@ func (a *App) failedDialog(c *ui.Context, t *ui.Theme) {
 			detail = a.trf("“%s” stopped at %s of %s. The video is safe — only the text is incomplete.",
 				m.Name, fmtDuration(at), fmtDuration(m.DurationMs))
 		}
-		ui.Text(c, detail+" "+a.tr("Check that system audio or the microphone was on while recording, or try another model in Settings › Speech & translation.")).
+		ui.Text(c, detail+" "+a.tr("Check that system audio or the microphone was on while recording, or try another model in Settings › Speech.")).
 			FontSize(13).TextColor(p.Label2)
 		a.dialogFooter(c, t, func() {
 			if kit.Button(c, t, kit.Ghost, nil, a.tr("Dismiss"), false).Clicked() {

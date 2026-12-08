@@ -16,7 +16,7 @@ import (
 )
 
 // AI is one AI provider: where it is, the key it takes (none for a local
-// one), the model to ask and how hard it thinks.
+// one), the model to ask, how hard it thinks, and optional custom HTTP headers.
 type AI struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
@@ -26,6 +26,8 @@ type AI struct {
 	// Thinking is the level its model is asked to think at: one of
 	// ThinkingStops, sent as the provider asks for it (ThinkingFields).
 	Thinking string `json:"thinking,omitempty"`
+	// Headers are optional custom HTTP headers merged over any preset defaults.
+	Headers map[string]string `json:"headers,omitempty"`
 }
 
 // ErrIncomplete is a provider without an address or a model.
@@ -164,6 +166,7 @@ func (s *Store) Find(id string) (AI, bool) {
 func (s *Store) Save(p AI) (AI, error) {
 	p.Name, p.BaseURL = strings.TrimSpace(p.Name), strings.TrimSpace(p.BaseURL)
 	p.APIKey, p.Model = strings.TrimSpace(p.APIKey), strings.TrimSpace(p.Model)
+	p.Headers = CleanHeaders(p.Headers)
 	if p.BaseURL == "" || p.Model == "" {
 		return AI{}, ErrIncomplete
 	}
@@ -212,4 +215,66 @@ func HostOf(baseURL string) string {
 		return u.Host
 	}
 	return strings.TrimSpace(baseURL)
+}
+
+// CleanHeaders trims whitespace on header names and values, dropping blank
+// entries. Returns nil when no valid headers remain.
+func CleanHeaders(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+		if k == "" || v == "" || strings.ContainsAny(k, "\r\n:") || strings.ContainsAny(v, "\r\n") {
+			continue
+		}
+		out[k] = v
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// ParseHeaders parses newline-separated "Header-Name: value" lines into a
+// cleaned header map.
+func ParseHeaders(raw string) map[string]string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	out := map[string]string{}
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+		if k != "" && v != "" {
+			out[k] = v
+		}
+	}
+	return CleanHeaders(out)
+}
+
+// FormatHeaders formats a header map as sorted "Key: Value" lines for editing.
+func FormatHeaders(h map[string]string) string {
+	clean := CleanHeaders(h)
+	if len(clean) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(clean))
+	for k := range clean {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	lines := make([]string, len(keys))
+	for i, k := range keys {
+		lines[i] = k + ": " + clean[k]
+	}
+	return strings.Join(lines, "\n")
 }

@@ -1,9 +1,13 @@
 package providers
 
 import (
+	"crypto/rand"
+	"encoding/hex"
+	"maps"
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // Preset is a provider the Translate page offers as a card of its own: where
@@ -15,10 +19,31 @@ type Preset struct {
 	BaseURL string // its OpenAI-compatible base, as Endpoint takes it; its first region's
 	KeysURL string // where an API key is got; "" for a local server
 	NoKey   bool   // a local server: no key needed
+	// Aliases are alternate official base URLs for the same preset so legacy
+	// or alternate routes still match PresetOf and receive preset headers.
+	Aliases []string
+	// DefaultHeaders returns provider-specific HTTP headers sent automatically
+	// (e.g. OpenCode Go's User-Agent and x-opencode-session, OpenRouter's
+	// attribution headers). User-supplied custom headers override these.
+	DefaultHeaders func() map[string]string
 	// Regions are the vendor's stations, its global one first, for a
 	// vendor whose China station is a service of its own, with its own
 	// address and keys. Its dialog chooses between them.
 	Regions []Region
+}
+
+var (
+	openCodeSessionOnce sync.Once
+	openCodeSessionID   string
+)
+
+func stableOpenCodeSession() string {
+	openCodeSessionOnce.Do(func() {
+		var b [12]byte
+		_, _ = rand.Read(b[:])
+		openCodeSessionID = "ottr-" + hex.EncodeToString(b[:])
+	})
+	return openCodeSessionID
 }
 
 // Region is one of a vendor's stations: its name (as the window labels it),
@@ -53,9 +78,27 @@ var Catalog = []Preset{
 	{ID: "google", Name: "Google Gemini", Note: "Gemini Developer API",
 		BaseURL: "https://generativelanguage.googleapis.com/v1beta/openai", KeysURL: "https://aistudio.google.com/apikey"},
 	{ID: "deepseek", Name: "DeepSeek", BaseURL: "https://api.deepseek.com/v1", KeysURL: "https://platform.deepseek.com/api_keys"},
-	{ID: "openrouter", Name: "OpenRouter", BaseURL: "https://openrouter.ai/api/v1", KeysURL: "https://openrouter.ai/keys"},
+	{ID: "openrouter", Name: "OpenRouter", BaseURL: "https://openrouter.ai/api/v1", KeysURL: "https://openrouter.ai/keys",
+		DefaultHeaders: func() map[string]string {
+			return map[string]string{
+				"HTTP-Referer":       "https://github.com/QinYangWang/ottr",
+				"X-OpenRouter-Title": "Ottr",
+				"X-Title":            "Ottr",
+			}
+		}},
 	{ID: "opencode-go", Name: "OpenCode Go", Note: "open coding models",
-		BaseURL: "https://opencode.ai/inference/go/openai/v1", KeysURL: "https://opencode.ai/auth"},
+		BaseURL: "https://opencode.ai/zen/go/v1",
+		Aliases: []string{
+			"https://opencode.ai/inference/go/openai/v1",
+			"https://opencode.ai/inference/go/v1",
+		},
+		KeysURL: "https://opencode.ai/auth",
+		DefaultHeaders: func() map[string]string {
+			return map[string]string{
+				"User-Agent":         "ottr/1.0",
+				"x-opencode-session": stableOpenCodeSession(),
+			}
+		}},
 	regions(Preset{ID: "moonshot", Name: "Kimi"},
 		Region{"Global", "https://api.moonshot.ai/v1", "https://platform.kimi.ai/console/api-keys"},
 		Region{"China", "https://api.moonshot.cn/v1", "https://platform.kimi.com/console/api-keys"}),
@@ -70,15 +113,51 @@ var Catalog = []Preset{
 	{ID: "ollama", Name: "Ollama", Note: "your local models", BaseURL: "http://localhost:11434/v1", NoKey: true},
 }
 
-// PresetOf is the catalog entry a provider's address is, any of its regions',
-// and whether it is one.
+// PresetOf is the catalog entry a provider's address is, any of its regions'
+// or aliases', and whether it is one.
 func PresetOf(baseURL string) (Preset, bool) {
 	for _, p := range Catalog {
 		if _, ok := p.RegionOf(baseURL); ok || sameBase(p.BaseURL, baseURL) {
 			return p, true
 		}
+		for _, alias := range p.Aliases {
+			if sameBase(alias, baseURL) {
+				return p, true
+			}
+		}
 	}
 	return Preset{}, false
+}
+
+// PresetDefaultHeaders returns the built-in default HTTP headers for baseURL,
+// if its catalog preset defines any.
+func PresetDefaultHeaders(baseURL string) map[string]string {
+	if p, ok := PresetOf(baseURL); ok && p.DefaultHeaders != nil {
+		return CleanHeaders(p.DefaultHeaders())
+	}
+	return nil
+}
+
+// ResolvedHeaders merges preset default headers for baseURL with user-supplied
+// custom headers. User headers override preset defaults case-insensitively.
+func ResolvedHeaders(baseURL string, custom map[string]string) map[string]string {
+	out := PresetDefaultHeaders(baseURL)
+	clean := CleanHeaders(custom)
+	if len(clean) == 0 {
+		return out
+	}
+	if out == nil {
+		return maps.Clone(clean)
+	}
+	for k, v := range clean {
+		for existing := range out {
+			if strings.EqualFold(existing, k) && existing != k {
+				delete(out, existing)
+			}
+		}
+		out[k] = v
+	}
+	return out
 }
 
 func sameBase(a, b string) bool {

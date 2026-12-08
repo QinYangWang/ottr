@@ -22,15 +22,15 @@ import (
 // by its address; Save stores the prompts.
 func TestTranslateSettingsPage(t *testing.T) {
 	a, _ := newTestApp(t)
-	tt := settingsTester(a, tabSpeech, WideWidth, 2400)
+	tt := settingsTester(a, tabTranslate, WideWidth, 2400)
 	tt.Frame()
-	for _, section := range []string{"General", "Speech & translation"} {
+	for _, section := range []string{"General", "Speech", "Translation & summary"} {
 		if !tt.HasText(section) {
 			t.Fatalf("Settings has no %q page: %q", section, tt.Texts())
 		}
 	}
 	waitUntil(t, tt, "the page did not load", func() bool { return tt.HasText("Prompt templates") })
-	for _, text := range []string{"Index-Translate", "AI providers", "Summarize with", "Add an AI provider first", "Custom provider"} {
+	for _, text := range []string{"Index-Translate", "Local translation models (llama-server)", "HY-MT2 1.8B (Q4_K_M)", "Index-Translate 2B (Q4_K_M)", "AI providers", "Summarize with", "Add an AI provider first", "Custom provider"} {
 		if !tt.HasText(text) {
 			t.Errorf("the page does not show %q", text)
 		}
@@ -50,20 +50,33 @@ func TestTranslateSettingsPage(t *testing.T) {
 			t.Errorf("%s has no card with +", preset.Name)
 		}
 	}
-	// Speech recognition comes first, then the translators, the cards, the
-	// summaries and the prompts, as speech becomes text and text is sent on;
-	// and there is no Save.
-	speech, _ := tt.Find("Speech recognition model")
+	// Translators come first, then local translation models, AI provider cards,
+	// summaries and prompts; and there is no Save.
 	index, _ := tt.Find("Index-Translate")
+	localMT, _ := tt.Find("Local translation models (llama-server)")
 	cards, _ := tt.Find("Connect OpenAI")
 	summarize, _ := tt.Find("Summarize with")
 	prompts, _ := tt.Find("Prompt templates")
-	if !(speech.Y < index.Y && index.Y < cards.Y && cards.Y < summarize.Y && summarize.Y < prompts.Y) {
-		t.Errorf("the sections stand at %v, %v, %v, %v, %v", speech.Y, index.Y, cards.Y, summarize.Y, prompts.Y)
+	if !(index.Y < localMT.Y && localMT.Y < cards.Y && cards.Y < summarize.Y && summarize.Y < prompts.Y) {
+		t.Errorf("the sections stand at %v, %v, %v, %v, %v", index.Y, localMT.Y, cards.Y, summarize.Y, prompts.Y)
 	}
 	if _, ok := tt.Find("Save"); ok {
 		t.Error("the page still has Save")
 	}
+
+	// OpenCode Go dialog does not clutter the UI with a Custom headers box
+	// (preset headers are injected automatically under the hood).
+	if err := tt.Click("Connect OpenCode Go"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("Custom headers") {
+		t.Errorf("provider dialog should not show Custom headers UI: %q", tt.Texts())
+	}
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 
 	// A prompt is saved once its box is left, not while it is typed in.
 	if err := tt.Click("Edit"); err != nil {
@@ -119,7 +132,7 @@ func waitUntil(t *testing.T, tt *ui.Tester, what string, ok func() bool) {
 // translates. Remove takes it off again.
 func TestConnectACatalogProvider(t *testing.T) {
 	a, _ := newTestApp(t)
-	tt := settingsTester(a, tabSpeech, WideWidth, 2400)
+	tt := settingsTester(a, tabTranslate, WideWidth, 2400)
 	waitUntil(t, tt, "the page did not load", func() bool { _, ok := tt.Find("Connect DeepSeek"); return ok })
 	if err := tt.Click("Connect DeepSeek"); err != nil {
 		t.Fatal(err)
@@ -187,7 +200,7 @@ func TestTranslateSettingsAIProviders(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]string{{"id": "my-model"}, {"id": "other-model"}}})
 	}))
 	defer server.Close()
-	tt := settingsTester(a, tabSpeech, WideWidth, 2400)
+	tt := settingsTester(a, tabTranslate, WideWidth, 2400)
 	waitUntil(t, tt, "the page did not load", func() bool { _, ok := tt.Find("Connect Custom provider"); return ok })
 	if err := tt.Click("Connect Custom provider"); err != nil {
 		t.Fatal(err)
@@ -280,7 +293,7 @@ func TestTranslateSettingsAIProviders(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.settingsOpen || a.settingsTab != tabSpeech {
+	if !a.settingsOpen || a.settingsTab != tabTranslate {
 		t.Fatalf("Add AI provider… did not open the cards: open %v tab %d", a.settingsOpen, a.settingsTab)
 	}
 
@@ -315,7 +328,7 @@ func TestProviderDialogListsEndpointModels(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	tt := settingsTester(a, tabSpeech, WideWidth, 1600)
+	tt := settingsTester(a, tabTranslate, WideWidth, 1600)
 	waitUntil(t, tt, "the page did not load", func() bool { return tt.HasText("Mine") })
 	if err := tt.Click("Configure Mine"); err != nil {
 		t.Fatalf("the translator row has no settings button: %v", err)
@@ -381,7 +394,7 @@ func TestSummaryTabWithoutAnAIProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.settingsOpen || a.settingsTab != tabSpeech {
+	if !a.settingsOpen || a.settingsTab != tabTranslate {
 		t.Errorf("Choose an AI provider opened Settings %v at tab %d", a.settingsOpen, a.settingsTab)
 	}
 }
@@ -406,6 +419,12 @@ func TestTranscriptionPageWithoutAModel(t *testing.T) {
 	}
 	if !tt.HasText("SenseVoice Small") || !tt.HasText("Download") {
 		t.Errorf("the models to download are missing: %q", tt.Texts())
+	}
+	// Spoken language sits at the top of Settings › Speech, above the model list.
+	spoken, okSpoken := tt.Find("Spoken language")
+	modelsLbl, okModels := tt.Find("Speech recognition model")
+	if !okSpoken || !okModels || spoken.Y >= modelsLbl.Y {
+		t.Errorf("Spoken language (%+v) should sit above Speech recognition model (%+v)", spoken, modelsLbl)
 	}
 }
 
@@ -480,7 +499,7 @@ func TestSettingsPageTitleAndAlignment(t *testing.T) {
 // and one on a narrow one, the last row's as wide as the others.
 func TestProviderCardsThreeToARow(t *testing.T) {
 	a, _ := newTestApp(t)
-	tt := settingsTester(a, tabSpeech, WideWidth, 2400)
+	tt := settingsTester(a, tabTranslate, WideWidth, 2400)
 	waitUntil(t, tt, "the page did not load", func() bool { _, ok := tt.Find("Connect OpenAI"); return ok })
 	at := func(name string) ui.Rect {
 		t.Helper()
@@ -501,7 +520,7 @@ func TestProviderCardsThreeToARow(t *testing.T) {
 		t.Errorf("the last card is at %v, off the columns", custom)
 	}
 
-	mid := settingsTester(a, tabSpeech, 900, 3000)
+	mid := settingsTester(a, tabTranslate, 900, 3000)
 	waitUntil(t, mid, "the mid page did not load", func() bool { _, ok := mid.Find("Connect OpenAI"); return ok })
 	m1, _ := mid.Find("Connect " + providers.Catalog[0].Name)
 	m2, _ := mid.Find("Connect " + providers.Catalog[1].Name)
@@ -510,7 +529,7 @@ func TestProviderCardsThreeToARow(t *testing.T) {
 		t.Errorf("on a mid window the cards are at %v, %v, %v, not two to a row", m1, m2, m3)
 	}
 
-	narrow := settingsTester(a, tabSpeech, CompactWidth, 4000)
+	narrow := settingsTester(a, tabTranslate, CompactWidth, 4000)
 	waitUntil(t, narrow, "the narrow page did not load", func() bool { _, ok := narrow.Find("Connect OpenAI"); return ok })
 	one, _ := narrow.Find("Connect " + providers.Catalog[0].Name)
 	two, _ := narrow.Find("Connect " + providers.Catalog[1].Name)
@@ -539,7 +558,7 @@ func TestBrandIconsAreCatalogProviders(t *testing.T) {
 func TestPromptSavedWhenSettingsIsLeft(t *testing.T) {
 	for _, leave := range []string{"close", "another page"} {
 		a, _ := newTestApp(t)
-		tt := settingsTester(a, tabSpeech, WideWidth, 2400)
+		tt := settingsTester(a, tabTranslate, WideWidth, 2400)
 		waitUntil(t, tt, "the page did not load", func() bool { return tt.HasText("Prompt templates") })
 		a.provider.TranslatePrompt = "Put {source} into {target}: " + leave
 		if leave == "close" {
@@ -579,7 +598,7 @@ func TestDeleteButtonsAreRed(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.loadedTrans = false
-	page := settingsTester(a, tabSpeech, WideWidth, 2400)
+	page := settingsTester(a, tabTranslate, WideWidth, 2400)
 	waitUntil(t, page, "the provider did not load", func() bool { _, ok := page.Find("Remove DeepSeek"); return ok })
 	page.Frame()
 	if !redIn(page, "Remove DeepSeek") {
@@ -617,7 +636,7 @@ func TestRefusedThinkingLevelIsShown(t *testing.T) {
 		t.Fatal(err)
 	}
 	warning := "plain-model doesn't take Low thinking, so it runs at its default."
-	tt := settingsTester(a, tabSpeech, WideWidth, 2400)
+	tt := settingsTester(a, tabTranslate, WideWidth, 2400)
 	waitUntil(t, tt, "the card does not warn", func() bool { _, ok := tt.Find(warning); return ok })
 	a.openProviderForm(saved)
 	tt.Frame()
@@ -661,7 +680,7 @@ func TestProviderDialogChoosesTheRegion(t *testing.T) {
 	if !ok || len(preset.Regions) != 2 {
 		t.Fatalf("Kimi is %+v", preset)
 	}
-	tt := settingsTester(a, tabSpeech, WideWidth, 2400)
+	tt := settingsTester(a, tabTranslate, WideWidth, 2400)
 	waitUntil(t, tt, "the page did not load", func() bool { _, ok := tt.Find("Connect Kimi"); return ok })
 	if tt.HasText("Kimi (China)") || tt.HasText("SiliconFlow") || tt.HasText("LM Studio") {
 		t.Fatalf("a removed card is still offered: %q", tt.Texts())
@@ -682,6 +701,70 @@ func TestProviderDialogChoosesTheRegion(t *testing.T) {
 	if !tt.HasText("https://api.moonshot.cn/v1") {
 		t.Errorf("the dialog does not show the China address: %q", tt.Texts())
 	}
+}
+
+// Settings › Speech includes collapsible Advanced VAD & decoding controls with
+// built-in preset templates and saving/deleting custom presets.
+func TestASRAdvancedSettingsAndCustomPresets(t *testing.T) {
+	a, _ := newTestApp(t)
+	tt := settingsTester(a, tabSpeech, WideWidth, 2400)
+	tt.Frame()
+	if !tt.HasText("Advanced") || !tt.HasText("VAD & decoding") {
+		t.Fatalf("Settings › Speech missing Advanced section: %q", tt.Texts())
+	}
+	if err := tt.Click("Configure"); err != nil {
+		t.Fatalf("no Configure button for Advanced VAD & decoding: %v", err)
+	}
+	tt.Frame()
+	for _, label := range []string{"Preset", "VAD threshold", "Min speech duration", "Silence to finalize", "Max utterance length", "Decoder sensitivity", "Suppress non-speech tokens", "Filter music hallucinations"} {
+		if !tt.HasText(label) {
+			t.Errorf("Advanced section missing %q", label)
+		}
+	}
+	// Pick built-in "Strong BGM filter" preset.
+	if err := tt.Click("ASR preset"); err != nil {
+		t.Fatalf("no ASR preset select: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Strong BGM filter"); err != nil {
+		t.Fatalf("no Strong BGM filter option: %v", err)
+	}
+	waitUntil(t, tt, "Strong BGM filter did not persist", func() bool {
+		return a.ASR.GetTuning().VADThreshold == 0.78 && a.ASR.GetTuning().PresetID == "anti_bgm"
+	})
+
+	// Switch decoder sensitivity to Balanced and save as a custom preset.
+	if err := tt.Click("Balanced"); err != nil {
+		t.Fatalf("no Balanced sensitivity tab: %v", err)
+	}
+	waitUntil(t, tt, "sensitivity change did not persist", func() bool {
+		return a.ASR.GetTuning().Sensitivity == "balanced"
+	})
+	a.asrPresetNameInput = "My Anime Preset"
+	tt.Frame()
+	if err := tt.Click("Save preset"); err != nil {
+		t.Fatalf("no Save preset button: %v", err)
+	}
+	waitUntil(t, tt, "custom preset was not saved", func() bool {
+		for _, p := range a.asrTuningPresets {
+			if p.Name == "My Anime Preset" && !p.Builtin {
+				return true
+			}
+		}
+		return false
+	})
+	// Custom preset can be deleted via its trash button.
+	if err := tt.Click("Delete preset My Anime Preset"); err != nil {
+		t.Fatalf("no delete button for custom preset: %v", err)
+	}
+	waitUntil(t, tt, "custom preset was not deleted", func() bool {
+		for _, p := range a.asrTuningPresets {
+			if p.Name == "My Anime Preset" {
+				return false
+			}
+		}
+		return true
+	})
 }
 
 // Settings lists About, which shows the app's name, its version (a build run

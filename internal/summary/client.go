@@ -131,6 +131,7 @@ type completer struct {
 	prompt   string
 	address  string // the provider's address as saved, which says how it asks for thinking
 	thinking string
+	headers  map[string]string
 }
 
 func newCompleter(cfg Endpoint) (*completer, error) {
@@ -140,7 +141,7 @@ func newCompleter(cfg Endpoint) (*completer, error) {
 	}
 	baseURL = providers.Endpoint(baseURL)
 	if cfg.APIKey == "" && !strings.Contains(baseURL, "localhost") && !strings.Contains(baseURL, "127.0.0.1") {
-		return nil, errors.New("this AI provider has no API key; add it in Settings › Speech & translation")
+		return nil, errors.New("this AI provider has no API key; add it in Settings › Translation")
 	}
 	model := cfg.Model
 	if model == "" {
@@ -155,7 +156,7 @@ func newCompleter(cfg Endpoint) (*completer, error) {
 		prompt = DefaultPrompt
 	}
 	return &completer{url: baseURL + "/chat/completions", key: cfg.APIKey, model: model, prompt: prompt,
-		address: cfg.BaseURL, thinking: cfg.Thinking}, nil
+		address: cfg.BaseURL, thinking: cfg.Thinking, headers: cfg.Headers}, nil
 }
 
 // userPrompt fills the instruction's variables and puts the transcript after
@@ -189,7 +190,7 @@ func languageName(code string) string {
 func (c *completer) chat(ctx context.Context, system, user string) (string, error) {
 	body, err := providers.Post(ctx, providers.Chat{
 		Client: &http.Client{Timeout: 90 * time.Second}, URL: c.url, APIKey: c.key,
-		BaseURL: c.address, Model: c.model, Thinking: c.thinking,
+		BaseURL: c.address, Model: c.model, Thinking: c.thinking, Headers: c.headers,
 		Body: chatRequest{
 			Model: c.model,
 			Messages: []chatMessage{

@@ -497,10 +497,11 @@ func MenuChoice(m *ui.Menu, t *ui.Theme, label string, chosen bool) *ui.MenuItem
 // SelectStyle is how a Select's trigger shows; its options always open in
 // the same panel.
 type SelectStyle struct {
-	Name  string  // its accessible name and tooltip
-	Width float32 // the most it grows to, fitting its text below that; 0 fills the row
-	Icon  *ui.SVG // a leading icon, or nil
-	Bare  bool    // no fill: the quiet select of a toolbar or a row
+	Name   string  // its accessible name and tooltip
+	Width  float32 // the most it grows to, fitting its text below that; 0 fills the row
+	Icon   *ui.SVG // a leading icon, or nil
+	Bare   bool    // no fill: the quiet select of a toolbar or a row
+	Shrink bool    // allow shrinking below natural text width inside flexible containers
 }
 
 // Select is the window's one select: the value and a chevron, with an
@@ -516,7 +517,12 @@ func Select[T comparable](c *ui.Context, t *ui.Theme, selected *T, options []Sel
 	trigger := sel.Trigger.Label(style.Name).Tooltip(style.Name).Height(ControlHeight).MinWidth(0).
 		AlignItems(ui.Center).Cursor(ui.CursorPointer).Radius(RadiusControl).Border(1, p.Separator)
 	if style.Width > 0 {
-		trigger.MaxWidth(style.Width).Shrink(0)
+		trigger.MaxWidth(style.Width)
+		if style.Shrink {
+			trigger.Shrink(1)
+		} else {
+			trigger.Shrink(0)
+		}
 	} else {
 		trigger.FillWidth()
 	}
@@ -550,8 +556,8 @@ func Select[T comparable](c *ui.Context, t *ui.Theme, selected *T, options []Sel
 	})
 	sel.Popup(func(panel ui.Element) {
 		w := max(style.Width, 200)
-		if style.Width == 0 {
-			w = max(sel.Trigger.Bounds().W, 200)
+		if style.Width == 0 || style.Shrink {
+			w = max(sel.Trigger.Bounds().W, 240)
 		}
 		panel.Width(w).Radius(RadiusCard).Background(p.Menu).Border(1, p.Separator).Clip()
 		SelectShadow(panel, t)

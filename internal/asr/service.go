@@ -41,6 +41,8 @@ type Service struct {
 	jobs    *jobs.Service
 	rtMu    sync.Mutex
 	rtCache Runtime
+	pidMu   sync.Mutex
+	pids    map[int]struct{}
 }
 
 // NewService creates a new ASR service.
@@ -186,11 +188,56 @@ func (s *Service) TranscribeNowIn(ctx context.Context, mediaID int64, lang strin
 // zero idle residency.
 func (s *Service) Release() {}
 
-// WorkerPID returns 0 because CrispASR does not maintain a resident worker pool.
-func (s *Service) WorkerPID() int { return 0 }
+// trackPID registers an active CrispASR subprocess PID until the returned
+// cleanup function is called on process exit.
+func (s *Service) trackPID(pid int) func() {
+	if pid <= 0 {
+		return func() {}
+	}
+	s.pidMu.Lock()
+	if s.pids == nil {
+		s.pids = map[int]struct{}{}
+	}
+	s.pids[pid] = struct{}{}
+	s.pidMu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.pidMu.Lock()
+			delete(s.pids, pid)
+			s.pidMu.Unlock()
+		})
+	}
+}
 
-// WorkerPIDs returns nil because CrispASR does not maintain resident worker pools.
-func (s *Service) WorkerPIDs() []int { return nil }
+// TrackWorkerPID registers a CrispASR worker PID for performance monitoring
+// until the returned unregister function is called.
+func (s *Service) TrackWorkerPID(pid int) func() { return s.trackPID(pid) }
+
+// WorkerPID returns the first active CrispASR subprocess PID, or 0 when idle.
+func (s *Service) WorkerPID() int {
+	pids := s.WorkerPIDs()
+	if len(pids) == 0 {
+		return 0
+	}
+	return pids[0]
+}
+
+// WorkerPIDs returns the PIDs of all currently running CrispASR subprocesses
+// (both live streaming and offline transcription).
+func (s *Service) WorkerPIDs() []int {
+	s.pidMu.Lock()
+	defer s.pidMu.Unlock()
+	if len(s.pids) == 0 {
+		return nil
+	}
+	out := make([]int, 0, len(s.pids))
+	for pid := range s.pids {
+		out = append(out, pid)
+	}
+	slices.Sort(out)
+	return out
+}
 
 // RecognizedShare maps a job's overall progress into [0, 1] across the
 // recognition phase.
@@ -252,9 +299,9 @@ func (s *Service) prepare(mediaID int64, lang string) (recognition, error) {
 
 func (s *Service) recognize(ctx context.Context, r recognition, progress func(float64)) error {
 	progress(PhaseRecognizing)
-	segments, err := transcribeCrispASR(ctx, r.crispPath, s.VADModel(), r.model, r.language, r.path, func(share float64) {
+	segments, err := transcribeCrispASR(ctx, r.crispPath, s.VADModel(), r.model, r.language, r.path, s.GetTuning(), func(share float64) {
 		progress(PhaseRecognizing + share*(PhaseSaving-PhaseRecognizing))
-	})
+	}, s.trackPID)
 	if err != nil {
 		return s.endFailed(r.mediaID, ctx, err)
 	}

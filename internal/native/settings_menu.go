@@ -23,6 +23,7 @@ func (a *App) asrModelSubmenu(mn *ui.Menu, t *ui.Theme) {
 			if kit.MenuChoice(sub, t, info.Name, info.Path == a.modelInUse).Chosen() && info.Path != a.modelInUse {
 				a.modelInUse = info.Path
 				a.useModel(info)
+				a.redrawMain()
 			}
 		}
 		if installed == 0 {
@@ -53,7 +54,7 @@ func (a *App) translatorModelSubmenu(mn *ui.Menu, t *ui.Theme, onChange func()) 
 		}
 		sub.Separator()
 		if sub.Item(a.tr("Add AI provider…")).Chosen() {
-			a.settingsTab = tabSpeech
+			a.settingsTab = tabTranslate
 			a.openSettings()
 		}
 	})
@@ -117,40 +118,52 @@ func (a *App) translationMenu(c *ui.Context, t *ui.Theme, m library.Media) {
 	}
 }
 
-// summaryMenu is the summary tab's dropdown: the AI provider that writes
-// summaries and the language it writes in, each a submenu.
-func (a *App) summaryMenu(c *ui.Context, t *ui.Theme) {
+// summaryModelMenu is the summary tab's AI model dropdown.
+func (a *App) summaryModelMenu(c *ui.Context, t *ui.Theme) {
 	btn := kit.IconButton(c, t, iconSparkles, a.tr("Model"), nil)
 	kit.MenuButton(btn, t, func(mn *ui.Menu) {
 		if !a.loadedTrans {
 			a.loadTransSettings()
 		}
-		mn.Submenu(a.tr("Model"), func(sub *ui.Menu) {
-			for _, p := range a.aiList {
-				if kit.MenuChoice(sub, t, p.Name, p.ID == a.sumCfg.Provider).Chosen() && p.ID != a.sumCfg.Provider {
-					a.useSummaryProvider(p.ID)
-				}
+		for _, p := range a.aiList {
+			if kit.MenuChoice(mn, t, p.Name, p.ID == a.sumCfg.Provider).Chosen() && p.ID != a.sumCfg.Provider {
+				a.useSummaryProvider(p.ID)
 			}
-			if len(a.aiList) == 0 {
-				sub.Item(a.tr("Add an AI provider first")).Disabled(true)
+		}
+		if len(a.aiList) == 0 {
+			mn.Item(a.tr("Add an AI provider first")).Disabled(true)
+		}
+		mn.Separator()
+		if mn.Item(a.tr("Add AI provider…")).Chosen() {
+			a.settingsTab = tabTranslate
+			a.openSettings()
+		}
+	})
+}
+
+// summaryLanguageMenu is the summary tab's output language dropdown.
+func (a *App) summaryLanguageMenu(c *ui.Context, t *ui.Theme) {
+	current := a.tr("Source language")
+	if a.sumCfg.Language != "" {
+		if name := langName(a.sumCfg.Language); name != "" {
+			current = name
+		}
+	}
+	btn := kit.IconButton(c, t, iconLanguages, a.tr("Language"), nil).
+		Tooltip(a.tr("Summary language") + " · " + current)
+	kit.MenuButton(btn, t, func(mn *ui.Menu) {
+		if !a.loadedTrans {
+			a.loadTransSettings()
+		}
+		if kit.MenuChoice(mn, t, a.tr("Source language"), a.sumCfg.Language == "").Chosen() && a.sumCfg.Language != "" {
+			a.setSummaryLanguage("")
+		}
+		mn.Separator()
+		for _, l := range langs {
+			if kit.MenuChoice(mn, t, l.name, l.code == a.sumCfg.Language).Chosen() && l.code != a.sumCfg.Language {
+				a.setSummaryLanguage(l.code)
 			}
-			sub.Separator()
-			if sub.Item(a.tr("Add AI provider…")).Chosen() {
-				a.settingsTab = tabSpeech
-				a.openSettings()
-			}
-		})
-		mn.Submenu(a.tr("Language"), func(sub *ui.Menu) {
-			if kit.MenuChoice(sub, t, a.tr("Source language"), a.sumCfg.Language == "").Chosen() && a.sumCfg.Language != "" {
-				a.setSummaryLanguage("")
-			}
-			sub.Separator()
-			for _, l := range langs {
-				if kit.MenuChoice(sub, t, l.name, l.code == a.sumCfg.Language).Chosen() && l.code != a.sumCfg.Language {
-					a.setSummaryLanguage(l.code)
-				}
-			}
-		})
+		}
 	})
 }
 

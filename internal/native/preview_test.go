@@ -243,7 +243,7 @@ func TestPreview(t *testing.T) {
 		{ID: "ai2", Name: "Ollama", BaseURL: "http://localhost:11434/v1", Model: "qwen2.5:7b"},
 	}
 	a.sumCfg = summary.Settings{Provider: "ai1", Prompt: summary.DefaultPrompt}
-	for i, name := range []string{"12-settings-appearance", "13-settings-speech", "15-settings-speakers", "16-settings-about"} {
+	for i, name := range []string{"12-settings-appearance", "13-settings-speech", "14-settings-translate", "16b-settings-logs", "16-settings-about"} {
 		a.settingsTab = i
 		a.settingsOpen = true
 		shoot(name, a.view, WideWidth, WideHeight, false)
@@ -256,7 +256,7 @@ func TestPreview(t *testing.T) {
 	shoot("16b-settings-logs", a.view, WideWidth, WideHeight, false)
 	a.perfMonitor = false
 	a.logs().Clear()
-	a.settingsTab = tabSpeech
+	a.settingsTab = tabTranslate
 	shoot("14e-settings-translate-whole", a.view, WideWidth, 1500, false)
 	preset, _ := providers.PresetOf("https://openrouter.ai/api/v1")
 	a.openPresetForm(preset) // connecting asks nothing until Fetch models

@@ -25,6 +25,7 @@ import (
 
 func main() {
 	log.SetOutput(io.MultiWriter(os.Stderr, native.DefaultLogs.Writer("app")))
+	defer native.DefaultLogs.Close()
 	if os.Getenv("GOGC") == "" {
 		debug.SetGCPercent(50)
 	}
@@ -40,6 +41,7 @@ func main() {
 	asrSvc := asr.NewService(lib, mm, js)
 	defer asrSvc.Close()
 	trSvc := translate.NewService(lib, asrSvc, js)
+	defer trSvc.Close()
 	sumSvc := summary.NewService(lib, asrSvc, js)
 	// One capture backend serves the three products: recording, the idle
 	// preview and screenshots.
@@ -81,7 +83,11 @@ func main() {
 		if err != nil {
 			log.Fatalf("user data dir: %v", err)
 		}
+		if err := native.DefaultLogs.SetDir(filepath.Join(dir, "logs")); err != nil {
+			log.Printf("logs dir: %v", err)
+		}
 		mm.SetDirs(filepath.Join(dir, "models"), filepath.Join(dir, "bin"))
+		trSvc.SetDirs(filepath.Join(dir, "translate-models"), filepath.Join(dir, "bin"))
 		// The database is in dir unless it was moved (Settings ▸ General);
 		// the start on a moved one deletes the file it was moved from.
 		dbPath := storage.DatabasePath(dir)

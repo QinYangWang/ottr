@@ -38,10 +38,14 @@ type Settings struct {
 	// {target} are filled in. Empty means DefaultPrompt. The other
 	// translators take no prompt.
 	Prompt string `json:"prompt"`
+	// LocalModel is the ID of the installed local GGUF translation model used
+	// when Provider is ProviderLocal (empty picks the first installed model).
+	LocalModel string `json:"localModel,omitempty"`
 }
 
 // The translators that are not AI providers: they take no prompt.
 const (
+	ProviderLocal  = "local"
 	ProviderIndex  = "index"
 	ProviderGoogle = "google"
 	ProviderBing   = "bing"
@@ -50,19 +54,18 @@ const (
 // Builtin says whether id is one of the translators that are not AI
 // providers.
 func Builtin(id string) bool {
-	return id == ProviderIndex || id == ProviderGoogle || id == ProviderBing
+	return id == ProviderLocal || id == ProviderIndex || id == ProviderGoogle || id == ProviderBing
 }
 
 // KeyedTranslators says whether Google and Bing are offered. For now they
-// are not: Index-Translate is the one translator that is not an AI provider,
-// and a choice of Google or Bing saved before translates with it. Their
-// translators are kept, and tested with this on, for when they come back.
+// are not: Index-Translate and Local (llama-server) are offered, and a choice
+// of Google or Bing saved before translates with Index-Translate.
 var KeyedTranslators = false
 
 // Offered says whether a translator that is not an AI provider can be
 // chosen and translates.
 func Offered(id string) bool {
-	return id == ProviderIndex || KeyedTranslators && (id == ProviderGoogle || id == ProviderBing)
+	return id == ProviderLocal || id == ProviderIndex || KeyedTranslators && (id == ProviderGoogle || id == ProviderBing)
 }
 
 // Index-Translate's free public API, the default provider: OpenAI-compatible,

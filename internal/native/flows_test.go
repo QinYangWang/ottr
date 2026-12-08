@@ -30,12 +30,11 @@ func TestTranscribeSteps(t *testing.T) {
 		p    float64
 		want []stepState
 	}{
-		{0, []stepState{stepDone, stepActive, stepQueued, stepQueued, stepQueued}},
-		{asr.PhaseRecognizing, []stepState{stepDone, stepDone, stepActive, stepQueued, stepQueued}},
-		{0.5, []stepState{stepDone, stepDone, stepActive, stepQueued, stepQueued}},
-		{asr.PhaseSpeakers, []stepState{stepDone, stepDone, stepDone, stepActive, stepQueued}},
-		{asr.PhaseSaving, []stepState{stepDone, stepDone, stepDone, stepDone, stepActive}},
-		{1, []stepState{stepDone, stepDone, stepDone, stepDone, stepDone}},
+		{0, []stepState{stepDone, stepActive, stepQueued, stepQueued}},
+		{asr.PhaseRecognizing, []stepState{stepDone, stepDone, stepActive, stepQueued}},
+		{0.5, []stepState{stepDone, stepDone, stepActive, stepQueued}},
+		{asr.PhaseSaving, []stepState{stepDone, stepDone, stepDone, stepActive}},
+		{1, []stepState{stepDone, stepDone, stepDone, stepDone}},
 	}
 	for _, tc := range tests {
 		got := states(tc.p)
@@ -227,7 +226,7 @@ func TestDeleteKeepsTranscript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(data) != "[0:00] Speaker 1: first line\n[0:02] Speaker 1: second line\n" {
+	if string(data) != "[0:00] first line\n[0:02] second line\n" {
 		t.Errorf("the kept transcript says %q", data)
 	}
 	if _, err := os.Stat(video); !os.IsNotExist(err) {
@@ -246,7 +245,7 @@ func TestExportDialog(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, tt, "SRT subtitles")
-	waitFor(t, tt, "standup · 2 segments · 1 speakers")
+	waitFor(t, tt, "standup · 2 segments")
 	if !tt.HasText("Export .srt") {
 		t.Fatalf("SRT is not the default: %q", tt.Texts())
 	}
@@ -258,7 +257,7 @@ func TestExportDialog(t *testing.T) {
 	a.trans.Segments = []translate.TranslationSegment{{SegmentID: a.segs[0].ID, TranslatedText: "第一行"}}
 	a.exportTranslation = true
 	opts := a.exportOptions(m)
-	if !opts.Speakers || !opts.Timestamps || opts.Translation[a.segs[0].ID] != "第一行" || opts.Preamble != "" {
+	if opts.Speakers || !opts.Timestamps || opts.Translation[a.segs[0].ID] != "第一行" || opts.Preamble != "" {
 		t.Errorf("options = %+v", opts)
 	}
 	a.exportFormat = "md"
@@ -330,7 +329,6 @@ func TestTranscribeStageFollowsTheSteps(t *testing.T) {
 	}{
 		{0, "Extracting audio"},
 		{asr.PhaseRecognizing, "Transcribing"},
-		{asr.PhaseSpeakers, "Matching speakers"},
 		{asr.PhaseSaving, "Saving the transcript"},
 		{1, "Saving the transcript"},
 	} {

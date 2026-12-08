@@ -203,3 +203,105 @@ func TestLiveTranslationRetranslatesUpdatedFinalText(t *testing.T) {
 		t.Fatalf("expected 2 translation calls, got %d", got)
 	}
 }
+
+// Turning on translation mid-session in overlay-only Live Subtitles mode
+// translates only the visible lines (subtitleShown) rather than blasting the
+// entire history of off-screen utterances.
+func TestLiveTranslationLateEnableOverlaySkipsOldHistory(t *testing.T) {
+	a := &App{subtitling: true}
+	for i := int64(1); i <= 25; i++ {
+		a.late = append(a.late, liveLine{utterance: i, text: "line", final: true})
+	}
+	var mu sync.Mutex
+	var batchSizes []int
+	a.liveTranslator = func(_ context.Context, texts []string, _, target string) ([]string, error) {
+		mu.Lock()
+		batchSizes = append(batchSizes, len(texts))
+		mu.Unlock()
+		out := make([]string, len(texts))
+		for i, s := range texts {
+			out[i] = target + ":" + s
+		}
+		return out, nil
+	}
+	a.setLiveTarget("zh")
+	waitLive(t, a, func() bool {
+		return a.liveTrans[25].translated != "" && a.liveTrans[24].translated != "" && a.liveTransInFlight == 0
+	})
+	mu.Lock()
+	calls := len(batchSizes)
+	mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("expected 1 batched call for the last %d visible lines, got %d calls (%v)", subtitleShown, calls, batchSizes)
+	}
+	if a.liveTrans[1].translated != "" {
+		t.Errorf("old off-screen line 1 should not have been translated in overlay-only mode")
+	}
+}
+
+// Turning on translation mid-session during recording prioritizes newest lines
+// first, caps concurrency to liveTransMaxConcurrent, and cancels in-flight
+// contexts on reset.
+func TestLiveTranslationLateEnablePrioritizesNewestAndCapsConcurrency(t *testing.T) {
+	a := &App{recording: true}
+	for i := int64(1); i <= 18; i++ {
+		a.late = append(a.late, liveLine{utterance: i, text: "L" + string(rune('A'+i-1)), final: true})
+	}
+	var mu sync.Mutex
+	inFlight, maxInFlight := 0, 0
+	var batches [][]string
+	a.liveTranslator = func(ctx context.Context, texts []string, _, _ string) ([]string, error) {
+		mu.Lock()
+		inFlight++
+		if inFlight > maxInFlight {
+			maxInFlight = inFlight
+		}
+		batches = append(batches, append([]string(nil), texts...))
+		mu.Unlock()
+		time.Sleep(15 * time.Millisecond)
+		mu.Lock()
+		inFlight--
+		mu.Unlock()
+		out := make([]string, len(texts))
+		for i, s := range texts {
+			out[i] = "T:" + s
+		}
+		return out, nil
+	}
+	a.setLiveTarget("en")
+	waitLive(t, a, func() bool {
+		return len(a.liveTrans) == 18 && a.liveTransInFlight == 0
+	})
+	if maxInFlight > liveTransMaxConcurrent {
+		t.Errorf("concurrency spiked to %d, want <= %d", maxInFlight, liveTransMaxConcurrent)
+	}
+	// The newest line (utterance 18 -> "LR") must be in the initial wave of
+	// concurrent batches, ahead of the oldest lines (LA..LF).
+	hasNewest := false
+	for _, b := range batches[:min(liveTransMaxConcurrent, len(batches))] {
+		for _, s := range b {
+			if s == "LR" {
+				hasNewest = true
+			}
+		}
+	}
+	if !hasNewest {
+		t.Errorf("initial wave did not prioritize newest line LR: %v", batches)
+	}
+
+	// Resetting live translation cancels all in-flight request contexts immediately.
+	var cancelOnce sync.Once
+	canceled := make(chan struct{})
+	a.liveTranslator = func(ctx context.Context, _ []string, _, _ string) ([]string, error) {
+		<-ctx.Done()
+		cancelOnce.Do(func() { close(canceled) })
+		return nil, ctx.Err()
+	}
+	a.setLiveTarget("ja")
+	a.setLiveTarget("")
+	select {
+	case <-canceled:
+	case <-time.After(time.Second):
+		t.Fatal("resetLiveTranslation did not cancel in-flight request context")
+	}
+}

@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"strings"
 	"sync"
-	"time"
 )
 
 // Google and Bing are machine translation services: they translate each line
@@ -42,7 +41,7 @@ type GoogleTranslator struct {
 }
 
 func NewGoogleTranslator(key string) *GoogleTranslator {
-	return &GoogleTranslator{client: &http.Client{Timeout: 30 * time.Second}, key: strings.TrimSpace(key)}
+	return &GoogleTranslator{client: sharedMachineClient, key: strings.TrimSpace(key)}
 }
 
 func (g *GoogleTranslator) Translate(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
@@ -143,7 +142,7 @@ type BingTranslator struct {
 }
 
 func NewBingTranslator(key, region string) *BingTranslator {
-	return &BingTranslator{client: &http.Client{Timeout: 30 * time.Second}, key: strings.TrimSpace(key), region: strings.TrimSpace(region)}
+	return &BingTranslator{client: sharedMachineClient, key: strings.TrimSpace(key), region: strings.TrimSpace(region)}
 }
 
 func (b *BingTranslator) Translate(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
@@ -212,7 +211,7 @@ func bingLang(code string) string {
 
 // ErrGoogleRefused is Google's free endpoint turning a request away, as it
 // does a client it takes for a bot; a key goes through Cloud Translation.
-var ErrGoogleRefused = errors.New("google: the free endpoint refused the request; add a Cloud Translation key in Settings › Speech & translation")
+var ErrGoogleRefused = errors.New("google: the free endpoint refused the request; add a Cloud Translation key in Settings › Translation")
 
 // statusError is a service answering with a status other than 200 OK.
 type statusError struct {
@@ -248,14 +247,41 @@ func send(client *http.Client, req *http.Request, service string) ([]byte, error
 	return body, nil
 }
 
-// inBatches translates texts batch lines at a time.
+// inBatches translates texts batch lines at a time, running up to 3 batches
+// concurrently while preserving line order.
 func inBatches(texts []string, translate func(part []string) ([]string, error)) ([]string, error) {
-	out := make([]string, 0, len(texts))
+	if len(texts) <= batch {
+		return translate(texts)
+	}
+	var chunks [][]string
 	for start := 0; start < len(texts); start += batch {
-		part, err := translate(texts[start:min(start+batch, len(texts))])
-		if err != nil {
-			return nil, err
-		}
+		chunks = append(chunks, texts[start:min(start+batch, len(texts))])
+	}
+	results := make([][]string, len(chunks))
+	sem := make(chan struct{}, min(3, len(chunks)))
+	var wg sync.WaitGroup
+	var errOnce sync.Once
+	var firstErr error
+	for i, part := range chunks {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(idx int, p []string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			got, err := translate(p)
+			if err != nil {
+				errOnce.Do(func() { firstErr = err })
+				return
+			}
+			results[idx] = got
+		}(i, part)
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	out := make([]string, 0, len(texts))
+	for _, part := range results {
 		out = append(out, part...)
 	}
 	return out, nil

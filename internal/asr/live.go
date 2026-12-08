@@ -31,11 +31,11 @@ func (s *Service) StartLive(rate, channels int, emit func(LiveSubtitle)) (io.Wri
 	if err != nil {
 		return nil, err
 	}
-	mdl, err := s.models.SmallestASRModel()
+	mdl, err := s.models.FindASRModel()
 	if err != nil {
 		return nil, err
 	}
-	return startCrispASRStream(crispPath, s.VADModel(), *mdl, s.defaultLanguage(), rate, channels, emit)
+	return startCrispASRStream(crispPath, s.VADModel(), *mdl, s.defaultLanguage(), rate, channels, s.GetTuning(), emit, s.trackPID)
 }
 
 // f32le decodes interleaved little-endian float samples.

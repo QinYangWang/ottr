@@ -5,8 +5,6 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-
-	"ottr/internal/asr"
 )
 
 // Text edited in place: a click makes it a field, Enter or leaving the field
@@ -74,44 +72,43 @@ func TestEditableSavesInPlace(t *testing.T) {
 	}
 }
 
-// The library's head is its search: no title, and no Record button beside
-// Import, which the rail's Record already is.
+// The library header shows title, count and filter pills on the left, search,
+// layout switch and Import on the right, and a right-hand inspector panel on
+// desktop.
 func TestLibraryHeadIsTheSearch(t *testing.T) {
 	a, _ := newTestApp(t)
 	tt := ui.NewTester(a.view, WideWidth, WideHeight)
 	tt.Frame()
-	search, ok := tt.Find("Search the library")
-	if !ok || search.Y > TitleBarHeight+48 || search.X < railWidth {
-		t.Fatalf("the library's head is not its search: %+v %q", search, tt.Texts())
+	title, okTitle := tt.Find("Library")
+	count, countOK := tt.Find("1 item")
+	search, okSearch := tt.Find("Search the library")
+	list, okList := tt.Find("List view")
+	import_, okImport := tt.Find("Add a media file to the library")
+	if !okTitle || !countOK || !okSearch || !okList || !okImport {
+		t.Fatalf("library toolbar missing elements: %q", tt.Texts())
 	}
-	records := 0
-	for _, text := range tt.Texts() {
-		if text == "Record" {
-			records++
+	if !(title.X < count.X && count.X < search.X && search.X+search.W <= list.X && list.X < import_.X) {
+		t.Errorf("toolbar order mismatch: title=%+v count=%+v search=%+v list=%+v import=%+v",
+			title, count, search, list, import_)
+	}
+	// Right-hand inspector displays metadata and Processing actions for the
+	// selected item, and Open enters playback.
+	for _, want := range []string{"Info", "Processing", "Format"} {
+		if !tt.HasText(want) {
+			t.Errorf("library inspector missing %q: %q", want, tt.Texts())
 		}
 	}
-	if records != 1 {
-		t.Errorf("Record shows %d times, not only in the rail: %q", records, tt.Texts())
+	if err := tt.Click("Open"); err != nil {
+		t.Fatalf("inspector Open action failed: %v", err)
 	}
-	// The list/grid switch and Import sit right of the search, the count at
-	// the far right.
-	list, _ := tt.Find("List view")
-	import_, ok := tt.Find("Add a media file to the library")
-	count, countOK := tt.Find("1 item")
-	if !ok || !countOK {
-		t.Fatalf("the toolbar has no Import or count: %q", tt.Texts())
-	}
-	if !(search.X+search.W <= list.X && list.X < import_.X && import_.X+import_.W < count.X) {
-		t.Errorf("the toolbar is not search, switch, Import, then the count: %+v %+v %+v %+v", search, list, import_, count)
-	}
-	if right := float32(WideWidth) - (count.X + count.W); right > 40 {
-		t.Errorf("the count is not at the far right: %v from the edge", right)
+	tt.Frame()
+	if a.sel == 0 {
+		t.Error("clicking Open in library inspector did not open playback")
 	}
 }
 
 // An item page: the media list has no New Recording button, the header closes
-// on the right, and under the player each speaker has a timeline whose name
-// edits in place.
+// on the right, and transcripts show timestamps only without speaker timelines.
 func TestItemPageSpeakersAndClose(t *testing.T) {
 	a, id := newTestApp(t)
 	a.openDetail(id)
@@ -127,18 +124,14 @@ func TestItemPageSpeakersAndClose(t *testing.T) {
 	if !ok || closeButton.X < title.X+title.W {
 		t.Fatalf("the close button is not right of the title: %+v %+v", closeButton, title)
 	}
-	track, ok := tt.Find("Speaker 1 speaking")
-	play, _ := tt.Find("Play")
-	if !ok || track.Y < play.Y || track.W < 200 {
-		t.Fatalf("no speaker timeline under the player: %+v %q", track, tt.Texts())
+	if _, ok := tt.Find("Speaker 1 speaking"); ok {
+		t.Errorf("speaker timeline should not be shown under the player: %q", tt.Texts())
 	}
-	if got := talkersOf([]asr.Segment{
-		{StartMs: 0, EndMs: 1000, Speaker: 0},
-		{StartMs: 1000, EndMs: 5000, Speaker: 1},
-		{StartMs: 5000, EndMs: 6000, Speaker: 0},
-		{StartMs: 6000, EndMs: 7000, Speaker: -1},
-	}); len(got) != 2 || got[0].id != 1 || got[1].total != 2000 || len(got[1].turns) != 2 {
-		t.Fatalf("talkers = %+v", got)
+	if tt.HasText("Speaker 1") {
+		t.Errorf("transcript lines should show timestamps only, not Speaker 1: %q", tt.Texts())
+	}
+	if !tt.HasText("0:00") || !tt.HasText("0:02") {
+		t.Errorf("transcript lines missing timestamps: %q", tt.Texts())
 	}
 }
 
@@ -163,11 +156,26 @@ func TestItemPageAlignsThePlayer(t *testing.T) {
 		if player.Y != card.Y {
 			t.Errorf("%dx%d: the player's top is at y=%v, the card's at y=%v", size[0], size[1], player.Y, card.Y)
 		}
-		// The speakers sit in their own bordered card under the player, down
-		// to the document card's bottom; search and export always show.
-		speakers, ok := tt.Find("Speaking time")
-		if !ok || speakers.Y < player.Y+player.H || speakers.Y+speakers.H != card.Y+card.H {
-			t.Errorf("%dx%d: the speakers' card %+v is not under the player down to the document card %+v", size[0], size[1], speakers, card)
+		if _, ok := tt.Find("Speaking time"); ok {
+			t.Errorf("%dx%d: Speaking time card should be removed", size[0], size[1])
+		}
+		if tl, ok := tt.Find("Scrub waveform"); !ok || tl.Y < player.Y+player.H {
+			t.Errorf("%dx%d: waveform timeline %+v is not under the player %+v", size[0], size[1], tl, player)
+		}
+		// Clicking a numbered timeline segment switches to Transcript, seeks
+		// playback, and scrolls the transcript row into view immediately.
+		if size[0] == WideWidth && len(a.segs) >= 2 {
+			a.tab = tabSummary
+			tt.Frame()
+			if err := tt.Click("2"); err != nil {
+				t.Fatalf("failed to click timeline segment 2: %v", err)
+			}
+			if a.tab != tabTranscript || a.scrollToSegID != 0 {
+				t.Errorf("clicking segment 2 left tab=%d scrollToSegID=%d, want tabTranscript & 0 (consumed)", a.tab, a.scrollToSegID)
+			}
+			if got := a.playback.seekSeconds; got != float64(a.segs[1].StartMs)/1000 {
+				t.Errorf("clicking segment 2 sought to %v s, want %v s", got, float64(a.segs[1].StartMs)/1000)
+			}
 		}
 		for _, label := range []string{"Search the subtitles", "Export the transcript"} {
 			if _, ok := tt.Find(label); !ok {
@@ -196,37 +204,5 @@ func TestTranscribeAgainBesideTheLineCount(t *testing.T) {
 	lines, linesOK := tt.Find("2 lines")
 	if !ok || !linesOK || again.X+again.W > lines.X || again.Y+again.H < lines.Y || again.Y > lines.Y+lines.H {
 		t.Fatalf("Transcribe again is not left of the line count: %+v %+v %q", again, lines, tt.Texts())
-	}
-}
-
-// A speaker renamed from the transcript keeps the name when the recording is
-// opened again. The fixture was transcribed without the diarization models,
-// so its one speaker is no library voice: the name is the recording's own.
-func TestRenamedSpeakerSurvivesReopening(t *testing.T) {
-	a, id := newTestApp(t)
-	tt := ui.NewTester(a.view, 1100, 720)
-	tt.Frame()
-	a.openDetail(id)
-	waitUntil(t, tt, "the transcript did not open", func() bool { return tt.HasText("first line") })
-	waitUntil(t, tt, "the speaker is not shown", func() bool { _, ok := tt.Find("Rename speaker"); return ok })
-	if err := tt.Click("Rename speaker"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Frame()
-	a.editText = "Ana Ruiz"
-	tt.Frame()
-	tt.Key(0, ui.KeyEnter)
-	waitUntil(t, tt, "the rename was not applied", func() bool { return a.transcript.SpeakerNames[0] == "Ana Ruiz" })
-
-	a.closeDetail()
-	tt.Frame()
-	a.openDetail(id)
-	waitUntil(t, tt, "the transcript did not open again", func() bool { return a.trLoaded && tt.HasText("first line") })
-	if got := a.transcript.SpeakerNames[0]; got != "Ana Ruiz" {
-		t.Fatalf("opened again, the speaker is %q: %q", got, tt.Texts())
-	}
-	if !tt.HasText("Ana Ruiz") {
-		t.Errorf("the transcript does not show the name: %q", tt.Texts())
 	}
 }

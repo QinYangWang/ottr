@@ -7,9 +7,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"ottr/internal/providers"
 )
@@ -93,7 +97,7 @@ func TestOnlyAIProvidersTakeThePrompt(t *testing.T) {
 	if _, err := trSvc.TranslateTexts(context.Background(), []string{"你好"}, "zh", "en"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, body := index.last(); strings.Contains(userPrompt(t, body), "CUSTOM") || !strings.HasPrefix(userPrompt(t, body), "Translate the following subtitles from zh to en.") {
+	if _, _, body := index.last(); strings.Contains(userPrompt(t, body), "CUSTOM") || !strings.HasPrefix(userPrompt(t, body), "Translate the following subtitles from Simplified Chinese to English.") {
 		t.Errorf("Index-Translate was asked: %q", userPrompt(t, body))
 	}
 	if _, _, body := index.last(); strings.Contains(body, "reasoning_effort") {
@@ -111,8 +115,11 @@ func TestOnlyAIProvidersTakeThePrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	url, header, body := ai.last()
-	if url != "/v1/chat/completions" || header.Get("Authorization") != "Bearer sk-mine" || !strings.HasPrefix(userPrompt(t, body), "CUSTOM zh to en.") {
+	if url != "/v1/chat/completions" || header.Get("Authorization") != "Bearer sk-mine" || !strings.HasPrefix(userPrompt(t, body), "CUSTOM Simplified Chinese to English.") {
 		t.Errorf("the AI provider was asked at %s with %q: %q", url, header.Get("Authorization"), userPrompt(t, body))
+	}
+	if !strings.Contains(body, "Translate every numbered line faithfully into English") {
+		t.Errorf("system prompt did not enforce target language: %s", body)
 	}
 	if !strings.Contains(body, `"reasoning_effort":"high"`) {
 		t.Errorf("the AI provider was not asked to think as it was saved: %s", body)
@@ -471,5 +478,113 @@ func TestOpenAICompatibleHTMLResponsesReportClearErrors(t *testing.T) {
 		Translate(context.Background(), []string{"Hi"}, "en", "zh")
 	if err == nil || !strings.Contains(err.Error(), "HTML instead of JSON") || strings.Contains(err.Error(), "invalid character '<'") {
 		t.Errorf("expected HTML-instead-of-JSON error, got: %v", err)
+	}
+}
+
+func TestOpenAICompatibleTranslatesChunksConcurrently(t *testing.T) {
+	var active, peak atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cur := active.Add(1)
+		for {
+			prev := peak.Load()
+			if cur <= prev || peak.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		time.Sleep(40 * time.Millisecond)
+		defer active.Add(-1)
+		body, _ := io.ReadAll(r.Body)
+		prompt := userPrompt(t, string(body))
+		var out []string
+		for _, line := range strings.Split(prompt, "\n") {
+			line = strings.TrimSpace(line)
+			if len(line) > 0 && line[0] >= '1' && line[0] <= '9' && strings.Contains(line, ". ") {
+				parts := strings.SplitN(line, ". ", 2)
+				out = append(out, parts[0]+". T:"+parts[1])
+			}
+		}
+		resp, _ := json.Marshal(map[string]any{
+			"choices": []map[string]any{
+				{"message": map[string]any{"content": strings.Join(out, "\n")}},
+			},
+		})
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(resp)
+	}))
+	defer srv.Close()
+
+	tr := NewOpenAICompatibleTranslator(srv.URL+"/v1", "", IndexModel, DefaultPrompt)
+	tr.index = true
+	texts := make([]string, 30)
+	for i := range texts {
+		texts[i] = "seg-" + string(rune('A'+i%26))
+	}
+	got, err := tr.Translate(context.Background(), texts, "en", "zh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if peak.Load() < 2 {
+		t.Errorf("expected concurrent chunk translation (peak >= 2), got peak=%d", peak.Load())
+	}
+	if len(got) != 30 || got[0] != "T:seg-A" || got[29] != "T:seg-D" {
+		t.Errorf("unexpected ordered output: len=%d first=%q last=%q", len(got), got[0], got[len(got)-1])
+	}
+}
+
+func TestParseNumberedTranslationsFallbacks(t *testing.T) {
+	if got := parseNumberedTranslations("你好，世界", 1); len(got) != 1 || got[0] != "你好，世界" {
+		t.Errorf("unnumbered single-line fallback failed: %q", got)
+	}
+	if got := parseNumberedTranslations("1) 第一行\n2、第二行", 2); len(got) != 2 || got[0] != "第一行" || got[1] != "第二行" {
+		t.Errorf("alternate numbering failed: %q", got)
+	}
+	if got := stripThinkTags("<think>internal reasoning</think>\n1. 你好"); strings.TrimSpace(got) != "1. 你好" {
+		t.Errorf("stripThinkTags failed: %q", got)
+	}
+}
+
+func TestLocalTranslationModelsAndPIDTracking(t *testing.T) {
+	trSvc, _, _ := setupTestTranslate(t)
+	modelsDir := t.TempDir()
+	binDir := t.TempDir()
+	trSvc.SetDirs(modelsDir, binDir)
+
+	if _, ok := trSvc.ActiveLocalModel(); ok {
+		t.Fatal("expected no active local model in empty dir")
+	}
+	// Simulate an installed HY-MT2 Q4_K_M GGUF model.
+	modelDir := filepath.Join(modelsDir, "hy-mt2-1.8b-q4_k_m")
+	if err := os.MkdirAll(modelDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(modelDir, "Hy-MT2-1.8B-Q4_K_M.gguf"), []byte("gguf"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	offer, ok := trSvc.ActiveLocalModel()
+	if !ok || offer.ID != "hy-mt2-1.8b-q4_k_m" {
+		t.Fatalf("ActiveLocalModel = %+v, %v", offer, ok)
+	}
+	cfg, err := trSvc.UseLocalModel(offer.ID)
+	if err != nil || cfg.Provider != ProviderLocal || cfg.LocalModel != offer.ID {
+		t.Fatalf("UseLocalModel = %+v, %v", cfg, err)
+	}
+	if trSvc.InUse() != ProviderLocal {
+		t.Errorf("InUse = %q, want %q", trSvc.InUse(), ProviderLocal)
+	}
+
+	drop := trSvc.TrackWorkerPID(4321)
+	if pids := trSvc.WorkerPIDs(); len(pids) != 1 || pids[0] != 4321 {
+		t.Fatalf("WorkerPIDs = %v, want [4321]", pids)
+	}
+	drop()
+	if pids := trSvc.WorkerPIDs(); len(pids) != 0 {
+		t.Fatalf("after drop WorkerPIDs = %v, want empty", pids)
+	}
+
+	if err := trSvc.DeleteLocalModel(offer.ID); err != nil {
+		t.Fatal(err)
+	}
+	if trSvc.InUse() != ProviderIndex {
+		t.Errorf("deleting active local model left InUse=%q, want %q", trSvc.InUse(), ProviderIndex)
 	}
 }

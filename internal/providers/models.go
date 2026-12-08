@@ -24,6 +24,12 @@ type modelList struct {
 // sent as a bearer token when the provider has one. An endpoint that answers
 // without a data array gets an error.
 func ListModels(ctx context.Context, baseURL, apiKey string) ([]string, error) {
+	return ListModelsWithHeaders(ctx, baseURL, apiKey, nil)
+}
+
+// ListModelsWithHeaders is ListModels with optional custom HTTP headers merged
+// over any catalog preset defaults for baseURL.
+func ListModelsWithHeaders(ctx context.Context, baseURL, apiKey string, headers map[string]string) ([]string, error) {
 	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if base == "" {
 		return nil, errors.New("the provider has no address")
@@ -34,6 +40,9 @@ func ListModels(ctx context.Context, baseURL, apiKey string) ([]string, error) {
 	}
 	if apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
+	for k, v := range ResolvedHeaders(base, headers) {
+		req.Header.Set(k, v)
 	}
 	client := &http.Client{Timeout: 15 * time.Second}
 	resp, err := client.Do(req)

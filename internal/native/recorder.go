@@ -129,7 +129,7 @@ func (a *App) liveLanguageSelect(c *ui.Context, t *ui.Theme) {
 	for i, name := range names {
 		options[i] = kit.SelectOption[string]{Value: name, Label: name}
 	}
-	kit.Select(c, t, &lang, options, kit.SelectStyle{Name: a.tr("Spoken language"), Width: 150, Icon: iconCaptionLang, Bare: true}, func(choice string) {
+	kit.Select(c, t, &lang, options, kit.SelectStyle{Name: a.tr("Spoken language"), Width: 120, Icon: iconCaptionLang, Bare: true}, func(choice string) {
 		for i, name := range names {
 			if name == choice && codes[i] != a.defaultLanguage {
 				a.setDefaultLanguage(codes[i], nil)
@@ -214,21 +214,28 @@ func (a *App) restartLiveTranslation() {
 	if !a.liveTranslate {
 		return
 	}
-	a.translateLiveBacklog()
+	a.pumpLiveTranslation()
 }
 
-// resetLiveTranslation forgets translated lines and drops results still in
-// flight: a different switch state or language makes them stale.
+// resetLiveTranslation forgets translated lines, cancels requests still in
+// flight, and bumps the generation so stale results are dropped.
 func (a *App) resetLiveTranslation() {
+	if a.liveTransCancel != nil {
+		a.liveTransCancel()
+		a.liveTransCancel = nil
+	}
+	a.liveTransCtx = nil
 	a.liveTransGen++
 	a.liveTrans = nil
 	a.liveTransBusy = nil
+	a.liveTransFailed = nil
+	a.liveTransInFlight = 0
 	a.liveTransErr = ""
 	a.liveTransPaused = false
 }
 
-// pauseLiveTranslation holds new lines for liveLimitedPause, then sends the
-// final lines that went untranslated meanwhile; a reset since drops it.
+// pauseLiveTranslation holds new lines for liveLimitedPause, then resumes
+// scheduling pending final lines; a reset since drops it.
 func (a *App) pauseLiveTranslation(gen int64) {
 	if a.liveTransPaused {
 		return
@@ -240,89 +247,192 @@ func (a *App) pauseLiveTranslation(gen int64) {
 				return
 			}
 			a.liveTransPaused, a.liveTransErr = false, ""
-			a.translateLiveBacklog()
+			a.pumpLiveTranslation()
 		})
 	})
 }
 
-// translateLiveBacklog sends the final lines that have no translation yet.
-func (a *App) translateLiveBacklog() {
-	for _, line := range a.late {
-		if line.final {
-			a.translateLiveLine(line.utterance, line.text)
-		}
-	}
-}
-
-// liveLineDeadline is how long a live line's translation may take before it
+// liveLineDeadline is how long a live translation batch may take before it
 // is given up: a line late by more is past, and a request that hangs would
 // leave it translating for good. liveLimitedPause is how long lines wait
 // after the translator says too many requests (429). Variables so tests can
 // shorten them.
 var (
 	liveLineDeadline = 10 * time.Second
-	liveLimitedPause = 30 * time.Second
+	liveLimitedPause = 15 * time.Second
 )
 
-// translateLiveLine translates one finalized line into trLang. Lines still
-// being spoken are not sent, so each utterance costs one request; while the
-// translator has asked to slow down, final lines wait, and are sent when the
-// pause ends (translateLiveBacklog).
-func (a *App) translateLiveLine(utterance int64, text string) {
-	send := a.liveTranslator
-	if send == nil && a.Trans != nil {
-		send = a.Trans.TranslateLive
+const (
+	liveTransMaxConcurrent = 2
+	liveTransMaxBatch      = 6
+)
+
+type liveTransItem struct {
+	utterance int64
+	text      string
+}
+
+func (a *App) liveSendFunc() func(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
+	if a.liveTranslator != nil {
+		return a.liveTranslator
 	}
-	if !a.liveTranslate || send == nil || strings.TrimSpace(text) == "" {
+	if a.Trans != nil {
+		return a.Trans.TranslateLive
+	}
+	return nil
+}
+
+func (a *App) needsLiveTranslation(line liveLine) bool {
+	if !line.final || strings.TrimSpace(line.text) == "" {
+		return false
+	}
+	if prev, ok := a.liveTrans[line.utterance]; ok && prev.translated != "" && prev.text == line.text {
+		return false
+	}
+	if a.liveTransBusy[line.utterance] {
+		return false
+	}
+	if failed, ok := a.liveTransFailed[line.utterance]; ok && failed == line.text {
+		return false
+	}
+	return true
+}
+
+// nextLiveTransBatch selects the highest-priority untranslated final lines,
+// scanning newest-first so lines currently visible on screen are translated
+// immediately when translation is enabled mid-session. In overlay-only Live
+// Subtitles mode, only the visible lines (subtitleShown) are considered so
+// historical off-screen lines never stall live subtitles.
+func (a *App) nextLiveTransBatch() []liveTransItem {
+	overlayOnly := a.subtitling && !a.recording
+	var batch []liveTransItem
+	seenVisible := 0
+	for i := len(a.late) - 1; i >= 0 && len(batch) < liveTransMaxBatch; i-- {
+		line := a.late[i]
+		if stripPunctAndSpace(line.text) == "" {
+			continue
+		}
+		if overlayOnly {
+			// Skip filler interjections so a single "嗯"/"うん" neither steals
+			// a visible slot nor prevents a real sentence from being translated.
+			if isFillerUtterance(line.text) {
+				continue
+			}
+			seenVisible++
+			if seenVisible > subtitleShown {
+				break
+			}
+		}
+		if a.needsLiveTranslation(line) {
+			batch = append(batch, liveTransItem{utterance: line.utterance, text: line.text})
+		}
+	}
+	// Reverse into chronological order so the translator sees natural flow.
+	for i, j := 0, len(batch)-1; i < j; i, j = i+1, j-1 {
+		batch[i], batch[j] = batch[j], batch[i]
+	}
+	return batch
+}
+
+// pumpLiveTranslation fills up to liveTransMaxConcurrent in-flight requests
+// with newest-first batches of untranslated final lines.
+func (a *App) pumpLiveTranslation() {
+	send := a.liveSendFunc()
+	if !a.liveTranslate || send == nil || a.liveTransPaused {
 		return
 	}
-	if prev, ok := a.liveTrans[utterance]; ok && prev.translated != "" && prev.text == text {
-		return
+	if a.liveTransCtx == nil {
+		a.liveTransCtx, a.liveTransCancel = context.WithCancel(context.Background())
 	}
-	if a.liveTransBusy[utterance] || a.liveTransPaused {
-		return
+	for a.liveTransInFlight < liveTransMaxConcurrent {
+		batch := a.nextLiveTransBatch()
+		if len(batch) == 0 {
+			return
+		}
+		a.dispatchLiveBatch(send, batch)
 	}
+}
+
+func (a *App) dispatchLiveBatch(
+	send func(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error),
+	batch []liveTransItem,
+) {
 	if a.liveTransBusy == nil {
 		a.liveTransBusy = map[int64]bool{}
 	}
-	a.liveTransBusy[utterance] = true
-
-	gen, lang, source := a.liveTransGen, a.trLang, a.lang
+	texts := make([]string, len(batch))
+	for i, item := range batch {
+		a.liveTransBusy[item.utterance] = true
+		texts[i] = item.text
+	}
+	a.liveTransInFlight++
+	gen, lang, source, parentCtx := a.liveTransGen, a.trLang, a.lang, a.liveTransCtx
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), liveLineDeadline)
+		ctx, cancel := context.WithTimeout(parentCtx, liveLineDeadline)
 		defer cancel()
-		out, err := send(ctx, []string{text}, source, lang)
+		out, err := send(ctx, texts, source, lang)
 		a.update(func() {
-			delete(a.liveTransBusy, utterance)
+			for _, item := range batch {
+				delete(a.liveTransBusy, item.utterance)
+			}
 			if gen != a.liveTransGen {
 				return
 			}
+			if a.liveTransInFlight > 0 {
+				a.liveTransInFlight--
+			}
+			markFailed := func() {
+				if a.liveTransFailed == nil {
+					a.liveTransFailed = map[int64]string{}
+				}
+				for _, item := range batch {
+					a.liveTransFailed[item.utterance] = item.text
+				}
+			}
 			switch {
+			case errors.Is(err, context.Canceled):
+				return
 			case errors.Is(err, providers.ErrLimited):
-				a.liveTransErr = a.tr("The translator asks to slow down. Lines wait 30 seconds.")
+				a.liveTransErr = a.tr("The translator asks to slow down. Lines wait 15 seconds.")
+				a.logEvent("error", "translate: rate limited (429)")
 				a.pauseLiveTranslation(gen)
 				return
 			case errors.Is(err, context.DeadlineExceeded):
 				a.liveTransErr = a.tr("The translator didn't answer in time.")
+				a.logEvent("error", "translate: timeout")
+				markFailed()
+				a.pumpLiveTranslation()
 				return
 			case errors.Is(err, translate.ErrEmpty):
 				a.liveTransErr = a.tr("The translator answered with no text.")
+				a.logEvent("error", "translate: empty response")
+				markFailed()
+				a.pumpLiveTranslation()
 				return
 			case err != nil:
 				a.liveTransErr = err.Error()
+				a.logEvent("error", "translate: "+err.Error())
+				markFailed()
+				a.pumpLiveTranslation()
 				return
 			}
-			if len(out) == 0 || strings.TrimSpace(out[0]) == "" {
-				return
-			}
-			a.liveTransErr = ""
 			if a.liveTrans == nil {
 				a.liveTrans = map[int64]liveTranslation{}
 			}
-			a.liveTrans[utterance] = liveTranslation{text: text, translated: out[0]}
-			if i := a.liveIndex(utterance); i >= 0 && a.late[i].final && a.late[i].text != text {
-				a.translateLiveLine(utterance, a.late[i].text)
+			saved := 0
+			for i, item := range batch {
+				if i < len(out) && strings.TrimSpace(out[i]) != "" {
+					a.liveTrans[item.utterance] = liveTranslation{text: item.text, translated: out[i]}
+					delete(a.liveTransFailed, item.utterance)
+					saved++
+				}
 			}
+			if saved > 0 {
+				a.liveTransErr = ""
+			} else {
+				markFailed()
+			}
+			a.pumpLiveTranslation()
 		})
 	}()
 }

@@ -164,6 +164,8 @@ type Chat struct {
 	Body     any    // the request without thinking: model, messages, temperature
 	// UserAgent replaces Go's for a service that wants its own clients'.
 	UserAgent string
+	// Headers are custom HTTP headers merged over any preset defaults.
+	Headers map[string]string
 }
 
 // ErrLimited is a provider answering 429: too many requests for now.
@@ -238,11 +240,14 @@ func post(ctx context.Context, r Chat, fields map[string]any) (int, string, []by
 		return 0, "", nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if r.UserAgent != "" {
-		req.Header.Set("User-Agent", r.UserAgent)
-	}
 	if r.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+r.APIKey)
+	}
+	for k, v := range ResolvedHeaders(r.BaseURL, r.Headers) {
+		req.Header.Set(k, v)
+	}
+	if r.UserAgent != "" {
+		req.Header.Set("User-Agent", r.UserAgent)
 	}
 	resp, err := r.Client.Do(req)
 	if err != nil {
