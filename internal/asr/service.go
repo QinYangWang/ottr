@@ -77,6 +77,11 @@ func (s *Service) setLibPath(path string) {
 	s.livePool.setLibPath(path)
 }
 
+func (s *Service) setCrispASRPath(path string) {
+	s.pool.setCrispASRPath(path)
+	s.livePool.setCrispASRPath(path)
+}
+
 // Open connects the service to the database.
 func (s *Service) Open(db *sql.DB) {
 	s.mu.Lock()
@@ -255,11 +260,14 @@ func (s *Service) prepare(mediaID int64, lang string) (recognition, error) {
 	if !m.HasAudio {
 		return recognition{}, errors.New("this media file has no audio stream to transcribe")
 	}
-	libPath, err := s.readyLib()
-	if err != nil {
+	if _, err := s.readyLib(); err != nil {
 		return recognition{}, err
 	}
 	mdl, err := s.models.FindASRModel()
+	if err != nil {
+		return recognition{}, err
+	}
+	libPath, err := s.readyFor(*mdl)
 	if err != nil {
 		return recognition{}, err
 	}
@@ -287,7 +295,7 @@ func (s *Service) recognize(ctx context.Context, r recognition, progress func(fl
 	// offline recognizer so two copies of ONNX Runtime never overlap in RAM.
 	s.livePool.freeIfIdle()
 	_, _, diarErr := s.models.DiarizationModels()
-	hasDiarization := diarErr == nil
+	hasDiarization := diarErr == nil && r.libPath != ""
 
 	var segments []Segment
 	if !hasDiarization {

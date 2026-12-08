@@ -51,7 +51,9 @@ type recognizers struct {
 	dir         string
 	lang        string
 	libPath     string
+	crispPath   string
 	worker      *workerClient
+	crisp       *crispasrClient
 	rec         *native.OfflineRecognizer
 	used        int
 	idle        *time.Timer
@@ -79,6 +81,12 @@ func (p *recognizers) setLibPath(path string) {
 	p.mu.Unlock()
 }
 
+func (p *recognizers) setCrispASRPath(path string) {
+	p.mu.Lock()
+	p.crispPath = path
+	p.mu.Unlock()
+}
+
 func (p *recognizers) effectiveLibPathLocked() string {
 	if p.libPath != "" {
 		return p.libPath
@@ -98,6 +106,46 @@ func (p *recognizers) borrow(mdl models.ASRModel, lang string) (recognizer, func
 		p.idle = nil
 	}
 	cfgLang := recognizerLanguage(mdl.Kind, lang)
+	if mdl.IsCrispASR() {
+		// Release any resident sherpa worker/recognizer so both engines never overlap in RAM.
+		if p.worker != nil {
+			p.worker.close()
+			p.worker = nil
+		}
+		if p.rec != nil {
+			p.rec.Destroy()
+			p.rec = nil
+		}
+		if p.crisp != nil && (!p.crisp.alive() || p.crisp.backend != mdl.Backend) {
+			p.crisp.close()
+			p.crisp, p.dir, p.lang = nil, "", ""
+		}
+		if p.crisp == nil {
+			c, err := startCrispASR(p.crispPath, mdl, p.numThreads())
+			if err != nil {
+				return nil, nil, err
+			}
+			p.crisp, p.dir, p.lang = c, mdl.Dir, cfgLang
+		} else if p.dir != mdl.Dir {
+			if err := p.crisp.loadModel(mdl); err != nil {
+				p.crisp.close()
+				c, startErr := startCrispASR(p.crispPath, mdl, p.numThreads())
+				if startErr != nil {
+					p.crisp, p.dir, p.lang = nil, "", ""
+					return nil, nil, startErr
+				}
+				p.crisp = c
+			}
+			p.dir, p.lang = mdl.Dir, cfgLang
+		}
+		p.used++
+		c := p.crisp
+		return c, p.giveBack, nil
+	}
+	if p.crisp != nil {
+		p.crisp.close()
+		p.crisp, p.dir, p.lang = nil, "", ""
+	}
 	if libPath := p.effectiveLibPathLocked(); workerSupported.Load() && libPath != "" {
 		if p.worker != nil && !p.worker.alive() {
 			p.worker.close()
@@ -166,10 +214,13 @@ func (p *recognizers) openVAD(vadPath string) voiceDetector {
 	return &inProcessVAD{vad: v, windowSize: liveWindow}
 }
 
-// workerPID reports the active worker subprocess PID, or 0 when none is running.
+// workerPID reports the active worker or sidecar subprocess PID, or 0 when none is running.
 func (p *recognizers) workerPID() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.crisp != nil && p.crisp.alive() {
+		return p.crisp.pid()
+	}
 	if p.worker == nil || !p.worker.alive() {
 		return 0
 	}
@@ -177,12 +228,12 @@ func (p *recognizers) workerPID() int {
 }
 
 // giveBack ends one borrow, and starts the clock that frees the model (and
-// exits the worker subprocess) when nothing has asked for it for a while.
+// exits the worker or sidecar subprocess) when nothing has asked for it for a while.
 func (p *recognizers) giveBack() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.used--
-	if p.used <= 0 && (p.worker != nil || p.rec != nil) && p.idle == nil {
+	if p.used <= 0 && (p.worker != nil || p.crisp != nil || p.rec != nil) && p.idle == nil {
 		p.idle = time.AfterFunc(p.timeout(), p.freeIfIdle)
 	}
 }
@@ -194,30 +245,36 @@ func (p *recognizers) freeIfIdle() {
 		p.mu.Unlock()
 		return
 	}
-	w, rec := p.worker, p.rec
-	p.worker, p.rec, p.dir, p.lang = nil, nil, "", ""
+	w, c, rec := p.worker, p.crisp, p.rec
+	p.worker, p.crisp, p.rec, p.dir, p.lang = nil, nil, nil, "", ""
 	p.mu.Unlock()
 	if w != nil {
 		w.close()
+	}
+	if c != nil {
+		c.close()
 	}
 	if rec != nil {
 		rec.Destroy()
 	}
 }
 
-// release frees what the pool holds, terminating any worker subprocess so all
-// native memory is returned to the operating system immediately.
+// release frees what the pool holds, terminating any worker or sidecar subprocess
+// so all native memory is returned to the operating system immediately.
 func (p *recognizers) release() {
 	p.mu.Lock()
 	if p.idle != nil {
 		p.idle.Stop()
 		p.idle = nil
 	}
-	w, rec := p.worker, p.rec
-	p.worker, p.rec, p.dir, p.lang = nil, nil, "", ""
+	w, c, rec := p.worker, p.crisp, p.rec
+	p.worker, p.crisp, p.rec, p.dir, p.lang = nil, nil, nil, "", ""
 	p.mu.Unlock()
 	if w != nil {
 		w.close()
+	}
+	if c != nil {
+		c.close()
 	}
 	if rec != nil {
 		rec.Destroy()

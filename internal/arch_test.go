@@ -154,14 +154,16 @@ func recvTypeName(expr ast.Expr) string {
 	}
 }
 
-// TestArchNoExternalMediaExec enforces ADR-0002 and ADR-0003: no external
-// media program is spawned; os/exec is restricted to the ASR worker self-reexec.
+// TestArchNoExternalMediaExec enforces ADR-0002, ADR-0003 and ADR-0005: no
+// external media program is spawned; os/exec is restricted to the ASR worker
+// self-reexec and the optional CrispASR HTTP sidecar.
 func TestArchNoExternalMediaExec(t *testing.T) {
 	root := repoRoot(t)
 	allowed := map[string]bool{
 		"internal/asr/worker_client.go":           true,
 		"internal/asr/worker_priority_other.go":   true,
 		"internal/asr/worker_priority_windows.go": true,
+		"internal/asr/crispasr_client.go":         true,
 	}
 	fset := token.NewFileSet()
 	for _, f := range walkGoFiles(t, root, false) {
