@@ -26,23 +26,6 @@ func offlineBatchSize(kind string) int {
 	return 1
 }
 
-// offlineBatchSizeFor returns the batch size for mdl. CrispASR's HTTP server
-// serializes inference per instance, so sending one piece per request avoids
-// unnecessary buffering while keeping latency low.
-func offlineBatchSizeFor(mdl models.ASRModel) int {
-	if mdl.IsCrispASR() {
-		return 1
-	}
-	return offlineBatchSize(mdl.Kind)
-}
-
-func decodeLanguage(mdl models.ASRModel, lang string) string {
-	if mdl.IsCrispASR() {
-		return NormalizeLanguage(lang)
-	}
-	return streamLanguage(mdl.Kind, lang)
-}
-
 // recognizeWav runs a WAV file through the selected offline model family.
 func recognizeWav(ctx context.Context, mdl models.ASRModel, wavPath string) ([]Segment, error) {
 	if err := ctx.Err(); err != nil {
@@ -73,7 +56,7 @@ func recognizeOffline(ctx context.Context, pool *recognizers, mdl models.ASRMode
 		return nil, fmt.Errorf("sherpa-onnx could not load the offline model in %s: %w", mdl.Dir, err)
 	}
 	defer give()
-	optLang := decodeLanguage(mdl, lang)
+	optLang := streamLanguage(mdl.Kind, lang)
 	// Pieces cut at pauses (pieces.go); a file not at 16 kHz, which the
 	// voice detector does not take, in 30 s ones as before.
 	var spans []span
@@ -90,7 +73,7 @@ func recognizeOffline(ctx context.Context, pool *recognizers, mdl models.ASRMode
 			spans = append(spans, span{start, min(start+rate*30, len(samples))})
 		}
 	}
-	batchSize := offlineBatchSizeFor(mdl)
+	batchSize := offlineBatchSize(mdl.Kind)
 	retrySparse := mdl.Kind == models.KindQwen3ASR
 	lengthSorted := batchSize > 1 && len(spans) > batchSize
 	totalSpeech := 0
@@ -183,13 +166,13 @@ func recognizePCMStream(ctx context.Context, pool *recognizers, mdl models.ASRMo
 		return nil, fmt.Errorf("sherpa-onnx could not load the offline model in %s: %w", mdl.Dir, err)
 	}
 	defer give()
-	optLang := decodeLanguage(mdl, lang)
+	optLang := streamLanguage(mdl.Kind, lang)
 
 	cutter := newPieceCutterWithVAD(pool.openVAD(vad))
 	defer cutter.close()
 
 	const rate = 16000
-	batchSize := offlineBatchSizeFor(mdl)
+	batchSize := offlineBatchSize(mdl.Kind)
 	retrySparse := mdl.Kind == models.KindQwen3ASR
 	pending := make([]audioPiece, 0, batchSize)
 	var segments []Segment

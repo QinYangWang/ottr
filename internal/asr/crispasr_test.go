@@ -4,168 +4,122 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"compress/gzip"
-	"context"
-	"encoding/json"
-	"math"
-	"net/http"
-	"net/http/httptest"
+	"encoding/binary"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"ottr/internal/models"
 )
 
-func TestEncodePCM16WAVRoundTrip(t *testing.T) {
+func TestEncodePCM16LE(t *testing.T) {
 	in := []float32{0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5}
-	wav := encodePCM16WAV(16000, in)
-	p := filepath.Join(t.TempDir(), "test.wav")
-	if err := os.WriteFile(p, wav, 0o644); err != nil {
-		t.Fatal(err)
+	raw := encodePCM16LE(in)
+	if len(raw) != len(in)*2 {
+		t.Fatalf("len = %d, want %d", len(raw), len(in)*2)
 	}
-	got, rate, err := readWav(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rate != 16000 {
-		t.Fatalf("rate = %d, want 16000", rate)
-	}
-	if len(got) != len(in) {
-		t.Fatalf("len = %d, want %d", len(got), len(in))
-	}
-	want := []float32{0, 0.5, -0.5, 1.0, -1.0, 1.0, -1.0}
-	for i := range want {
-		if math.Abs(float64(got[i]-want[i])) > 0.001 {
-			t.Errorf("sample[%d] = %v, want %v", i, got[i], want[i])
+	want := []int16{0, 16384, -16384, 32767, -32767, 32767, -32767}
+	for i, w := range want {
+		got := int16(binary.LittleEndian.Uint16(raw[i*2:]))
+		if got != w {
+			t.Errorf("sample[%d] = %d, want %d", i, got, w)
 		}
 	}
 }
 
-func TestCrispASRClientDecodeBatchAndLoad(t *testing.T) {
-	var gotLang, gotModel string
-	var calls int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/inference":
-			calls++
-			if err := r.ParseMultipartForm(4 << 20); err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			gotLang = r.FormValue("language")
-			f, _, err := r.FormFile("file")
-			if err != nil {
-				http.Error(w, "missing file", http.StatusBadRequest)
-				return
-			}
-			f.Close()
-			resp := crispasrInferenceResp{
-				Backend:  "sensevoice",
-				Duration: 1.0,
-				Text:     "你好世界",
-				Segments: []crispasrSegment{
-					{
-						T0:   0,
-						T1:   1000,
-						Text: "你好世界",
-						Tokens: []crispasrToken{
-							{Text: "你好", T0: 100, T1: 500},
-							{Text: "世界", T0: 500, T1: 900},
-						},
-					},
-				},
-			}
-			_ = json.NewEncoder(w).Encode(resp)
-		case "/load":
-			if err := r.ParseMultipartForm(1 << 20); err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			gotModel = r.FormValue("model")
-			_, _ = w.Write([]byte(`{"status":"ok"}`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-
-	client := newCrispASRClientForURL(srv.URL)
-	results, err := client.DecodeBatch(16000, "zh", [][]float32{
-		make([]float32, 1600),
-		make([]float32, 800),
-	})
+func TestParseCrispASRJSON(t *testing.T) {
+	raw := []byte(`{
+		"crispasr": {"backend": "sensevoice", "language": "zh"},
+		"transcription": [
+			{"offsets": {"from": 240, "to": 1800}, "text": "  你好世界  ", "speaker": "(speaker 0)"},
+			{"offsets": {"from": 1800, "to": 2100}, "text": "   "},
+			{"offsets": {"from": 2200, "to": 4100}, "text": "第二位说话人", "speaker": "(speaker 1)"},
+			{"offsets": {"from": 4200, "to": 5500}, "text": "回到第一位", "speaker": "(speaker 0)"}
+		]
+	}`)
+	segs, err := parseCrispASRJSON(raw)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if calls != 2 || gotLang != "zh" {
-		t.Fatalf("calls=%d gotLang=%q, want 2 / zh", calls, gotLang)
-	}
-	if len(results) != 2 || results[0].Text != "你好世界" {
-		t.Fatalf("unexpected results: %+v", results)
-	}
-	if len(results[0].Tokens) != 2 || results[0].Stamps[0] != 0.1 || results[0].Stamps[1] != 0.5 {
-		t.Errorf("tokens/stamps = %v / %v", results[0].Tokens, results[0].Stamps)
-	}
-
-	if err := client.loadModel(models.ASRModel{GGUF: "/tmp/other.gguf", Backend: "sensevoice"}); err != nil {
-		t.Fatal(err)
-	}
-	if gotModel != "/tmp/other.gguf" {
-		t.Errorf("load model = %q", gotModel)
-	}
-}
-
-func TestCrispASRClientDiarization(t *testing.T) {
-	var gotDiarize, gotMethod string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseMultipartForm(4 << 20); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		gotDiarize = r.FormValue("diarize")
-		gotMethod = r.FormValue("diarize_method")
-		resp := crispasrInferenceResp{
-			Backend: "sensevoice",
-			Segments: []crispasrSegment{
-				{T0: 0, T1: 1500, Text: "Hello", Speaker: "(speaker 0) "},
-				{T0: 1500, T1: 3000, Text: "Hi there", Speaker: "(speaker 1) "},
-				{T0: 3000, T1: 4200, Text: "How are you?", Speaker: "(speaker 0) "},
-			},
-		}
-		_ = json.NewEncoder(w).Encode(resp)
-	}))
-	defer srv.Close()
-
-	client := newCrispASRClientForURL(srv.URL)
-	segs, err := client.InferWithDiarization(context.Background(), 16000, "en", make([]float32, 1600), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if gotDiarize != "true" || gotMethod != "foxnose" {
-		t.Fatalf("diarize=%q method=%q, want true / foxnose", gotDiarize, gotMethod)
 	}
 	if len(segs) != 3 {
-		t.Fatalf("got %d segments, want 3", len(segs))
+		t.Fatalf("got %d segments, want 3: %+v", len(segs), segs)
 	}
-	if segs[0].Speaker != 1 || segs[1].Speaker != 2 || segs[2].Speaker != 1 {
+	if segs[0].Idx != 1 || segs[0].StartMs != 240 || segs[0].EndMs != 1800 || segs[0].Text != "你好世界" || segs[0].Speaker != 1 {
+		t.Errorf("seg[0] = %+v", segs[0])
+	}
+	if segs[1].Speaker != 2 || segs[2].Speaker != 1 {
 		t.Errorf("speakers = [%d %d %d], want [1 2 1]", segs[0].Speaker, segs[1].Speaker, segs[2].Speaker)
 	}
 }
 
-func TestCrispASRBatchSizeAndLanguage(t *testing.T) {
-	crisp := models.ASRModel{Kind: models.KindSenseVoice, Engine: models.EngineCrispASR, GGUF: "sv.gguf"}
-	sherpa := models.ASRModel{Kind: models.KindSenseVoice, Engine: models.EngineSherpa}
-	if offlineBatchSizeFor(crisp) != 1 {
-		t.Errorf("crispasr batch size = %d, want 1", offlineBatchSizeFor(crisp))
+func TestParseCrispASRStreamEvent(t *testing.T) {
+	cases := []struct {
+		name string
+		line string
+		want LiveSubtitle
+		ok   bool
+	}{
+		{
+			name: "partial",
+			line: `{"type":"partial","utterance_id":1,"text":"is that they can be","t0":10.2,"t1":13.2}`,
+			want: LiveSubtitle{Utterance: 1, Text: "is that they can be", Final: false},
+			ok:   true,
+		},
+		{
+			name: "final",
+			line: `{"type":"final","utterance_id":1,"text":"is that they can be tuned.","speaker":"(Speaker 1)","t0":10.2,"t1":17.8}`,
+			want: LiveSubtitle{Utterance: 1, Text: "is that they can be tuned.", Final: true},
+			ok:   true,
+		},
+		{
+			name: "silence heartbeat",
+			line: `{"type":"silence","t":18.6}`,
+			ok:   false,
+		},
+		{
+			name: "empty text ignored",
+			line: `{"type":"partial","utterance_id":2,"text":"   ","t0":1.0,"t1":2.0}`,
+			ok:   false,
+		},
+		{
+			name: "non-json stderr/noise ignored",
+			line: `crispasr: loaded model`,
+			ok:   false,
+		},
 	}
-	if offlineBatchSizeFor(sherpa) != 8 {
-		t.Errorf("sherpa SenseVoice batch size = %d, want 8", offlineBatchSizeFor(sherpa))
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := parseCrispASRStreamEvent([]byte(tc.line))
+			if ok != tc.ok {
+				t.Fatalf("ok = %v, want %v (got %+v)", ok, tc.ok, got)
+			}
+			if ok && got != tc.want {
+				t.Errorf("got %+v, want %+v", got, tc.want)
+			}
+		})
 	}
-	if got := decodeLanguage(crisp, "ZH"); got != "zh" {
-		t.Errorf("decodeLanguage(crisp, ZH) = %q, want zh", got)
+}
+
+func TestCrispASRBaseArgs(t *testing.T) {
+	t.Setenv("OTTR_CRISPASR_GPU", "")
+	mdl := models.ASRModel{
+		Kind:    models.KindSenseVoice,
+		Engine:  models.EngineCrispASR,
+		Backend: "sensevoice",
+		GGUF:    "/tmp/sensevoice-small-q4_k.gguf",
 	}
-	if got := decodeLanguage(crisp, "auto"); got != "" {
-		t.Errorf("decodeLanguage(crisp, auto) = %q, want empty", got)
+	got := crispASRBaseArgs(mdl, "ZH", 2)
+	want := []string{"-m", "/tmp/sensevoice-small-q4_k.gguf", "-t", "2", "--backend", "sensevoice", "-l", "zh", "-ng"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("cpu args = %v, want %v", got, want)
+	}
+
+	t.Setenv("OTTR_CRISPASR_GPU", "1")
+	gotGPU := crispASRBaseArgs(mdl, "auto", 4)
+	wantGPU := []string{"-m", "/tmp/sensevoice-small-q4_k.gguf", "-t", "4", "--backend", "sensevoice"}
+	if !reflect.DeepEqual(gotGPU, wantGPU) {
+		t.Errorf("gpu args = %v, want %v", gotGPU, wantGPU)
 	}
 }
 
