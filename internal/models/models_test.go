@@ -137,6 +137,8 @@ func TestGGUFClassification(t *testing.T) {
 		"cohere-transcribe-2-nano-q8_0.gguf": {KindCohereTranscribe2Nano, "cohere_v2"},
 		"cohere-transcribe-2-q4_k.gguf":      {KindCohereTranscribe2, "cohere_v2"},
 		"cohere-transcribe-2-q8_0.gguf":      {KindCohereTranscribe2, "cohere_v2"},
+		"haas-ja-v1.0-q4_k.gguf":             {KindHaasJA, "haas"},
+		"haas-ja-v1.0-q8_0.gguf":             {KindHaasJA, "haas"},
 		"funasr-nano-q4_k.gguf":              {KindFunASRNano, "funasr"},
 		"qwen3-asr-0.6b-q4_k.gguf":           {KindQwen3ASR, "qwen3"},
 		"whisper-large-v3-q4_k.gguf":         {KindGGUF, ""},

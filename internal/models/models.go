@@ -30,6 +30,7 @@ const (
 	KindQwen3ASR              = "qwen3_asr"
 	KindCohereTranscribe2     = "cohere_transcribe_2"
 	KindCohereTranscribe2Nano = "cohere_transcribe_2_nano"
+	KindHaasJA                = "haas_ja"
 	KindGGUF                  = "gguf"
 
 	EngineCrispASR = "crispasr"
@@ -247,6 +248,8 @@ func classifyGGUF(filename string) (kind, backend string) {
 		return KindCohereTranscribe2Nano, "cohere_v2"
 	case strings.Contains(lower, "cohere-transcribe-2") || strings.Contains(lower, "cohere_transcribe_2") || strings.Contains(lower, "cohere_v2"):
 		return KindCohereTranscribe2, "cohere_v2"
+	case strings.Contains(lower, "haas-ja") || strings.Contains(lower, "haas_ja") || strings.HasPrefix(lower, "haas"):
+		return KindHaasJA, "haas"
 	case strings.Contains(lower, "funasr") || strings.Contains(lower, "fun-asr"):
 		return KindFunASRNano, "funasr"
 	case strings.Contains(lower, "qwen3"):
@@ -288,6 +291,8 @@ func modelDisplayName(kind string) string {
 		return "Cohere Transcribe 2 Nano"
 	case KindCohereTranscribe2:
 		return "Cohere Transcribe 2"
+	case KindHaasJA:
+		return "Haas-ja"
 	case KindFunASRNano:
 		return "FunASR Nano"
 	case KindQwen3ASR:

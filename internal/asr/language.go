@@ -44,6 +44,11 @@ func crispASRLanguage(kind, lang string) string {
 		default:
 			return ""
 		}
+	case models.KindHaasJA:
+		if code == "ja" {
+			return "ja"
+		}
+		return ""
 	default:
 		return code
 	}
@@ -69,6 +74,8 @@ func recognizerLanguage(kind, lang string) string {
 		default:
 			return "auto"
 		}
+	case models.KindHaasJA:
+		return "ja"
 	case models.KindFunASRNano:
 		switch code {
 		case "zh":

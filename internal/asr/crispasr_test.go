@@ -139,6 +139,23 @@ func TestCrispASRBaseArgs(t *testing.T) {
 	if !reflect.DeepEqual(gotCohereUnsupported, wantCohereUnsupported) {
 		t.Errorf("cohere_v2 unsupported lang args = %v, want %v", gotCohereUnsupported, wantCohereUnsupported)
 	}
+
+	haasMdl := models.ASRModel{
+		Kind:    models.KindHaasJA,
+		Engine:  models.EngineCrispASR,
+		Backend: "haas",
+		GGUF:    "/tmp/haas-ja-v1.0-q8_0.gguf",
+	}
+	gotHaasJA := crispASRBaseArgs(haasMdl, "ja", 4, "")
+	wantHaasJA := []string{"-m", "/tmp/haas-ja-v1.0-q8_0.gguf", "-t", "4", "--backend", "haas", "-l", "ja", "-ng"}
+	if !reflect.DeepEqual(gotHaasJA, wantHaasJA) {
+		t.Errorf("haas ja args = %v, want %v", gotHaasJA, wantHaasJA)
+	}
+	gotHaasNonJA := crispASRBaseArgs(haasMdl, "en", 4, "")
+	wantHaasNonJA := []string{"-m", "/tmp/haas-ja-v1.0-q8_0.gguf", "-t", "4", "--backend", "haas", "-ng"}
+	if !reflect.DeepEqual(gotHaasNonJA, wantHaasNonJA) {
+		t.Errorf("haas non-ja args = %v, want %v", gotHaasNonJA, wantHaasNonJA)
+	}
 }
 
 func TestUnpackCrispASRTarGzAndZip(t *testing.T) {
