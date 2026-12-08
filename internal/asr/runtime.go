@@ -48,9 +48,6 @@ func (s *Service) RuntimeStatus() Runtime {
 	crispPath, crispVer, crispErr := s.probeCrispASR()
 	sherpaPath, sherpaVer, sherpaErr := s.probeSherpa()
 
-	if crispPath != "" {
-		s.setCrispASRPath(crispPath)
-	}
 	if sherpaPath != "" {
 		s.setLibPath(sherpaPath)
 	}
@@ -173,22 +170,22 @@ func (s *Service) readyLib() (string, error) {
 	return rt.Path, nil
 }
 
-// readyFor verifies that the runtime required by mdl (CrispASR sidecar for
-// GGUF models, sherpa-onnx for ONNX models) is installed and usable.
-func (s *Service) readyFor(mdl models.ASRModel) (string, error) {
+// readyFor verifies that the runtime required by mdl (CrispASR CLI for GGUF
+// models, sherpa-onnx for ONNX models) is installed and usable.
+func (s *Service) readyFor(mdl models.ASRModel) (sherpaPath, crispPath string, err error) {
 	rt := s.RuntimeStatus()
 	if mdl.IsCrispASR() {
 		if rt.CrispASRPath == "" {
 			_, _, errMsg := s.probeCrispASR()
-			return "", errors.New(errMsg)
+			return "", "", errors.New(errMsg)
 		}
-		return rt.Path, nil
+		return "", rt.CrispASRPath, nil
 	}
 	if rt.Path == "" {
 		_, _, errMsg := s.probeSherpa()
-		return "", errors.New(errMsg)
+		return "", "", errors.New(errMsg)
 	}
-	return rt.Path, nil
+	return rt.Path, "", nil
 }
 
 func (s *Service) crispASRCandidates() ([]string, string) {

@@ -51,7 +51,7 @@ does the reason still hold?
 | ADR-0002 | [Keep all media work in process, with no FFmpeg](ADR-0002-keep-all-media-work-in-process-with-no-ffmpeg.md) | accepted | QinYangWang | 2026-11-29 |
 | ADR-0003 | [Run the runtime-loaded sherpa-onnx cgo shim in an isolated self-reexec worker](ADR-0003-isolate-sherpa-onnx-in-self-reexec-worker.md) | accepted | QinYangWang | 2026-12-04 |
 | ADR-0004 | [Adopt OBS-style GPU-resident recording pipeline with hardware H.264 encoding](ADR-0004-adopt-obs-style-gpu-resident-recording-pipeline-with-hardware-h-264-encoding.md) | accepted | QinYangWang | 2026-12-04 |
-| ADR-0005 | [Run CrispASR as an optional zero-cgo HTTP sidecar engine](ADR-0005-add-crispasr-http-sidecar-engine.md) | proposed | QinYangWang | 2026-12-08 |
+| ADR-0005 | [Run CrispASR as a zero-cgo spawn-and-kill sidecar (CLI + --stream-json)](ADR-0005-add-crispasr-http-sidecar-engine.md) | proposed | QinYangWang | 2026-12-08 |
 
 Add the row in the same commit as the ADR, and update it whenever the status
 changes. An index that disagrees with the directory sends readers to the wrong
