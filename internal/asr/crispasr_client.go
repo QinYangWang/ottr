@@ -71,7 +71,7 @@ func crispASRBaseArgs(mdl models.ASRModel, lang string, threads int, vadPath str
 	if mdl.Backend != "" {
 		args = append(args, "--backend", mdl.Backend)
 	}
-	if norm := NormalizeLanguage(lang); norm != "" {
+	if norm := crispASRLanguage(mdl.Kind, lang); norm != "" {
 		args = append(args, "-l", norm)
 	}
 	if vadPath != "" {

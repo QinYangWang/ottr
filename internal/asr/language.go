@@ -22,6 +22,33 @@ func NormalizeLanguage(lang string) string {
 	return lang
 }
 
+// crispASRLanguage returns the -l flag value for CrispASR, or "" to let the
+// backend auto-detect when lang is auto or unsupported by the chosen family.
+func crispASRLanguage(kind, lang string) string {
+	code := NormalizeLanguage(lang)
+	if code == "" {
+		return ""
+	}
+	switch kind {
+	case models.KindSenseVoice:
+		switch code {
+		case "zh", "en", "ja", "ko", "yue":
+			return code
+		default:
+			return ""
+		}
+	case models.KindCohereTranscribe2, models.KindCohereTranscribe2Nano:
+		switch code {
+		case "ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh":
+			return code
+		default:
+			return ""
+		}
+	default:
+		return code
+	}
+}
+
 // recognizerLanguage turns a BCP-47 language code into the recognizer-level
 // language config value for a model family. Models that take language per
 // stream (Qwen3 ASR) return "" so switching language does not reload them.
@@ -31,6 +58,13 @@ func recognizerLanguage(kind, lang string) string {
 	case models.KindSenseVoice:
 		switch code {
 		case "zh", "en", "ja", "ko", "yue":
+			return code
+		default:
+			return "auto"
+		}
+	case models.KindCohereTranscribe2, models.KindCohereTranscribe2Nano:
+		switch code {
+		case "ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh":
 			return code
 		default:
 			return "auto"

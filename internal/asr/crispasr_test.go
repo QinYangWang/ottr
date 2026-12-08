@@ -121,6 +121,24 @@ func TestCrispASRBaseArgs(t *testing.T) {
 	if !reflect.DeepEqual(gotGPU, wantGPU) {
 		t.Errorf("gpu args = %v, want %v", gotGPU, wantGPU)
 	}
+
+	t.Setenv("OTTR_CRISPASR_GPU", "")
+	cohereMdl := models.ASRModel{
+		Kind:    models.KindCohereTranscribe2Nano,
+		Engine:  models.EngineCrispASR,
+		Backend: "cohere_v2",
+		GGUF:    "/tmp/cohere-transcribe-2-nano-q8_0.gguf",
+	}
+	gotCohere := crispASRBaseArgs(cohereMdl, "de", 4, "")
+	wantCohere := []string{"-m", "/tmp/cohere-transcribe-2-nano-q8_0.gguf", "-t", "4", "--backend", "cohere_v2", "-l", "de", "-ng"}
+	if !reflect.DeepEqual(gotCohere, wantCohere) {
+		t.Errorf("cohere_v2 supported lang args = %v, want %v", gotCohere, wantCohere)
+	}
+	gotCohereUnsupported := crispASRBaseArgs(cohereMdl, "yue", 4, "")
+	wantCohereUnsupported := []string{"-m", "/tmp/cohere-transcribe-2-nano-q8_0.gguf", "-t", "4", "--backend", "cohere_v2", "-ng"}
+	if !reflect.DeepEqual(gotCohereUnsupported, wantCohereUnsupported) {
+		t.Errorf("cohere_v2 unsupported lang args = %v, want %v", gotCohereUnsupported, wantCohereUnsupported)
+	}
 }
 
 func TestUnpackCrispASRTarGzAndZip(t *testing.T) {
