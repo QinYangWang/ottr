@@ -16,7 +16,8 @@ import (
 type Info struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
-	Kind      string `json:"kind"` // the family, sense_voice etc.; "asr" when unknown
+	Kind      string `json:"kind"`             // the family, sense_voice etc.; "asr" when unknown
+	Engine    string `json:"engine,omitempty"` // EngineSherpa or EngineCrispASR
 	Path      string `json:"path"`
 	SizeBytes int64  `json:"sizeBytes"`
 	Installed bool   `json:"installed"`
@@ -27,12 +28,19 @@ const (
 	KindSenseVoice = "sense_voice"
 	KindFunASRNano = "funasr_nano"
 	KindQwen3ASR   = "qwen3_asr"
+	KindGGUF       = "gguf"
+
+	EngineSherpa   = "sherpa"
+	EngineCrispASR = "crispasr"
 )
 
 // ASRModel holds verified paths to one supported model family.
 type ASRModel struct {
 	Dir            string
 	Kind           string
+	Engine         string // EngineSherpa (default when empty) or EngineCrispASR
+	Backend        string // CrispASR --backend hint (empty lets crispasr auto-detect from GGUF)
+	GGUF           string // path to .gguf model file for EngineCrispASR
 	Tokens         string
 	Model          string
 	EncoderAdaptor string
@@ -43,6 +51,11 @@ type ASRModel struct {
 	Encoder        string
 	Decoder        string
 	Size           int64
+}
+
+// IsCrispASR reports whether this model runs on the CrispASR HTTP sidecar.
+func (m ASRModel) IsCrispASR() bool {
+	return m.Engine == EngineCrispASR || m.GGUF != ""
 }
 
 // errNotReady is a choice made before the database is open.
@@ -217,7 +230,7 @@ func (m *Manager) FindASRModel() (*ASRModel, error) {
 func inspectASRDir(dir string) (*ASRModel, error) {
 	if tokens := filepath.Join(dir, "tokens.txt"); fileNonEmpty(tokens) {
 		if model, err := findOnnx(dir, "model"); err == nil {
-			return &ASRModel{Dir: dir, Kind: KindSenseVoice, Tokens: tokens, Model: model, Size: fileSizes(tokens, model)}, nil
+			return &ASRModel{Dir: dir, Kind: KindSenseVoice, Engine: EngineSherpa, Tokens: tokens, Model: model, Size: fileSizes(tokens, model)}, nil
 		}
 	}
 	if tokenizer := findTokenizer(dir); tokenizer != "" {
@@ -226,7 +239,7 @@ func inspectASRDir(dir string) (*ASRModel, error) {
 		embedding, embeddingErr := findOnnx(dir, "embedding")
 		if adaptorErr == nil && llmErr == nil && embeddingErr == nil {
 			return &ASRModel{
-				Dir: dir, Kind: KindFunASRNano, EncoderAdaptor: adaptor, LLM: llm, Embedding: embedding,
+				Dir: dir, Kind: KindFunASRNano, Engine: EngineSherpa, EncoderAdaptor: adaptor, LLM: llm, Embedding: embedding,
 				Tokenizer: tokenizer, Size: fileSizes(adaptor, llm, embedding),
 			}, nil
 		}
@@ -235,12 +248,56 @@ func inspectASRDir(dir string) (*ASRModel, error) {
 		decoder, decoderErr := findOnnx(dir, "decoder")
 		if frontendErr == nil && encoderErr == nil && decoderErr == nil {
 			return &ASRModel{
-				Dir: dir, Kind: KindQwen3ASR, ConvFrontend: frontend, Encoder: encoder, Decoder: decoder,
+				Dir: dir, Kind: KindQwen3ASR, Engine: EngineSherpa, ConvFrontend: frontend, Encoder: encoder, Decoder: decoder,
 				Tokenizer: tokenizer, Size: fileSizes(frontend, encoder, decoder),
 			}, nil
 		}
 	}
-	return nil, errors.New("not a supported SenseVoice, FunASR Nano or Qwen3 ASR model")
+	if gguf, err := findGGUF(dir); err == nil {
+		kind, backend := classifyGGUF(filepath.Base(gguf))
+		return &ASRModel{
+			Dir:     dir,
+			Kind:    kind,
+			Engine:  EngineCrispASR,
+			Backend: backend,
+			GGUF:    gguf,
+			Size:    fileSizes(gguf),
+		}, nil
+	}
+	return nil, errors.New("not a supported SenseVoice, FunASR Nano, Qwen3 ASR or CrispASR GGUF model")
+}
+
+func findGGUF(dir string) (string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", err
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		if strings.HasSuffix(strings.ToLower(e.Name()), ".gguf") {
+			full := filepath.Join(dir, e.Name())
+			if fileNonEmpty(full) {
+				return full, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("missing GGUF model in %s", dir)
+}
+
+func classifyGGUF(filename string) (kind, backend string) {
+	lower := strings.ToLower(filename)
+	switch {
+	case strings.Contains(lower, "sensevoice"):
+		return KindSenseVoice, "sensevoice"
+	case strings.Contains(lower, "funasr") || strings.Contains(lower, "fun-asr"):
+		return KindFunASRNano, "funasr"
+	case strings.Contains(lower, "qwen3"):
+		return KindQwen3ASR, "qwen3"
+	default:
+		return KindGGUF, ""
+	}
 }
 
 func fileNonEmpty(path string) bool {
@@ -319,6 +376,8 @@ func modelDisplayName(kind string) string {
 		return "FunASR Nano"
 	case KindQwen3ASR:
 		return "Qwen3 ASR 0.6B"
+	case KindGGUF:
+		return "CrispASR GGUF"
 	default:
 		return kind
 	}
@@ -362,6 +421,7 @@ func (m *Manager) ListModels() ([]Info, error) {
 		if mdl, err := inspectASRDir(sub); err == nil {
 			info.Installed = true
 			info.Kind = mdl.Kind
+			info.Engine = mdl.Engine
 			info.Name = displayName(mdl)
 			info.SizeBytes = mdl.Size
 		} else {
