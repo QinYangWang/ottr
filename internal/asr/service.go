@@ -77,11 +77,6 @@ func (s *Service) setLibPath(path string) {
 	s.livePool.setLibPath(path)
 }
 
-func (s *Service) setCrispASRPath(path string) {
-	s.pool.setCrispASRPath(path)
-	s.livePool.setCrispASRPath(path)
-}
-
 // Open connects the service to the database.
 func (s *Service) Open(db *sql.DB) {
 	s.mu.Lock()
@@ -246,6 +241,7 @@ type recognition struct {
 	path       string
 	durationMs int64
 	libPath    string
+	crispPath  string
 	model      models.ASRModel
 	language   string
 }
@@ -267,7 +263,7 @@ func (s *Service) prepare(mediaID int64, lang string) (recognition, error) {
 	if err != nil {
 		return recognition{}, err
 	}
-	libPath, err := s.readyFor(*mdl)
+	libPath, crispPath, err := s.readyFor(*mdl)
 	if err != nil {
 		return recognition{}, err
 	}
@@ -284,6 +280,7 @@ func (s *Service) prepare(mediaID int64, lang string) (recognition, error) {
 		path:       m.Path,
 		durationMs: m.DurationMs,
 		libPath:    libPath,
+		crispPath:  crispPath,
 		model:      *mdl,
 		language:   NormalizeLanguage(lang),
 	}, nil
@@ -298,7 +295,20 @@ func (s *Service) recognize(ctx context.Context, r recognition, progress func(fl
 	hasDiarization := diarErr == nil && r.libPath != ""
 
 	var segments []Segment
-	if !hasDiarization {
+	if r.model.IsCrispASR() {
+		// Single-task spawn-and-kill: no dual pools, no idle residency, and no
+		// cross-recording speaker voiceprint matching.
+		s.pool.freeIfIdle()
+		s.livePool.freeIfIdle()
+		progress(PhaseRecognizing)
+		var err error
+		segments, err = transcribeCrispASR(ctx, r.crispPath, r.model, r.language, r.path, func(share float64) {
+			progress(PhaseRecognizing + share*(PhaseSaving-PhaseRecognizing))
+		})
+		if err != nil {
+			return s.endFailed(r.mediaID, ctx, err)
+		}
+	} else if !hasDiarization {
 		// Stream 16 kHz PCM directly into the piece cutter and batch decoder:
 		// no temporary WAV file and O(1) audio memory regardless of duration.
 		progress(PhaseRecognizing)
