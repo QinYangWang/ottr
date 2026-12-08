@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
 
@@ -89,14 +90,64 @@ type subtitlePair struct{ original, translated string }
 // the one before it, so a line that ends as it is read is still there.
 const subtitleShown = 2
 
+// fillerWords are brief conversational interjections that should not evict a
+// substantive sentence from the floating overlay before it is translated/read.
+var fillerWords = map[string]bool{
+	"うん": true, "うーん": true, "ええ": true, "えー": true, "えっと": true, "あの": true,
+	"あのー": true, "はい": true, "まあ": true, "ああ": true, "おお": true, "ふーん": true,
+	"ん": true, "あ": true, "え": true, "お": true, "は": true,
+	"嗯": true, "啊": true, "哦": true, "呃": true, "哎": true, "唉": true, "哈": true, "唔": true,
+	"uh": true, "um": true, "ah": true, "oh": true, "hm": true, "hmm": true,
+	"mm": true, "mhm": true, "yeah": true, "yep": true, "ok": true, "okay": true,
+}
+
+func stripPunctAndSpace(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r) {
+			continue
+		}
+		b.WriteRune(unicode.ToLower(r))
+	}
+	return b.String()
+}
+
+// isFillerUtterance reports whether text is empty, punctuation-only, or a
+// brief filler/interjection that should not displace a real subtitle line.
+func isFillerUtterance(text string) bool {
+	core := stripPunctAndSpace(text)
+	if core == "" {
+		return true
+	}
+	if fillerWords[core] {
+		return true
+	}
+	// A single isolated rune (e.g. "あ", "嗯", "a") is almost always a filler/breath.
+	return len([]rune(core)) <= 1
+}
+
 // subtitleLines is what the overlay shows: the newest lines, oldest first,
-// each with its translation.
+// each with its translation. Brief filler interjections are skipped once
+// substantive lines exist so a single "嗯"/"うん" does not knock an active
+// sentence off screen before its translation arrives and can be read.
 func (a *App) subtitleLines() []subtitlePair {
+	hasSubstantive := false
+	for i := len(a.late) - 1; i >= 0; i-- {
+		if !isFillerUtterance(a.late[i].text) {
+			hasSubstantive = true
+			break
+		}
+	}
 	var out []subtitlePair
 	for i := len(a.late) - 1; i >= 0 && len(out) < subtitleShown; i-- {
-		if line := a.late[i]; line.text != "" {
-			out = append([]subtitlePair{{line.text, a.liveTrans[line.utterance].translated}}, out...)
+		line := a.late[i]
+		if stripPunctAndSpace(line.text) == "" {
+			continue
 		}
+		if hasSubstantive && isFillerUtterance(line.text) {
+			continue
+		}
+		out = append([]subtitlePair{{line.text, a.liveTrans[line.utterance].translated}}, out...)
 	}
 	return out
 }
@@ -108,9 +159,9 @@ func (a *App) subtitleBlock(c *ui.Context, lines []subtitlePair, shadow bool) {
 		a.subtitleText(c, "", "", shadow)
 		return
 	}
-	ui.Column(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).FillWidth().Gap(10).AlignItems(ui.Start).Children(func() {
 		for i, line := range lines {
-			block := ui.Column(c.Key(i - len(lines))).FillWidth().AlignItems(ui.Center)
+			block := ui.Column(c.Key(i - len(lines))).FillWidth().AlignItems(ui.Start)
 			if i < len(lines)-1 {
 				block.Opacity(0.6)
 			}
@@ -251,21 +302,21 @@ func (a *App) saveSubtitlePref(key, value string) {
 // lines cast a light shadow too.
 func (a *App) subtitleText(c *ui.Context, original, translated string, shadow bool) {
 	size, originalInk, translatedInk := a.subtitleStyle()
-	lines := ui.Column(c).FillWidth().Gap(4).AlignItems(ui.Center).TextStroke(subStroke(size), subStrokeColor)
+	lines := ui.Column(c).FillWidth().Gap(4).AlignItems(ui.Start).TextStroke(subStroke(size), subStrokeColor)
 	if shadow {
 		lines.TextShadow(0, 1, 4, ui.RGBA(0, 0, 0, 0.6))
 	}
 	lines.Children(func() {
 		if original == "" && translated == "" {
-			ui.Text(c, a.tr("Listening…")).FontSize(size - 4).TextColor(onMedia()).Opacity(0.7)
+			ui.Text(c, a.tr("Listening…")).FillWidth().FontSize(size - 4).TextColor(onMedia()).Opacity(0.7).TextAlign(ui.Start)
 			return
 		}
 		if !a.subHideOriginal && original != "" {
-			ui.Text(c, original).FontSize(size).FontWeight(600).LineHeight(1.35).TextColor(originalInk).TextAlign(ui.Center)
+			ui.Text(c, original).FillWidth().FontSize(size).FontWeight(600).LineHeight(1.35).TextColor(originalInk).TextAlign(ui.Start)
 		}
 		if translated != "" {
-			ui.Text(c, translated).FontSize(size - 3).FontWeight(600).LineHeight(1.35).TextColor(translatedInk).
-				TextAlign(ui.Center)
+			ui.Text(c, translated).FillWidth().FontSize(size - 3).FontWeight(600).LineHeight(1.35).TextColor(translatedInk).
+				TextAlign(ui.Start)
 		}
 	})
 }
@@ -288,10 +339,40 @@ func (a *App) startSubtitles() {
 	})
 	if err != nil {
 		a.subErr = strings.TrimSpace(err.Error())
+		a.logEvent("error", "subtitles: "+a.subErr)
 		return
 	}
 	a.subStop, a.subtitling, a.subErr = stop, true, ""
 	a.openOverlay()
+}
+
+// restartSubtitles reopens the live audio listener without closing the overlay,
+// so switching the speech recognition model takes effect immediately.
+func (a *App) restartSubtitles() {
+	if !a.subtitling || a.Listen == nil || a.recording {
+		return
+	}
+	a.subGen++
+	gen := a.subGen
+	if a.subStop != nil {
+		a.subStop()
+		a.subStop = nil
+	}
+	stop, err := a.Listen(a.speaker.ID, func(sub asr.LiveSubtitle) {
+		a.update(func() {
+			if gen == a.subGen && a.subtitling {
+				a.reviseLive(sub)
+			}
+		})
+	})
+	if err != nil {
+		a.subtitling = false
+		a.subErr = strings.TrimSpace(err.Error())
+		a.logEvent("error", "subtitles: "+a.subErr)
+		a.closeOverlay()
+		return
+	}
+	a.subStop, a.subErr = stop, ""
 }
 
 // stopSubtitles stops listening and closes the overlay. What it heard goes
@@ -404,7 +485,7 @@ func (a *App) subtitlePreview(c *ui.Context, t *ui.Theme) {
 			ui.Text(c, a.tr("Overlay preview")).FontSize(11).FontWeight(600).TextColor(onMedia())
 		})
 		plate := ui.Column(c).FillWidth().MaxWidth(max(preview.Bounds().W*a.ov.place.width, 240)).Padding(12, 22, 14, 22).Radius(kit.RadiusDialog).
-			AlignItems(ui.Center)
+			AlignItems(ui.Start)
 		if hovered {
 			plate.Background(overlayPlate)
 		}
@@ -413,29 +494,90 @@ func (a *App) subtitlePreview(c *ui.Context, t *ui.Theme) {
 }
 
 // subtitleSound is what to listen to and the languages, as rows of a group:
-// the system audio endpoint, the spoken language, and the language the lines
-// are translated into.
+// the system audio endpoint, the spoken language (with its recognition model),
+// and the language the lines are translated into (with its translation model).
 func (a *App) subtitleSound(c *ui.Context, t *ui.Theme) {
+	if a.MM != nil && !a.modelLoaded {
+		a.loadModels()
+	}
+	if a.Trans != nil && !a.loadedTrans {
+		a.loadTransSettings()
+	}
 	kit.Group(c, t, func() {
-		kit.GroupRow(c, t, true, a.tr("System audio"), "", func() {
+		kit.GroupPathRow(c, t, true, a.tr("System audio"), "", func() {
 			options := make([]kit.SelectOption[string], 0, len(a.speakers))
 			for _, device := range a.speakers {
 				options = append(options, kit.SelectOption[string]{Value: device.ID, Label: device.Name})
 			}
 			id := a.speaker.ID
-			kit.Select(c, t, &id, options, kit.SelectStyle{Name: a.tr("System audio") + a.tr(" device"), Width: 180, Icon: iconSpeaker, Bare: true}, func(id string) {
+			kit.Select(c, t, &id, options, kit.SelectStyle{Name: a.tr("System audio") + a.tr(" device"), Width: 360, Icon: iconSpeaker, Bare: true, Shrink: true}, func(id string) {
 				for _, device := range a.speakers {
 					if device.ID == id {
 						a.speaker = device
 					}
 				}
 			})
+		}, nil)
+		kit.GroupPathRow(c, t, false, a.tr("Spoken language"), "", func() {
+			a.liveASRModelSelect(c, t)
+		}, func() {
+			a.liveLanguageSelect(c, t)
 		})
-		kit.GroupRow(c, t, false, a.tr("Spoken language"), "", func() { a.liveLanguageSelect(c, t) })
 		if a.canTranslateLive() {
-			kit.GroupRow(c, t, false, a.tr("Translate into"),
+			kit.GroupPathRow(c, t, false, a.tr("Translate into"),
 				a.tr("Speech is recognized on this computer. Only the text is sent for translation."),
-				func() { a.liveTargetSelect(c, t, 150) })
+				func() { a.liveTranslatorSelect(c, t) },
+				func() { a.liveTargetSelect(c, t, 140) })
+		}
+	})
+}
+
+func (a *App) liveASRModelSelect(c *ui.Context, t *ui.Theme) {
+	var options []kit.SelectOption[string]
+	for _, offer := range a.modelList {
+		if !offer.Installed {
+			continue
+		}
+		options = append(options, kit.SelectOption[string]{Value: offer.Path, Label: offer.Name})
+	}
+	if len(options) == 0 {
+		return
+	}
+	selected := a.modelInUse
+	if selected == "" {
+		selected = options[0].Value
+	}
+	kit.Select(c, t, &selected, options, kit.SelectStyle{Name: a.tr("Speech recognition model"), Width: 360, Icon: iconWaveform, Bare: true, Shrink: true}, func(path string) {
+		if path == a.modelInUse {
+			return
+		}
+		for _, offer := range a.modelList {
+			if offer.Path == path {
+				a.modelInUse = offer.Path
+				a.useModel(offer)
+				return
+			}
+		}
+	})
+}
+
+func (a *App) liveTranslatorSelect(c *ui.Context, t *ui.Theme) {
+	if a.Trans == nil {
+		return
+	}
+	list := a.translators()
+	options := make([]kit.SelectOption[string], 0, len(list))
+	for _, tr := range list {
+		options = append(options, kit.SelectOption[string]{Value: tr.id, Label: tr.name})
+	}
+	selected := a.translatorInUse()
+	kit.Select(c, t, &selected, options, kit.SelectStyle{Name: a.tr("Translation model"), Width: 360, Bare: true, Shrink: true}, func(id string) {
+		if id == a.translatorInUse() {
+			return
+		}
+		a.useTranslator(id)
+		if a.liveTranslate {
+			a.restartLiveTranslation()
 		}
 	})
 }
@@ -464,8 +606,8 @@ func (a *App) subtitleTextGroup(c *ui.Context, t *ui.Theme, narrow bool) {
 				if slider.Changed() {
 					a.setSubtitleSize(float32(value))
 				}
-				mono(ui.Text(c, a.trf("%d px", int(a.subSize)))).FontSize(12).TextColor(p.Label2).Width(44).
-					TextAlign(ui.End)
+				mono(ui.Text(c, a.trf("%d px", int(a.subSize)))).FontSize(12).TextColor(p.Label2).MinWidth(56).Shrink(0).
+					SingleLine().TextAlign(ui.End)
 			})
 		})
 		for _, translation := range []bool{false, true} {

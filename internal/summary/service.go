@@ -145,7 +145,7 @@ func (s *Service) SaveSettings(cfg Settings) error {
 }
 
 // ErrNoProvider is a summary asked for with no AI provider to write it.
-var ErrNoProvider = errors.New("no AI provider is chosen for summaries; choose one in Settings › Speech & translation")
+var ErrNoProvider = errors.New("no AI provider is chosen for summaries; choose one in Settings › Translation")
 
 // UseProvider writes summaries with an AI provider from now on, or, for "",
 // with none.
@@ -186,7 +186,7 @@ func (s *Service) endpoint() (Endpoint, error) {
 		return Endpoint{}, ErrNoProvider
 	}
 	cfg := s.GetSettings()
-	return Endpoint{BaseURL: p.BaseURL, APIKey: p.APIKey, Model: p.Model, Prompt: cfg.Prompt, Language: cfg.Language, Thinking: p.Thinking}, nil
+	return Endpoint{BaseURL: p.BaseURL, APIKey: p.APIKey, Model: p.Model, Prompt: cfg.Prompt, Language: cfg.Language, Thinking: p.Thinking, Headers: p.Headers}, nil
 }
 
 // Get retrieves an existing summary for a media item.

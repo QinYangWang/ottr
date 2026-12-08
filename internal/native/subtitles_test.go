@@ -7,6 +7,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/asr"
+	"ottr/internal/models"
+	"ottr/internal/providers"
 	"ottr/internal/settings"
 )
 
@@ -193,6 +195,7 @@ func TestSubtitleLinesShowsTheLastTwo(t *testing.T) {
 		{utterance: 2, text: "食べ物だけじゃなくって", final: true},
 		{utterance: 3, text: "", final: false},
 		{utterance: 4, text: "他のこと", final: false},
+		{utterance: 5, text: "うん。", final: true},
 	}
 	a.liveTrans = map[int64]liveTranslation{2: {text: "食べ物だけじゃなくって", translated: "不光是吃的"}}
 	got := a.subtitleLines()
@@ -233,5 +236,60 @@ func TestLiveSubtitlesLeaveNothingInTheRecordingsCaptions(t *testing.T) {
 		if tt.HasText(text) {
 			t.Errorf("the recorder shows %q from Live Subtitles", text)
 		}
+	}
+}
+
+// In Chinese, the text size readout ("24 像素") must stay on one line and not wrap.
+func TestLiveSubtitlesChineseTextSizeNoWrap(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.language = "zh"
+	a.showSubtitles()
+	tt := ui.NewTester(a.view, WideWidth, WideHeight)
+	tt.Frame()
+	px, ok := tt.Find("24 像素")
+	if !ok {
+		t.Fatalf("missing Chinese text size label: %q", tt.Texts())
+	}
+	if px.H > 22 {
+		t.Errorf("Chinese text size label wrapped onto multiple lines: %+v", px)
+	}
+}
+
+// Floating subtitles are left-aligned, and Spoken language and Translate into
+// both expose model selectors.
+func TestLiveSubtitlesLeftAlignedAndModelSelectors(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.modelLoaded = true
+	a.modelList = []models.Offer{
+		{ID: "sensevoice", Name: "SenseVoice Small", Installed: true, Path: "/m/sv"},
+		{ID: "haas-ja", Name: "Haas-ja", Installed: true, Path: "/m/haas"},
+	}
+	a.modelInUse = "/m/sv"
+	a.loadedTrans = true
+	a.aiList = []providers.AI{{ID: "ai1", Name: "DeepSeek", BaseURL: "https://api.deepseek.com/v1", Model: "deepseek-chat"}}
+	a.late = []liveLine{{utterance: 1, text: "短い", final: true}}
+	a.liveTrans = map[int64]liveTranslation{1: {text: "短い", translated: "Short"}}
+	a.ov.hover = true
+	ov := overlayTester(a)
+	settle(ov)
+	line, ok := ov.Find("短い")
+	if !ok {
+		t.Fatalf("overlay missing line: %q", ov.Texts())
+	}
+	// Default overlay plate starts at (0.5 - 0.3)*1280 = 256, plus 22px left padding = 278.
+	// Left-aligned text must start near x=278 rather than centered around x=640.
+	if line.X > 310 {
+		t.Errorf("floating subtitle is not left-aligned: x=%.1f (expected near 278)", line.X)
+	}
+
+	// Live Subtitles page exposes both ASR and translation model selects.
+	a.showSubtitles()
+	tt := ui.NewTester(a.view, WideWidth, WideHeight)
+	tt.Frame()
+	if _, ok := tt.Find("Speech recognition model"); !ok {
+		t.Errorf("Live Subtitles page missing Speech recognition model select: %q", tt.Texts())
+	}
+	if _, ok := tt.Find("Translation model"); !ok {
+		t.Errorf("Live Subtitles page missing Translation model select: %q", tt.Texts())
 	}
 }

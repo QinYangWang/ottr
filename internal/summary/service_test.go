@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -70,7 +71,7 @@ func TestSettingsPersist(t *testing.T) {
 	if got := reopened.GetSettings(); got.Provider != p.ID || got.Prompt != "Sum up {transcript} in {language}." || got.Language != "ja" {
 		t.Fatalf("settings mismatch: %+v", got)
 	}
-	if got, ok := reopened.InUse(); !ok || got != p {
+	if got, ok := reopened.InUse(); !ok || !reflect.DeepEqual(got, p) {
 		t.Errorf("in use: %+v, %v", got, ok)
 	}
 	if _, err := reopened.UseProvider("nope"); err == nil {

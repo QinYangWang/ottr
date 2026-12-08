@@ -1,9 +1,14 @@
 package native
 
 import (
+	"bufio"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -14,33 +19,222 @@ import (
 	"ottr/internal/native/kit"
 )
 
-// LogEntry is one recorded application, performance or click log line.
+const (
+	defaultLogRetainDays = 14
+	githubIssuesURL      = "https://github.com/QinYangWang/ottr/issues/new"
+	maxIssueURLLength    = 3600
+	logFilePrefix        = "ottr-"
+	logFileSuffix        = ".log"
+	logTimestampLayout   = "2006-01-02 15:04:05.000"
+)
+
+// openExternalURL launches a URL in the user's browser; tests swap it.
+var openExternalURL = mygo.Shell.OpenExternal
+
+// LogEntry is one recorded application, performance, error or click log line.
 type LogEntry struct {
 	At       time.Time
 	Category string
 	Message  string
 }
 
-// LogStore keeps a bounded ring of recent log entries in memory, safe for
-// concurrent writers (standard log package, UI click observer, perf sampler).
+// LogStore keeps a bounded ring of recent log entries in memory and optionally
+// persists them to daily-rotated files on disk, safe for concurrent writers.
 type LogStore struct {
-	mu      sync.Mutex
-	max     int
-	entries []LogEntry
+	mu         sync.Mutex
+	max        int
+	entries    []LogEntry
+	dir        string
+	curDay     string
+	file       *os.File
+	retainDays int
+	nowFn      func() time.Time
 }
 
 // DefaultLogs is the process-wide log store wired to cmd/studio.
 var DefaultLogs = NewLogStore(2000)
 
-// NewLogStore creates a LogStore holding at most maxEntries lines.
+// NewLogStore creates a LogStore holding at most maxEntries lines in memory.
 func NewLogStore(maxEntries int) *LogStore {
 	if maxEntries <= 0 {
 		maxEntries = 1000
 	}
-	return &LogStore{max: maxEntries}
+	return &LogStore{
+		max:        maxEntries,
+		retainDays: defaultLogRetainDays,
+		nowFn:      time.Now,
+	}
 }
 
-// Add appends one log entry, dropping the oldest entry when full.
+func (s *LogStore) now() time.Time {
+	if s.nowFn != nil {
+		return s.nowFn()
+	}
+	return time.Now()
+}
+
+// SetDir enables daily-rotated file persistence in dir (ottr-YYYY-MM-DD.log).
+// Any entries already buffered before SetDir are flushed into today's file,
+// and today's existing log lines are loaded into memory.
+func (s *LogStore) SetDir(dir string) error {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.file != nil {
+		_ = s.file.Close()
+		s.file = nil
+		s.curDay = ""
+	}
+	s.dir = dir
+	now := s.now()
+	day := now.Format("2006-01-02")
+	pending := s.entries
+	loaded := loadDayLogEntries(filepath.Join(dir, logFileName(day)), s.max)
+	if len(loaded) > 0 {
+		merged := append(loaded, pending...)
+		if len(merged) > s.max {
+			merged = merged[len(merged)-s.max:]
+		}
+		s.entries = merged
+	}
+	for _, e := range pending {
+		s.appendFileLocked(e.At, e.Category, e.Message)
+	}
+	s.pruneLocked(now)
+	return nil
+}
+
+// Dir returns the directory where daily log files are stored, or "".
+func (s *LogStore) Dir() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.dir
+}
+
+// Close closes the active log file handle if one is open.
+func (s *LogStore) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.file == nil {
+		return nil
+	}
+	err := s.file.Close()
+	s.file = nil
+	s.curDay = ""
+	return err
+}
+
+func logFileName(day string) string {
+	return logFilePrefix + day + logFileSuffix
+}
+
+func formatLogLine(at time.Time, category, message string) string {
+	return fmt.Sprintf("%s [%s] %s\n", at.Format(logTimestampLayout), category, message)
+}
+
+func parseLogLine(line string) (LogEntry, bool) {
+	if len(line) < len(logTimestampLayout)+4 {
+		return LogEntry{}, false
+	}
+	tsStr := line[:len(logTimestampLayout)]
+	at, err := time.ParseInLocation(logTimestampLayout, tsStr, time.Local)
+	if err != nil {
+		return LogEntry{}, false
+	}
+	rest := line[len(logTimestampLayout):]
+	if !strings.HasPrefix(rest, " [") {
+		return LogEntry{}, false
+	}
+	closeIdx := strings.IndexByte(rest, ']')
+	if closeIdx <= 2 {
+		return LogEntry{}, false
+	}
+	cat := rest[2:closeIdx]
+	msg := strings.TrimSpace(rest[closeIdx+1:])
+	if msg == "" {
+		return LogEntry{}, false
+	}
+	return LogEntry{At: at, Category: cat, Message: msg}, true
+}
+
+func loadDayLogEntries(path string, maxEntries int) []LogEntry {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	var entries []LogEntry
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	for sc.Scan() {
+		if e, ok := parseLogLine(sc.Text()); ok {
+			entries = append(entries, e)
+		}
+	}
+	if len(entries) > maxEntries {
+		entries = entries[len(entries)-maxEntries:]
+	}
+	return entries
+}
+
+func (s *LogStore) appendFileLocked(at time.Time, category, message string) {
+	if s.dir == "" {
+		return
+	}
+	day := at.Format("2006-01-02")
+	if s.file == nil || s.curDay != day {
+		if s.file != nil {
+			_ = s.file.Close()
+			s.file = nil
+		}
+		f, err := os.OpenFile(filepath.Join(s.dir, logFileName(day)), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			return
+		}
+		s.file = f
+		s.curDay = day
+		s.pruneLocked(at)
+	}
+	_, _ = io.WriteString(s.file, formatLogLine(at, category, message))
+}
+
+func (s *LogStore) pruneLocked(now time.Time) {
+	if s.dir == "" || s.retainDays <= 0 {
+		return
+	}
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return
+	}
+	cutoff := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).
+		AddDate(0, 0, -(s.retainDays - 1))
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if !strings.HasPrefix(name, logFilePrefix) || !strings.HasSuffix(name, logFileSuffix) {
+			continue
+		}
+		dateStr := strings.TrimSuffix(strings.TrimPrefix(name, logFilePrefix), logFileSuffix)
+		fileDay, err := time.Parse("2006-01-02", dateStr)
+		if err != nil {
+			continue
+		}
+		if fileDay.Before(cutoff) {
+			_ = os.Remove(filepath.Join(s.dir, name))
+		}
+	}
+}
+
+// Add appends one log entry, dropping the oldest entry when full, and writes
+// it to today's rotated log file when disk persistence is enabled.
 func (s *LogStore) Add(category, message string) {
 	message = strings.TrimSpace(message)
 	if message == "" {
@@ -48,12 +242,15 @@ func (s *LogStore) Add(category, message string) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := s.now()
+	entry := LogEntry{At: now, Category: category, Message: message}
 	if len(s.entries) >= s.max {
 		copy(s.entries, s.entries[1:])
-		s.entries[len(s.entries)-1] = LogEntry{At: time.Now(), Category: category, Message: message}
-		return
+		s.entries[len(s.entries)-1] = entry
+	} else {
+		s.entries = append(s.entries, entry)
 	}
-	s.entries = append(s.entries, LogEntry{At: time.Now(), Category: category, Message: message})
+	s.appendFileLocked(now, category, message)
 }
 
 // Entries returns a copy of all recorded entries in chronological order.
@@ -65,11 +262,24 @@ func (s *LogStore) Entries() []LogEntry {
 	return out
 }
 
-// Clear removes every entry from the store.
+// Clear removes every entry from the in-memory store and truncates today's
+// log file when disk persistence is active.
 func (s *LogStore) Clear() {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.entries = nil
-	s.mu.Unlock()
+	if s.dir != "" {
+		day := s.curDay
+		if day == "" {
+			day = s.now().Format("2006-01-02")
+		}
+		if s.file != nil {
+			_ = s.file.Close()
+			s.file = nil
+			s.curDay = ""
+		}
+		_ = os.Truncate(filepath.Join(s.dir, logFileName(day)), 0)
+	}
 }
 
 // Format renders all entries as a plain-text log document for export.
@@ -77,7 +287,7 @@ func (s *LogStore) Format() string {
 	entries := s.Entries()
 	var sb strings.Builder
 	for _, e := range entries {
-		fmt.Fprintf(&sb, "%s [%s] %s\n", e.At.Format("2006-01-02 15:04:05.000"), e.Category, e.Message)
+		sb.WriteString(formatLogLine(e.At, e.Category, e.Message))
 	}
 	return sb.String()
 }
@@ -134,6 +344,8 @@ func (a *App) currentViewName() string {
 			return "settings/general"
 		case tabSpeech:
 			return "settings/speech"
+		case tabTranslate:
+			return "settings/translation"
 		case tabLogs:
 			return "settings/logs"
 		case tabAbout:
@@ -171,7 +383,94 @@ func (a *App) observeInput(ev ui.InputEvent) {
 		btn = "middle"
 	}
 	a.logEvent("click", fmt.Sprintf("%s (%.0f,%.0f) view=%s %s",
-		btn, ev.X, ev.Y, a.currentViewName(), formatPerf(a.perfCPU, a.perfMem)))
+		btn, ev.X, ev.Y, a.currentViewName(), a.perfSummary()))
+}
+
+var secretTokenRe = regexp.MustCompile(`(?i)(bearer\s+)[a-z0-9._\-]+|\bsk-[a-z0-9_\-]{8,}`)
+
+func sanitizeLogForIssue(s string) string {
+	return secretTokenRe.ReplaceAllStringFunc(s, func(m string) string {
+		if strings.HasPrefix(strings.ToLower(m), "bearer ") {
+			return "Bearer [REDACTED]"
+		}
+		return "[REDACTED]"
+	})
+}
+
+func buildGitHubIssueURL(entries []LogEntry, version, osArch, goVer string) string {
+	if version == "" {
+		version = "dev"
+	}
+	title := "Bug report"
+	var errLines []string
+	for _, e := range entries {
+		if e.Category == "error" {
+			errLines = append(errLines, strings.TrimSpace(formatLogLine(e.At, e.Category, sanitizeLogForIssue(e.Message))))
+		}
+	}
+	if len(errLines) > 0 {
+		lastErr := ""
+		for i := len(entries) - 1; i >= 0; i-- {
+			if entries[i].Category == "error" {
+				lastErr = sanitizeLogForIssue(entries[i].Message)
+				break
+			}
+		}
+		if r := []rune(lastErr); len(r) > 64 {
+			lastErr = string(r[:64]) + "…"
+		}
+		if lastErr != "" {
+			title = "Bug: " + lastErr
+		}
+	}
+	if len(errLines) > 10 {
+		errLines = errLines[len(errLines)-10:]
+	}
+
+	var recentLines []string
+	start := max(0, len(entries)-30)
+	for _, e := range entries[start:] {
+		recentLines = append(recentLines, strings.TrimSpace(formatLogLine(e.At, e.Category, sanitizeLogForIssue(e.Message))))
+	}
+
+	makeURL := func(errs, logs []string) string {
+		var sb strings.Builder
+		sb.WriteString("## Describe the issue\n<!-- What happened and how to reproduce it? -->\n\n")
+		sb.WriteString("## Environment\n")
+		fmt.Fprintf(&sb, "- Ottr: %s\n- OS/Arch: %s\n- Go: %s\n", version, osArch, goVer)
+		if len(errs) > 0 {
+			sb.WriteString("\n## Recent errors\n```text\n")
+			sb.WriteString(strings.Join(errs, "\n"))
+			sb.WriteString("\n```\n")
+		}
+		if len(logs) > 0 {
+			sb.WriteString("\n## Recent logs\n```text\n")
+			sb.WriteString(strings.Join(logs, "\n"))
+			sb.WriteString("\n```\n")
+		}
+		q := url.Values{}
+		q.Set("title", title)
+		q.Set("body", sb.String())
+		return githubIssuesURL + "?" + q.Encode()
+	}
+
+	u := makeURL(errLines, recentLines)
+	for len(u) > maxIssueURLLength && len(recentLines) > 0 {
+		recentLines = recentLines[1:]
+		u = makeURL(errLines, recentLines)
+	}
+	for len(u) > maxIssueURLLength && len(errLines) > 1 {
+		errLines = errLines[1:]
+		u = makeURL(errLines, recentLines)
+	}
+	return u
+}
+
+func (a *App) reportGitHubIssue() {
+	issueURL := buildGitHubIssueURL(a.logs().Entries(), appVersion(), runtime.GOOS+"/"+runtime.GOARCH, runtime.Version())
+	if err := openExternalURL(issueURL); err != nil {
+		a.setError(err)
+	}
 }
 
 // exportLogs prompts the user for a destination path and writes the log text.
@@ -201,22 +500,32 @@ func (a *App) exportLogs() {
 	}()
 }
 
-// logsSettings is the Settings › Logs page: count, Export and Clear actions,
-// and the scrollable monospace list of recorded entries.
+// logsSettings is the Settings › Performance & logs page: the top-bar
+// performance monitor switch, log count and actions (Report issue, Export,
+// Clear, Open folder), and the scrollable monospace list of recorded entries.
 func (a *App) logsSettings(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
 	entries := a.logs().Entries()
 	kit.Group(c, t, func() {
+		on := a.perfMonitor
+		kit.GroupRow(c, t, true, a.tr("Performance monitor"),
+			a.tr("Show CPU and memory usage beside the logo in the top bar, and record click events and resource usage."), func() {
+				kit.Switch(c, t, &on, a.tr("Show performance monitor"))
+			})
+		if on != a.perfMonitor {
+			a.setPerfMonitor(on)
+		}
 		countText := a.trf("%d entries", len(entries))
 		if len(entries) == 1 {
 			countText = a.tr("1 entry")
 		}
-		hint := a.tr("Turn on Performance monitor in General to record click events and resource usage.")
-		if a.perfMonitor {
-			hint = a.tr("Performance monitor is recording click events and resource usage.")
-		}
-		kit.GroupRow(c, t, true, countText, hint, func() {
+		hint := a.tr("Logs rotate daily and record errors, events and runtime messages.")
+		kit.GroupRow(c, t, false, countText, hint, func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				if kit.Button(c, t, kit.Secondary, iconShare, a.tr("Report issue"), false).
+					Tooltip(a.tr("Open a pre-filled GitHub issue with recent logs")).Clicked() {
+					a.reportGitHubIssue()
+				}
 				exp := kit.Button(c, t, kit.Secondary, iconDownload, a.tr("Export"), false).
 					Label(a.tr("Export logs")).Disabled(len(entries) == 0)
 				if exp.Clicked() && len(entries) > 0 {
@@ -229,6 +538,18 @@ func (a *App) logsSettings(c *ui.Context, t *ui.Theme) {
 				}
 			})
 		})
+		if dir := a.logs().Dir(); dir != "" {
+			ui.Row(c).FillWidth().Padding(10, 16).Gap(10).AlignItems(ui.Center).Background(p.Grouped).
+				BorderWidth(1, 0, 0, 0).BorderColor(p.Separator).Children(func() {
+				ui.Icon(c, iconFolderOpen).FontSize(16).TextColor(p.Label2)
+				mono(ui.Text(c, displayPath(dir))).FontSize(12).TextColor(p.Label2).SingleLine().Grow(1).MinWidth(0).
+					Tooltip(dir)
+				if kit.Button(c, t, kit.Ghost, nil, a.tr("Open folder"), false).
+					Tooltip(a.tr("Open the folder logs are stored in")).Clicked() {
+					mygo.Shell.OpenPath(dir)
+				}
+			})
+		}
 	})
 
 	kit.Group(c, t, func() {
@@ -240,13 +561,15 @@ func (a *App) logsSettings(c *ui.Context, t *ui.Theme) {
 			return
 		}
 		ui.Column(c).FillWidth().Padding(10, 14).Gap(4).Children(func() {
-			// Newest first so recent clicks and samples are immediately visible.
+			// Newest first so recent errors, clicks and samples are immediately visible.
 			for i := len(entries) - 1; i >= 0; i-- {
 				e := entries[i]
 				ui.Row(c.Key(i)).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
 					mono(ui.Text(c, e.At.Format("15:04:05.000"))).FontSize(11).TextColor(p.Label3).Shrink(0)
 					tagColor := p.Label2
 					switch e.Category {
+					case "error":
+						tagColor = p.RedInk
 					case "click":
 						tagColor = p.AccentInk
 					case "perf":

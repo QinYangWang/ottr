@@ -7,9 +7,25 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"ottr/internal/providers"
+)
+
+// sharedTransport pools TCP/TLS/HTTP2 connections across translation requests
+// so live subtitle lines and parallel batches reuse warm connections.
+var sharedTransport = func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.MaxIdleConns = 64
+	t.MaxIdleConnsPerHost = 16
+	t.IdleConnTimeout = 90 * time.Second
+	return t
+}()
+
+var (
+	sharedLLMClient     = &http.Client{Transport: sharedTransport, Timeout: 60 * time.Second}
+	sharedMachineClient = &http.Client{Transport: sharedTransport, Timeout: 30 * time.Second}
 )
 
 // Translator translates a slice of texts from source language to target language.
@@ -27,9 +43,14 @@ type OpenAICompatibleTranslator struct {
 	// address is the provider's address as saved, which says how it asks
 	// for thinking; thinking is the level to ask for (providers.Thinking*).
 	address, thinking string
+	// headers are optional custom HTTP headers merged over preset defaults.
+	headers map[string]string
 	// index is Index-Translate, a translation model: it decodes greedily,
 	// as its authors advise, and is asked as its own client asks.
 	index bool
+	// local is the built-in llama-server sidecar: decodes greedily with
+	// KV-cache prompt reuse and strips any <think>...</think> tags.
+	local bool
 	// capped bounds each reply by the lines asked for (maxTokens), so that
 	// a model repeating itself stops; only where it does not think, whose
 	// thinking would count against the bound.
@@ -65,7 +86,7 @@ func NewOpenAICompatibleTranslator(baseURL, apiKey, model, prompt string) *OpenA
 		prompt = DefaultPrompt
 	}
 	return &OpenAICompatibleTranslator{
-		client:  &http.Client{Timeout: 60 * time.Second},
+		client:  sharedLLMClient,
 		baseURL: baseURL,
 		apiKey:  apiKey,
 		model:   model,
@@ -75,10 +96,12 @@ func NewOpenAICompatibleTranslator(baseURL, apiKey, model, prompt string) *OpenA
 }
 
 type chatRequest struct {
-	Model       string        `json:"model"`
-	Messages    []chatMessage `json:"messages"`
-	Temperature float64       `json:"temperature"`
-	MaxTokens   int           `json:"max_tokens,omitempty"`
+	Model              string         `json:"model"`
+	Messages           []chatMessage  `json:"messages"`
+	Temperature        float64        `json:"temperature"`
+	MaxTokens          int            `json:"max_tokens,omitempty"`
+	CachePrompt        bool           `json:"cache_prompt,omitempty"`
+	ChatTemplateKwargs map[string]any `json:"chat_template_kwargs,omitempty"`
 }
 
 type chatMessage struct {
@@ -101,27 +124,69 @@ type chatResponse struct {
 // gateway timeouts (e.g. Index-Translate's 30s proxy timeout) and model
 // output-length limits.
 const (
-	indexMaxBatchLines = 10
-	indexMaxBatchChars = 800
-	llmMaxBatchLines   = 30
-	llmMaxBatchChars   = 3000
+	indexMaxBatchLines    = 10
+	indexMaxBatchChars    = 800
+	indexBatchConcurrency = 3
+	llmMaxBatchLines      = 30
+	llmMaxBatchChars      = 3000
+	llmBatchConcurrency   = 4
 )
 
 func (o *OpenAICompatibleTranslator) Translate(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
 	if len(texts) == 0 {
 		return nil, nil
 	}
-	maxLines, maxChars := llmMaxBatchLines, llmMaxBatchChars
-	if o.index {
-		maxLines, maxChars = indexMaxBatchLines, indexMaxBatchChars
+	maxLines, maxChars, workers := llmMaxBatchLines, llmMaxBatchChars, llmBatchConcurrency
+	if o.index || o.local {
+		maxLines, maxChars, workers = indexMaxBatchLines, indexMaxBatchChars, indexBatchConcurrency
+		if o.local {
+			workers = 2 // match llama-server -np 2 parallel slots
+		}
+	}
+	chunks := chunkTexts(texts, maxLines, maxChars)
+	if len(chunks) == 1 {
+		return o.translateBatch(ctx, chunks[0], sourceLang, targetLang)
+	}
+	results := make([][]string, len(chunks))
+	batchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	sem := make(chan struct{}, min(workers, len(chunks)))
+	var wg sync.WaitGroup
+	var errOnce sync.Once
+	var firstErr error
+	for i, part := range chunks {
+		if batchCtx.Err() != nil {
+			break
+		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(idx int, lines []string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if batchCtx.Err() != nil {
+				return
+			}
+			translated, err := o.translateBatch(batchCtx, lines, sourceLang, targetLang)
+			if err != nil {
+				errOnce.Do(func() {
+					firstErr = err
+					cancel()
+				})
+				return
+			}
+			results[idx] = translated
+		}(i, part)
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	out := make([]string, 0, len(texts))
-	for _, part := range chunkTexts(texts, maxLines, maxChars) {
-		translated, err := o.translateBatch(ctx, part, sourceLang, targetLang)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, translated...)
+	for _, part := range results {
+		out = append(out, part...)
 	}
 	return out, nil
 }
@@ -177,33 +242,80 @@ func isSplittableError(err error) bool {
 	return false
 }
 
-func (o *OpenAICompatibleTranslator) translateOnce(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
-	from := sourceLang
-	if from == "auto" || from == "" {
-		from = "the source language"
+// translateLangName expands short ISO language codes into clear English names
+// so general-purpose AI models reliably translate into the requested language
+// rather than misreading bare codes like "zh" or "ja".
+func translateLangName(code string) string {
+	switch strings.ToLower(strings.TrimSpace(code)) {
+	case "", "auto", "und":
+		return "the source language"
+	case "zh", "zh-cn", "zh-hans":
+		return "Simplified Chinese"
+	case "zh-tw", "zh-hant":
+		return "Traditional Chinese"
+	case "en":
+		return "English"
+	case "ja":
+		return "Japanese"
+	case "ko":
+		return "Korean"
+	case "yue":
+		return "Cantonese"
+	case "es":
+		return "Spanish"
+	case "fr":
+		return "French"
+	case "de":
+		return "German"
+	case "it":
+		return "Italian"
+	case "pt":
+		return "Portuguese"
+	case "ru":
+		return "Russian"
+	case "ar":
+		return "Arabic"
+	case "hi":
+		return "Hindi"
+	default:
+		return code
 	}
+}
+
+func (o *OpenAICompatibleTranslator) translateOnce(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
+	from := translateLangName(sourceLang)
+	to := translateLangName(targetLang)
 	prompt := strings.ReplaceAll(o.prompt, "{source}", from)
-	prompt = strings.ReplaceAll(prompt, "{target}", targetLang)
+	prompt = strings.ReplaceAll(prompt, "{target}", to)
 	prompt += "\n\n"
 
 	for i, t := range texts {
 		prompt += fmt.Sprintf("%d. %s\n", i+1, t)
 	}
 
+	systemPrompt := fmt.Sprintf(
+		"You are a professional subtitle translator. Translate every numbered line faithfully into %s. "+
+			"Keep the exact line numbers and output ONLY the translated lines in %s, with no explanations or source text.",
+		to, to,
+	)
 	req := chatRequest{
 		Model: o.model,
 		Messages: []chatMessage{
-			{Role: "system", Content: "You are a professional subtitle translator. Output only the numbered translations."},
+			{Role: "system", Content: systemPrompt},
 			{Role: "user", Content: prompt},
 		},
 		Temperature: 0.2,
 	}
 	chat := providers.Chat{
 		Client: o.client, URL: o.baseURL + "/chat/completions", APIKey: o.apiKey,
-		BaseURL: o.address, Model: o.model, Thinking: o.thinking,
+		BaseURL: o.address, Model: o.model, Thinking: o.thinking, Headers: o.headers,
 	}
 	if o.index {
 		req.Temperature, chat.UserAgent = 0, IndexUserAgent
+	}
+	if o.local {
+		req.Temperature, req.CachePrompt = 0, true
+		req.ChatTemplateKwargs = map[string]any{"enable_thinking": false}
 	}
 	if o.capped {
 		req.MaxTokens = maxTokens(texts)
@@ -227,30 +339,83 @@ func (o *OpenAICompatibleTranslator) translateOnce(ctx context.Context, texts []
 		return nil, errors.New("empty response from translation model")
 	}
 
-	raw := chatRes.Choices[0].Message.Content
+	raw := stripThinkTags(chatRes.Choices[0].Message.Content)
 	if strings.TrimSpace(raw) == "" {
 		return nil, ErrEmpty
 	}
 	return parseNumberedTranslations(raw, len(texts)), nil
 }
 
+// stripThinkTags removes optional <think>...</think> reasoning blocks emitted
+// by models like Hy-MT2 fast-thinking so only the translation text remains.
+func stripThinkTags(s string) string {
+	for {
+		start := strings.Index(s, "<think>")
+		if start < 0 {
+			return s
+		}
+		end := strings.Index(s[start:], "</think>")
+		if end < 0 {
+			return strings.TrimSpace(s[:start])
+		}
+		s = s[:start] + s[start+end+len("</think>"):]
+	}
+}
+
 func parseNumberedTranslations(output string, count int) []string {
 	results := make([]string, count)
 	lines := strings.Split(output, "\n")
+	matched := 0
+	var nonEmpty []string
 	for _, l := range lines {
 		l = strings.TrimSpace(l)
 		if l == "" {
 			continue
 		}
-		var num int
-		var text string
-		if n, _ := fmt.Sscanf(l, "%d. %s", &num, &text); n >= 1 {
-			prefix := fmt.Sprintf("%d.", num)
-			content := strings.TrimSpace(strings.TrimPrefix(l, prefix))
-			if num >= 1 && num <= count {
-				results[num-1] = content
-			}
+		nonEmpty = append(nonEmpty, l)
+		num, rest, ok := splitNumberedLine(l)
+		if ok && num >= 1 && num <= count {
+			results[num-1] = rest
+			matched++
 		}
 	}
+	if count == 1 && results[0] == "" {
+		if trimmed := strings.TrimSpace(output); trimmed != "" {
+			results[0] = trimmed
+		}
+	} else if matched == 0 && len(nonEmpty) == count {
+		copy(results, nonEmpty)
+	}
 	return results
+}
+
+func splitNumberedLine(l string) (int, string, bool) {
+	l = strings.TrimLeft(l, "* ")
+	i := 0
+	for i < len(l) && l[i] >= '0' && l[i] <= '9' {
+		i++
+	}
+	if i == 0 || i >= len(l) {
+		return 0, "", false
+	}
+	var num int
+	if _, err := fmt.Sscanf(l[:i], "%d", &num); err != nil {
+		return 0, "", false
+	}
+	rest := l[i:]
+	switch {
+	case strings.HasPrefix(rest, "."):
+		rest = strings.TrimLeft(rest[1:], "*")
+	case strings.HasPrefix(rest, ")"):
+		rest = strings.TrimLeft(rest[1:], "*")
+	case strings.HasPrefix(rest, ":"):
+		rest = strings.TrimLeft(rest[1:], "*")
+	case strings.HasPrefix(rest, "、"):
+		rest = strings.TrimPrefix(rest, "、")
+	case strings.HasPrefix(rest, "："):
+		rest = strings.TrimPrefix(rest, "：")
+	default:
+		return 0, "", false
+	}
+	return num, strings.TrimSpace(rest), true
 }

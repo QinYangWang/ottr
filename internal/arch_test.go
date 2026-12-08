@@ -91,9 +91,13 @@ func TestArchNoStaticSherpaLink(t *testing.T) {
 func TestArchNoExternalMediaExec(t *testing.T) {
 	root := repoRoot(t)
 	allowed := map[string]bool{
-		"internal/asr/worker_priority_other.go":   true,
-		"internal/asr/worker_priority_windows.go": true,
-		"internal/asr/crispasr_client.go":         true,
+		"internal/asr/worker_priority_other.go":        true,
+		"internal/asr/worker_priority_windows.go":      true,
+		"internal/asr/crispasr_client.go":              true,
+		"internal/translate/llama_assets.go":           true,
+		"internal/translate/llama_server.go":           true,
+		"internal/translate/llama_priority_other.go":   true,
+		"internal/translate/llama_priority_windows.go": true,
 	}
 	fset := token.NewFileSet()
 	for _, f := range walkGoFiles(t, root, false) {

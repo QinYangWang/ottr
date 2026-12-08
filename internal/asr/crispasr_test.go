@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"ottr/internal/models"
+	"ottr/internal/storage"
 )
 
 func TestEncodePCM16LE(t *testing.T) {
@@ -103,6 +104,7 @@ func TestParseCrispASRStreamEvent(t *testing.T) {
 
 func TestCrispASRBaseArgs(t *testing.T) {
 	t.Setenv("OTTR_CRISPASR_GPU", "")
+	t.Setenv("OTTR_VAD_THRESHOLD", "")
 	mdl := models.ASRModel{
 		Kind:    models.KindSenseVoice,
 		Engine:  models.EngineCrispASR,
@@ -110,14 +112,14 @@ func TestCrispASRBaseArgs(t *testing.T) {
 		GGUF:    "/tmp/sensevoice-small-q4_k.gguf",
 	}
 	got := crispASRBaseArgs(mdl, "ZH", 2, "/tmp/firered-vad.gguf")
-	want := []string{"-m", "/tmp/sensevoice-small-q4_k.gguf", "-t", "2", "--backend", "sensevoice", "-l", "zh", "--vad", "--vad-model", "/tmp/firered-vad.gguf", "-ng"}
+	want := []string{"-m", "/tmp/sensevoice-small-q4_k.gguf", "-t", "2", "--backend", "sensevoice", "-l", "zh", "-sns", "--sensitivity", "conservative", "--vad", "--vad-model", "/tmp/firered-vad.gguf", "--vad-threshold", "0.68", "--vad-min-speech-duration-ms", "400", "-ng"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("cpu+vad args = %v, want %v", got, want)
 	}
 
 	t.Setenv("OTTR_CRISPASR_GPU", "1")
 	gotGPU := crispASRBaseArgs(mdl, "auto", 4, "")
-	wantGPU := []string{"-m", "/tmp/sensevoice-small-q4_k.gguf", "-t", "4", "--backend", "sensevoice"}
+	wantGPU := []string{"-m", "/tmp/sensevoice-small-q4_k.gguf", "-t", "4", "--backend", "sensevoice", "-sns", "--sensitivity", "conservative"}
 	if !reflect.DeepEqual(gotGPU, wantGPU) {
 		t.Errorf("gpu args = %v, want %v", gotGPU, wantGPU)
 	}
@@ -130,12 +132,12 @@ func TestCrispASRBaseArgs(t *testing.T) {
 		GGUF:    "/tmp/cohere-transcribe-2-nano-q8_0.gguf",
 	}
 	gotCohere := crispASRBaseArgs(cohereMdl, "de", 4, "")
-	wantCohere := []string{"-m", "/tmp/cohere-transcribe-2-nano-q8_0.gguf", "-t", "4", "--backend", "cohere_v2", "-l", "de", "-ng"}
+	wantCohere := []string{"-m", "/tmp/cohere-transcribe-2-nano-q8_0.gguf", "-t", "4", "--backend", "cohere_v2", "-l", "de", "-sns", "--sensitivity", "conservative", "-ng"}
 	if !reflect.DeepEqual(gotCohere, wantCohere) {
 		t.Errorf("cohere_v2 supported lang args = %v, want %v", gotCohere, wantCohere)
 	}
 	gotCohereUnsupported := crispASRBaseArgs(cohereMdl, "yue", 4, "")
-	wantCohereUnsupported := []string{"-m", "/tmp/cohere-transcribe-2-nano-q8_0.gguf", "-t", "4", "--backend", "cohere_v2", "-ng"}
+	wantCohereUnsupported := []string{"-m", "/tmp/cohere-transcribe-2-nano-q8_0.gguf", "-t", "4", "--backend", "cohere_v2", "-sns", "--sensitivity", "conservative", "-ng"}
 	if !reflect.DeepEqual(gotCohereUnsupported, wantCohereUnsupported) {
 		t.Errorf("cohere_v2 unsupported lang args = %v, want %v", gotCohereUnsupported, wantCohereUnsupported)
 	}
@@ -147,14 +149,48 @@ func TestCrispASRBaseArgs(t *testing.T) {
 		GGUF:    "/tmp/haas-ja-v1.0-q8_0.gguf",
 	}
 	gotHaasJA := crispASRBaseArgs(haasMdl, "ja", 4, "")
-	wantHaasJA := []string{"-m", "/tmp/haas-ja-v1.0-q8_0.gguf", "-t", "4", "--backend", "haas", "-l", "ja", "-ng"}
+	wantHaasJA := []string{"-m", "/tmp/haas-ja-v1.0-q8_0.gguf", "-t", "4", "--backend", "haas", "-l", "ja", "-sns", "--sensitivity", "conservative", "-ng"}
 	if !reflect.DeepEqual(gotHaasJA, wantHaasJA) {
 		t.Errorf("haas ja args = %v, want %v", gotHaasJA, wantHaasJA)
 	}
 	gotHaasNonJA := crispASRBaseArgs(haasMdl, "en", 4, "")
-	wantHaasNonJA := []string{"-m", "/tmp/haas-ja-v1.0-q8_0.gguf", "-t", "4", "--backend", "haas", "-ng"}
+	wantHaasNonJA := []string{"-m", "/tmp/haas-ja-v1.0-q8_0.gguf", "-t", "4", "--backend", "haas", "-sns", "--sensitivity", "conservative", "-ng"}
 	if !reflect.DeepEqual(gotHaasNonJA, wantHaasNonJA) {
 		t.Errorf("haas non-ja args = %v, want %v", gotHaasNonJA, wantHaasNonJA)
+	}
+}
+
+func TestIsHallucinatedSpeech(t *testing.T) {
+	hallucinated := []string{
+		"♪",
+		"♪ 音楽 ♪",
+		"[Music]",
+		"[音楽]",
+		"（拍手）",
+		"【BGM】",
+		"あああああ",
+		"うん、うん、うん、うん",
+		"la la la la",
+		"ご視聴ありがとうございました。",
+		"Thank you for watching!",
+		"请不吝点赞订阅转发打赏支持明镜与点点栏目",
+	}
+	for _, s := range hallucinated {
+		if !isHallucinatedSpeech(s) {
+			t.Errorf("expected %q to be filtered as BGM hallucination", s)
+		}
+	}
+	realSpeech := []string{
+		"月にはね、うさぎがいるんだって。",
+		"今日は本当にありがとうございました。",
+		"Thank you for coming to the meeting today.",
+		"好的，我们明天上午讨论这个方案。",
+		"うん、わかったよ。",
+	}
+	for _, s := range realSpeech {
+		if isHallucinatedSpeech(s) {
+			t.Errorf("real speech %q was falsely filtered", s)
+		}
 	}
 }
 
@@ -235,5 +271,87 @@ func TestUnpackCrispASRTarGzAndZip(t *testing.T) {
 	}
 	if err := CheckCrispASR(CurrentCrispASR, winDir, Target{OS: "windows", Arch: "amd64"}); err != nil {
 		t.Errorf("CheckCrispASR win: %v", err)
+	}
+}
+
+func TestServiceTracksWorkerPIDs(t *testing.T) {
+	s := NewService(nil, nil, nil)
+	if pids := s.WorkerPIDs(); len(pids) != 0 || s.WorkerPID() != 0 {
+		t.Fatalf("empty service reported PIDs %v / %d", pids, s.WorkerPID())
+	}
+	drop2 := s.TrackWorkerPID(200)
+	drop1 := s.TrackWorkerPID(100)
+	if got := s.WorkerPIDs(); len(got) != 2 || got[0] != 100 || got[1] != 200 || s.WorkerPID() != 100 {
+		t.Fatalf("tracked PIDs = %v (first %d), want [100 200]", got, s.WorkerPID())
+	}
+	drop1()
+	drop1() // idempotent
+	if got := s.WorkerPIDs(); len(got) != 1 || got[0] != 200 {
+		t.Fatalf("after drop1: %v, want [200]", got)
+	}
+	drop2()
+	if got := s.WorkerPIDs(); len(got) != 0 || s.WorkerPID() != 0 {
+		t.Fatalf("after drop2: %v / %d, want empty", got, s.WorkerPID())
+	}
+}
+
+func TestServiceTuningAndCustomPresets(t *testing.T) {
+	db, err := storage.Open(filepath.Join(t.TempDir(), "tuning.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	s := NewService(nil, nil, nil)
+	s.Open(db)
+
+	if got := s.GetTuning(); !got.SameValues(DefaultTuning()) {
+		t.Fatalf("initial tuning = %+v, want default %+v", got, DefaultTuning())
+	}
+	if presets := s.TuningPresets(); len(presets) < 4 {
+		t.Fatalf("expected >=4 built-in presets, got %d", len(presets))
+	}
+
+	custom := Tuning{
+		Sensitivity:        "aggressive",
+		SuppressNST:        false,
+		FilterHallucinated: false,
+		VADThreshold:       0.42,
+		VADMinSpeechMs:     200,
+		SilenceFinalMs:     700,
+		MaxUtteranceSec:    12,
+	}
+	saved, err := s.SaveCustomPreset("Podcast Studio", custom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Builtin || saved.Name != "Podcast Studio" || saved.ID == "" {
+		t.Fatalf("unexpected saved preset: %+v", saved)
+	}
+	if got := s.GetTuning(); got.PresetID != saved.ID || !got.SameValues(custom) {
+		t.Fatalf("active tuning after SaveCustomPreset = %+v", got)
+	}
+
+	// Verify crispASRBaseArgsWithTuning applies the custom tuning values.
+	t.Setenv("OTTR_CRISPASR_GPU", "")
+	t.Setenv("OTTR_VAD_THRESHOLD", "")
+	mdl := models.ASRModel{Kind: models.KindSenseVoice, Backend: "sensevoice", GGUF: "/tmp/sv.gguf"}
+	args := crispASRBaseArgsWithTuning(mdl, "ja", 2, "/tmp/vad.gguf", custom)
+	want := []string{"-m", "/tmp/sv.gguf", "-t", "2", "--backend", "sensevoice", "-l", "ja", "--sensitivity", "aggressive", "--vad", "--vad-model", "/tmp/vad.gguf", "--vad-threshold", "0.42", "--vad-min-speech-duration-ms", "200", "-ng"}
+	if !reflect.DeepEqual(args, want) {
+		t.Errorf("custom tuning args = %v, want %v", args, want)
+	}
+
+	// Deleting custom preset removes it from TuningPresets and clears active PresetID.
+	if err := s.DeleteCustomPreset(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range s.TuningPresets() {
+		if p.ID == saved.ID {
+			t.Errorf("deleted preset %s still listed", saved.ID)
+		}
+	}
+	if got := s.GetTuning(); got.PresetID != "" {
+		t.Errorf("deleted preset left PresetID=%q", got.PresetID)
 	}
 }

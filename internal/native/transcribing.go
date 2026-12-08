@@ -32,10 +32,9 @@ func transcribeSteps(p float64) []transcribeStep {
 		{"Saved to disk", stepDone},
 		{"Audio extracted", stepQueued},
 		{"Speech to text", stepQueued},
-		{"Matching speakers", stepQueued},
 		{"Saving the transcript", stepQueued},
 	}
-	bounds := []float64{asr.PhaseRecognizing, asr.PhaseSpeakers, asr.PhaseSaving, 1}
+	bounds := []float64{asr.PhaseRecognizing, asr.PhaseSaving, 1}
 	active := false
 	for i, bound := range bounds {
 		switch {
@@ -81,6 +80,7 @@ func (a *App) autoTranscribe(m library.Media) {
 	}
 	if _, err := a.ASR.Transcribe(m.ID); err != nil {
 		a.trErr = err.Error()
+		a.logEvent("error", "transcribe: "+a.trErr)
 	}
 }
 
@@ -95,26 +95,20 @@ func (a *App) liveNote(c *ui.Context, t *ui.Theme, text string) {
 }
 
 // provisionalLines are the lines the live pass heard while the recording was
-// written. They carry no speaker until the full pass runs.
+// written, shown with their timestamps until the full pass finishes.
 func (a *App) provisionalLines(c *ui.Context, t *ui.Theme, dimmed bool) {
 	p := pal(t)
 	for _, line := range a.provisional {
 		if !line.final {
 			continue
 		}
-		row := ui.Row(c.Key(line.utterance)).FillWidth().Gap(12).AlignItems(ui.Start)
+		row := ui.Column(c.Key(line.utterance)).FillWidth().Gap(3)
 		if dimmed {
 			row.Opacity(0.75)
 		}
 		row.Children(func() {
-			kit.UnknownAvatar(c, t, 24)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Row(c).Gap(8).Children(func() {
-					ui.Text(c, a.tr("Unknown speaker")).FontSize(12).FontWeight(600).TextColor(p.Label3)
-					mono(ui.Text(c, fmtDuration(line.at))).FontSize(12).TextColor(p.Label3)
-				})
-				ui.Text(c, line.text).FontSize(13).TextColor(p.Label2)
-			})
+			mono(ui.Text(c, fmtDuration(line.at))).FontSize(11).TextColor(p.Label3)
+			ui.Text(c, line.text).FontSize(13).TextColor(p.Label2)
 		})
 	}
 }
@@ -126,13 +120,13 @@ func (a *App) liveTranscriptTab(c *ui.Context, t *ui.Theme, m library.Media) {
 	ui.Column(c).Fill().MinHeight(0).Children(func() {
 		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
 			ui.Column(c).Padding(12, 20, 16, 20).Gap(12).Children(func() {
-				a.liveNote(c, t, a.tr("Transcribed live while recording. The full pass adds speakers and fixes mistakes."))
+				a.liveNote(c, t, a.tr("Transcribed live while recording. The full pass refines the transcript."))
 				a.provisionalLines(c, t, false)
 			})
 		})
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 20).Gap(8).AlignItems(ui.Center).
 			BorderWidth(1, 0, 0, 0).BorderColor(p.Separator).Children(func() {
-			ui.Text(c, a.tr("No speakers yet.")).FontSize(12).TextColor(p.Label3).Grow(1)
+			ui.Spacer(c)
 			if kit.Button(c, t, kit.Secondary, iconRefresh, a.tr("Transcribe again"), false).Clicked() {
 				a.startTranscribe(m.ID)
 			}
@@ -142,9 +136,9 @@ func (a *App) liveTranscriptTab(c *ui.Context, t *ui.Theme, m library.Media) {
 
 // transcribeStage names the step a transcription is in, as its progress
 // moves through them (asr.Phase*): extracting the audio, recognizing the
-// speech with the model, matching speakers, then saving.
+// speech with the model, then saving.
 func (a *App) transcribeStage(job jobs.Job) string {
-	stage := 4
+	stage := 3
 	for i, step := range transcribeSteps(job.Progress) {
 		if step.state == stepActive {
 			stage = i
@@ -159,8 +153,6 @@ func (a *App) transcribeStage(job jobs.Job) string {
 			return a.trf("Transcribing with %s", shortModel(model))
 		}
 		return a.tr("Transcribing")
-	case 3:
-		return a.tr("Matching speakers")
 	}
 	return a.tr("Saving the transcript")
 }

@@ -27,14 +27,17 @@ var TranslationReady = mygo.NewEvent[Translation]("translation:ready")
 
 // Service coordinates subtitle translation.
 type Service struct {
-	mu       sync.Mutex
-	saveMu   sync.Mutex // one change of the settings at a time
-	db       *sql.DB
-	lib      *library.Service
-	asr      *asr.Service
-	jobs     *jobs.Service
-	settings Settings
-	ai       *providers.Store // the AI providers, opened with the database
+	mu        sync.Mutex
+	saveMu    sync.Mutex // one change of the settings at a time
+	db        *sql.DB
+	lib       *library.Service
+	asr       *asr.Service
+	jobs      *jobs.Service
+	settings  Settings
+	ai        *providers.Store // the AI providers, opened with the database
+	modelsDir string
+	binDir    string
+	llama     *llamaRuntime
 }
 
 func NewService(lib *library.Service, asrSvc *asr.Service, js *jobs.Service) *Service {
@@ -46,7 +49,122 @@ func NewService(lib *library.Service, asrSvc *asr.Service, js *jobs.Service) *Se
 			Provider: ProviderIndex,
 			Prompt:   DefaultPrompt,
 		},
+		llama: newLlamaRuntime(),
 	}
+}
+
+// SetDirs configures where local GGUF translation models and the llama-server
+// sidecar binary live.
+func (s *Service) SetDirs(modelsDir, binDir string) {
+	s.mu.Lock()
+	s.modelsDir = modelsDir
+	s.binDir = binDir
+	s.mu.Unlock()
+}
+
+// ModelsDir returns the directory where local translation GGUF models live.
+func (s *Service) ModelsDir() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.modelsDir
+}
+
+// Close shuts down any running llama-server sidecar process.
+func (s *Service) Close() {
+	if s.llama != nil {
+		s.llama.Close()
+	}
+}
+
+// WorkerPIDs returns active llama-server PID(s) for performance monitoring.
+func (s *Service) WorkerPIDs() []int {
+	if s.llama == nil {
+		return nil
+	}
+	return s.llama.WorkerPIDs()
+}
+
+// TrackWorkerPID registers a PID in the translation performance monitor until
+// the returned cleanup function is called.
+func (s *Service) TrackWorkerPID(pid int) func() {
+	if s.llama == nil {
+		return func() {}
+	}
+	return s.llama.TrackWorkerPID(pid)
+}
+
+// LocalModels lists all pinned local GGUF translation models and their install state.
+func (s *Service) LocalModels() []LocalModelOffer {
+	return AvailableLocalModels(s.ModelsDir())
+}
+
+// ActiveLocalModel returns the selected installed local GGUF model, or the
+// first installed one when none was explicitly chosen.
+func (s *Service) ActiveLocalModel() (LocalModelOffer, bool) {
+	cfg := s.GetSettings()
+	offers := s.LocalModels()
+	if cfg.LocalModel != "" {
+		for _, o := range offers {
+			if o.Installed && o.ID == cfg.LocalModel {
+				return o, true
+			}
+		}
+	}
+	for _, o := range offers {
+		if o.Installed {
+			return o, true
+		}
+	}
+	return LocalModelOffer{}, false
+}
+
+// DownloadLocalModel downloads llama-server (if missing) and the chosen local
+// GGUF translation model.
+func (s *Service) DownloadLocalModel(ctx context.Context, modelID string, progress func(float64)) error {
+	s.mu.Lock()
+	modelsDir, binDir := s.modelsDir, s.binDir
+	s.mu.Unlock()
+	return DownloadLocalModel(ctx, binDir, modelsDir, modelID, progress)
+}
+
+// UseLocalModel selects an installed local GGUF model and switches translation
+// to ProviderLocal.
+func (s *Service) UseLocalModel(modelID string) (Settings, error) {
+	if _, ok := localModelByID(modelID); !ok {
+		return Settings{}, fmt.Errorf("unknown local translation model %q", modelID)
+	}
+	cfg, err := s.change(func(cfg *Settings) error {
+		cfg.LocalModel = modelID
+		cfg.Provider = ProviderLocal
+		return nil
+	})
+	if err == nil && s.llama != nil {
+		s.llama.Close()
+	}
+	return cfg, err
+}
+
+// DeleteLocalModel removes an installed local GGUF translation model from disk.
+func (s *Service) DeleteLocalModel(modelID string) error {
+	if s.llama != nil {
+		s.llama.Close()
+	}
+	if err := DeleteLocalModel(s.ModelsDir(), modelID); err != nil {
+		return err
+	}
+	cfg := s.GetSettings()
+	if cfg.LocalModel == modelID {
+		_, _ = s.change(func(c *Settings) error {
+			c.LocalModel = ""
+			if c.Provider == ProviderLocal {
+				if _, hasOther := s.ActiveLocalModel(); !hasOther {
+					c.Provider = ProviderIndex
+				}
+			}
+			return nil
+		})
+	}
+	return nil
 }
 
 // Open connects the database and loads saved settings.
@@ -86,6 +204,7 @@ func (s *Service) loadSettingsLocked() {
 	s.settings.GoogleKey = get("trans_google_key")
 	s.settings.BingKey = get("trans_bing_key")
 	s.settings.BingRegion = get("trans_bing_region")
+	s.settings.LocalModel = get("trans_local_model")
 }
 
 // AI is the store of the AI providers translation can use, which summaries
@@ -130,6 +249,7 @@ func (s *Service) saveLocked(cfg Settings) error {
 		{"trans_google_key", cfg.GoogleKey},
 		{"trans_bing_key", cfg.BingKey},
 		{"trans_bing_region", cfg.BingRegion},
+		{"trans_local_model", cfg.LocalModel},
 	} {
 		if _, err := tx.Exec(upsert, kv[0], kv[1]); err != nil {
 			return err
@@ -159,7 +279,7 @@ func (s *Service) change(edit func(cfg *Settings) error) (Settings, error) {
 }
 
 // ErrBingKey is Bing chosen, or asked to translate, without a key.
-var ErrBingKey = errors.New("Bing needs a Microsoft Translator key; add one in Settings › Speech & translation")
+var ErrBingKey = errors.New("Bing needs a Microsoft Translator key; add one in Settings › Translation")
 
 // InUse is the translator that translates: Provider when it is one of the
 // translators that are not AI providers, or an AI provider there is, and
@@ -402,7 +522,41 @@ func (s *Service) translateTexts(ctx context.Context, texts []string, sourceLang
 
 	cfg := s.GetSettings()
 	var translator Translator
-	switch id := s.inUse(cfg); id {
+	id := cfg.Provider
+	var aiProvider providers.AI
+	if !Offered(id) {
+		if Builtin(id) {
+			id = ProviderIndex
+		} else if p, ok := s.AI().Find(id); ok {
+			aiProvider = p
+		} else {
+			id = ProviderIndex
+		}
+	}
+	switch id {
+	case ProviderLocal:
+		offer, ok := s.ActiveLocalModel()
+		if !ok {
+			return nil, errors.New("no local translation model installed; download one in Settings › Translation")
+		}
+		s.mu.Lock()
+		binDir := s.binDir
+		s.mu.Unlock()
+		binPath := FindLlamaServer(binDir)
+		if binPath == "" {
+			var err error
+			binPath, err = EnsureLlamaServer(ctx, binDir, nil)
+			if err != nil {
+				return nil, err
+			}
+		}
+		baseURL, err := s.llama.Ensure(ctx, binPath, offer.Path)
+		if err != nil {
+			return nil, err
+		}
+		localTr := NewOpenAICompatibleTranslator(baseURL, "", offer.ID, DefaultPrompt)
+		localTr.local, localTr.capped, localTr.thinking = true, live, providers.ThinkingOff
+		translator = localTr
 	case ProviderGoogle:
 		translator = NewGoogleTranslator(cfg.GoogleKey)
 	case ProviderBing:
@@ -417,9 +571,9 @@ func (s *Service) translateTexts(ctx context.Context, texts []string, sourceLang
 		index.index, index.capped = true, live
 		translator = index
 	default:
-		p, _ := s.AI().Find(id)
-		ai := NewOpenAICompatibleTranslator(p.BaseURL, p.APIKey, p.Model, cfg.Prompt)
-		ai.thinking = p.Thinking
+		ai := NewOpenAICompatibleTranslator(aiProvider.BaseURL, aiProvider.APIKey, aiProvider.Model, cfg.Prompt)
+		ai.thinking = aiProvider.Thinking
+		ai.headers = aiProvider.Headers
 		if live {
 			ai.thinking, ai.capped = providers.ThinkingOff, true
 		}

@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"ottr/internal/models"
 )
@@ -60,7 +61,14 @@ func probeCrispASRVersion(binPath string) (string, error) {
 // crispASRBaseArgs builds the common CLI flags for both offline and streaming
 // CrispASR invocations. CPU mode (-ng) is the default for ~60 ms cold start
 // and minimal RSS (~236 MB Q4_K); OTTR_CRISPASR_GPU=1 opts into GPU acceleration.
+// Stricter VAD (0.68, min 400 ms), non-speech token suppression (-sns), and
+// conservative decoder thresholds suppress hallucinated speech on background music.
 func crispASRBaseArgs(mdl models.ASRModel, lang string, threads int, vadPath string) []string {
+	return crispASRBaseArgsWithTuning(mdl, lang, threads, vadPath, DefaultTuning())
+}
+
+func crispASRBaseArgsWithTuning(mdl models.ASRModel, lang string, threads int, vadPath string, tuning Tuning) []string {
+	tuning = tuning.Normalized()
 	if threads <= 0 {
 		threads = asrThreads()
 	}
@@ -74,8 +82,20 @@ func crispASRBaseArgs(mdl models.ASRModel, lang string, threads int, vadPath str
 	if norm := crispASRLanguage(mdl.Kind, lang); norm != "" {
 		args = append(args, "-l", norm)
 	}
+	if tuning.SuppressNST {
+		args = append(args, "-sns")
+	}
+	args = append(args, "--sensitivity", tuning.Sensitivity)
 	if vadPath != "" {
-		args = append(args, "--vad", "--vad-model", vadPath)
+		vadThold := strings.TrimSpace(os.Getenv("OTTR_VAD_THRESHOLD"))
+		if vadThold == "" {
+			vadThold = strconv.FormatFloat(tuning.VADThreshold, 'f', 2, 64)
+		}
+		args = append(args,
+			"--vad", "--vad-model", vadPath,
+			"--vad-threshold", vadThold,
+			"--vad-min-speech-duration-ms", strconv.Itoa(tuning.VADMinSpeechMs),
+		)
 	}
 	if os.Getenv("OTTR_CRISPASR_GPU") != "1" {
 		args = append(args, "-ng")
@@ -88,7 +108,7 @@ func crispASRBaseArgs(mdl models.ASRModel, lang string, threads int, vadPath str
 // 100% of ggml memory is reclaimed by the OS with zero idle residency.
 // When vadPath (firered-vad.gguf) is available, --vad skips silent sections and
 // segments long audio into speech chunks for significantly faster offline runs.
-func transcribeCrispASR(ctx context.Context, binPath, vadPath string, mdl models.ASRModel, lang, mediaPath string, progress func(float64)) ([]Segment, error) {
+func transcribeCrispASR(ctx context.Context, binPath, vadPath string, mdl models.ASRModel, lang, mediaPath string, tuning Tuning, progress func(float64), onPID func(int) func()) ([]Segment, error) {
 	if binPath == "" {
 		return nil, errors.New("crispasr: binary path is empty")
 	}
@@ -116,15 +136,25 @@ func transcribeCrispASR(ctx context.Context, binPath, vadPath string, mdl models
 		return nil, err
 	}
 
+	tuning = tuning.Normalized()
 	outBase := filepath.Join(tmpDir, "out")
-	args := crispASRBaseArgs(mdl, lang, asrThreads(), vadPath)
+	args := crispASRBaseArgsWithTuning(mdl, lang, asrThreads(), vadPath, tuning)
 	args = append(args, "-np", "-sp", "-ojf", "-of", outBase, "-f", wavPath)
 
 	cmd := exec.CommandContext(ctx, binPath, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	configureWorkerCmd(cmd)
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Start(); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("crispasr: %w", err)
+	}
+	if onPID != nil && cmd.Process != nil {
+		defer onPID(cmd.Process.Pid)()
+	}
+	if err := cmd.Wait(); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -142,7 +172,7 @@ func transcribeCrispASR(ctx context.Context, binPath, vadPath string, mdl models
 	if err != nil {
 		return nil, fmt.Errorf("crispasr read output json: %w", err)
 	}
-	segs, err := parseCrispASRJSON(data)
+	segs, err := parseCrispASRJSONWithFilter(data, tuning.FilterHallucinated)
 	if err != nil {
 		return nil, err
 	}
@@ -166,6 +196,10 @@ type crispasrCLISegment struct {
 }
 
 func parseCrispASRJSON(data []byte) ([]Segment, error) {
+	return parseCrispASRJSONWithFilter(data, true)
+}
+
+func parseCrispASRJSONWithFilter(data []byte, filterHallucinated bool) ([]Segment, error) {
 	var parsed crispasrCLIOutput
 	if err := json.Unmarshal(data, &parsed); err != nil {
 		return nil, fmt.Errorf("crispasr decode json: %w", err)
@@ -174,7 +208,7 @@ func parseCrispASRJSON(data []byte) ([]Segment, error) {
 	out := make([]Segment, 0, len(parsed.Transcription))
 	for _, s := range parsed.Transcription {
 		text := strings.TrimSpace(s.Text)
-		if text == "" {
+		if text == "" || (filterHallucinated && isHallucinatedSpeech(text)) {
 			continue
 		}
 		spk := 0
@@ -213,6 +247,10 @@ type crispasrStreamEvent struct {
 // LiveSubtitle. Returns ok=false for non-subtitle events (such as "silence"
 // heartbeats or empty text).
 func parseCrispASRStreamEvent(line []byte) (LiveSubtitle, bool) {
+	return parseCrispASRStreamEventWithFilter(line, true)
+}
+
+func parseCrispASRStreamEventWithFilter(line []byte, filterHallucinated bool) (LiveSubtitle, bool) {
 	line = bytes.TrimSpace(line)
 	if len(line) == 0 || line[0] != '{' {
 		return LiveSubtitle{}, false
@@ -224,7 +262,7 @@ func parseCrispASRStreamEvent(line []byte) (LiveSubtitle, bool) {
 	switch ev.Type {
 	case "partial":
 		text := strings.TrimSpace(ev.Text)
-		if text == "" {
+		if text == "" || (filterHallucinated && isHallucinatedSpeech(text)) {
 			return LiveSubtitle{}, false
 		}
 		return LiveSubtitle{
@@ -236,7 +274,7 @@ func parseCrispASRStreamEvent(line []byte) (LiveSubtitle, bool) {
 		}, true
 	case "final":
 		text := strings.TrimSpace(ev.Text)
-		if text == "" {
+		if text == "" || (filterHallucinated && isHallucinatedSpeech(text)) {
 			return LiveSubtitle{}, false
 		}
 		return LiveSubtitle{
@@ -251,24 +289,147 @@ func parseCrispASRStreamEvent(line []byte) (LiveSubtitle, bool) {
 	}
 }
 
+var knownBGMHallucinations = map[string]bool{
+	"ご視聴ありがとうございました":       true,
+	"ご視聴ありがとうございます":        true,
+	"最後までご視聴ありがとうございました":   true,
+	"チャンネル登録よろしくお願いします":    true,
+	"チャンネル登録お願いします":        true,
+	"チャンネル登録高評価よろしくお願いします": true,
+	"字幕":   true,
+	"字幕提供": true,
+	"请不吝点赞订阅转发打赏支持明镜与点点栏目": true,
+	"感谢观看":                true,
+	"谢谢观看":                true,
+	"谢谢大家观看":              true,
+	"字幕组":                 true,
+	"优优独播剧场":              true,
+	"字幕由":                 true,
+	"thankyouforwatching": true,
+	"thanksforwatching":   true,
+	"pleasesubscribe":     true,
+	"subtitlesby":         true,
+	"captionsby":          true,
+	"amaraorg":            true,
+	"mbcnews":             true,
+}
+
+// isHallucinatedSpeech detects music markers, bracketed sound tags, degenerate
+// repetition loops, and known BGM/silence caption artifacts emitted when an
+// ASR model decodes background music.
+func isHallucinatedSpeech(text string) bool {
+	s := strings.TrimSpace(text)
+	if s == "" {
+		return true
+	}
+	// Pure music-note wrapped lines (e.g. "♪ ...", "♫ la la ♫").
+	if strings.ContainsAny(s, "♪♫♬🎵🎶") {
+		cleaned := strings.TrimSpace(strings.Trim(s, "♪♫♬🎵🎶 \t"))
+		if cleaned == "" || strings.HasPrefix(s, "♪") || strings.HasPrefix(s, "♫") || strings.HasSuffix(s, "♪") || strings.HasSuffix(s, "♫") {
+			return true
+		}
+	}
+	// Entire utterance is a bracketed non-speech annotation: [Music], [音楽], (BGM), 【拍手】.
+	for _, pair := range [][2]string{{"[", "]"}, {"(", ")"}, {"（", "）"}, {"【", "】"}, {"*", "*"}} {
+		if strings.HasPrefix(s, pair[0]) && strings.HasSuffix(s, pair[1]) && len(s) > len(pair[0])+len(pair[1]) {
+			inner := s[len(pair[0]) : len(s)-len(pair[1])]
+			if !strings.Contains(inner, pair[1]) {
+				return true
+			}
+		}
+	}
+
+	// Normalize to alphanumeric/CJK runes only.
+	var coreBuilder strings.Builder
+	for _, r := range s {
+		if unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r) {
+			continue
+		}
+		coreBuilder.WriteRune(unicode.ToLower(r))
+	}
+	core := coreBuilder.String()
+	if core == "" {
+		return true
+	}
+	if knownBGMHallucinations[core] {
+		return true
+	}
+	if hasDegenerateRepetition(core) {
+		return true
+	}
+	return false
+}
+
+// hasDegenerateRepetition reports whether core consists of a single rune
+// repeated 5+ times consecutively or a short unit (1..6 runes) repeated 3+
+// times covering the whole string (classic BGM hallucination loop).
+func hasDegenerateRepetition(core string) bool {
+	runes := []rune(core)
+	n := len(runes)
+	if n < 4 {
+		return false
+	}
+	run := 1
+	for i := 1; i < n; i++ {
+		if runes[i] == runes[i-1] {
+			run++
+			if run >= 5 {
+				return true
+			}
+		} else {
+			run = 1
+		}
+	}
+	for unit := 1; unit <= 6 && unit*3 <= n; unit++ {
+		if n%unit != 0 {
+			continue
+		}
+		repeats := n / unit
+		if repeats < 3 {
+			continue
+		}
+		allMatch := true
+		for i := unit; i < n; i++ {
+			if runes[i] != runes[i%unit] {
+				allMatch = false
+				break
+			}
+		}
+		if allMatch {
+			return true
+		}
+	}
+	return false
+}
+
 // startCrispASRStream spawns one dedicated `crispasr --stream --stream-json`
 // subprocess for a live recording session. When vadPath (firered-vad.gguf) is
 // present, --vad --vad-model enables accurate silence finalization at
 // --stream-final-on-silence-ms (800 ms) and skips silent windows. Closing the
 // sink flushes stdin and terminates the subprocess immediately so 100% of
 // memory is returned to the OS.
-func startCrispASRStream(binPath, vadPath string, mdl models.ASRModel, lang string, rate, channels int, emit func(LiveSubtitle)) (io.WriteCloser, error) {
+func startCrispASRStream(binPath, vadPath string, mdl models.ASRModel, lang string, rate, channels int, tuning Tuning, emit func(LiveSubtitle), onPID func(int) func()) (io.WriteCloser, error) {
 	if binPath == "" {
 		return nil, errors.New("crispasr: binary path is empty")
 	}
 	if mdl.GGUF == "" {
 		return nil, fmt.Errorf("crispasr: model %s has no GGUF file", mdl.Dir)
 	}
-	args := append([]string{"--stream", "--stream-json"}, crispASRBaseArgs(mdl, lang, liveThreads(), vadPath)...)
+	tuning = tuning.Normalized()
+	mergeGap := min(150, max(50, tuning.SilenceFinalMs/3))
+	args := append([]string{"--stream", "--stream-json"}, crispASRBaseArgsWithTuning(mdl, lang, liveThreads(), vadPath, tuning)...)
 	args = append(args,
 		"--stream-step", "500",
-		"--stream-final-on-silence-ms", "800",
+		"--stream-final-on-silence-ms", strconv.Itoa(tuning.SilenceFinalMs),
+		"--stream-vad-merge-gap-ms", strconv.Itoa(mergeGap),
+		"--stream-utterance-max-sec", strconv.Itoa(tuning.MaxUtteranceSec),
 	)
+	if vadPath != "" {
+		args = append(args, "--vad-max-speech-duration-s", strconv.Itoa(tuning.MaxUtteranceSec))
+	}
+	if mdl.Backend == "cohere_v2" {
+		args = append(args, "--transcript-mode", "clean")
+	}
 
 	cmd := exec.Command(binPath, args...)
 	configureWorkerCmd(cmd)
@@ -285,35 +446,46 @@ func startCrispASRStream(binPath, vadPath string, mdl models.ASRModel, lang stri
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("crispasr stream start: %w", err)
 	}
+	var untrack func()
+	if onPID != nil && cmd.Process != nil {
+		untrack = onPID(cmd.Process.Pid)
+	}
 
 	sink := &crispasrLiveSink{
-		cmd:     cmd,
-		stdin:   stdin,
-		conv:    NewConverter(rate, channels),
-		emit:    emit,
-		queue:   make(chan []byte, 64),
-		done:    make(chan struct{}),
-		readEnd: make(chan struct{}),
-		stderr:  &stderr,
+		cmd:                cmd,
+		stdin:              stdin,
+		conv:               NewConverter(rate, channels),
+		emit:               emit,
+		filterHallucinated: tuning.FilterHallucinated,
+		queue:              make(chan []byte, 64),
+		done:               make(chan struct{}),
+		readEnd:            make(chan struct{}),
+		stderr:             &stderr,
 	}
 	go sink.writeLoop()
 	go sink.readLoop(stdout)
 	go func() {
+		defer func() {
+			if untrack != nil {
+				untrack()
+			}
+			close(sink.done)
+		}()
 		_ = cmd.Wait()
-		close(sink.done)
 	}()
 	return sink, nil
 }
 
 type crispasrLiveSink struct {
-	cmd     *exec.Cmd
-	stdin   io.WriteCloser
-	conv    *Converter
-	emit    func(LiveSubtitle)
-	queue   chan []byte
-	done    chan struct{}
-	readEnd chan struct{}
-	stderr  *bytes.Buffer
+	cmd                *exec.Cmd
+	stdin              io.WriteCloser
+	conv               *Converter
+	emit               func(LiveSubtitle)
+	filterHallucinated bool
+	queue              chan []byte
+	done               chan struct{}
+	readEnd            chan struct{}
+	stderr             *bytes.Buffer
 
 	mu      sync.Mutex
 	queued  int64
@@ -385,7 +557,7 @@ func (s *crispasrLiveSink) readLoop(stdout io.Reader) {
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	for sc.Scan() {
-		if sub, ok := parseCrispASRStreamEvent(sc.Bytes()); ok && s.emit != nil {
+		if sub, ok := parseCrispASRStreamEventWithFilter(sc.Bytes(), s.filterHallucinated); ok && s.emit != nil {
 			s.emit(sub)
 		}
 	}

@@ -3,6 +3,7 @@ package native
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io"
 	"io/fs"
 	"net/http"
@@ -488,7 +489,7 @@ func TestSettingsChooseAModel(t *testing.T) {
 
 	tt := settingsTester(a, tabGeneral, WideWidth, WideHeight)
 	tt.Frame()
-	if err := tt.Click("Speech & translation"); err != nil {
+	if err := tt.Click("Speech"); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 40 && !tt.HasText("SenseVoice"); i++ {
@@ -943,32 +944,34 @@ func TestTranscriptTabShowsTheLiveLines(t *testing.T) {
 		a.transcriptTab(c, a.applyTheme(c), m)
 	}, WideWidth, WideHeight)
 	tt.Frame()
-	for _, want := range []string{"the export dialog", "is the last blocker", "Transcribe again", "No speakers yet."} {
+	for _, want := range []string{"the export dialog", "is the last blocker", "Transcribe again", "0:01", "0:04"} {
 		if !tt.HasText(want) {
 			t.Fatalf("the transcript tab has no %q: %q", want, tt.Texts())
 		}
+	}
+	if tt.HasText("Unknown speaker") || tt.HasText("No speakers yet.") {
+		t.Errorf("transcript tab should not display speaker labels: %q", tt.Texts())
 	}
 	if tt.HasText("No transcript yet") {
 		t.Errorf("the tab shows the empty state under the live lines: %q", tt.Texts())
 	}
 }
 
-// The item page's list beside the rail, hidden, comes back from its toggle.
+// Playback opens cleanly across the full pane without a left media list column
+// or sidebar toggle button.
 func TestSidebarHidesAndComesBack(t *testing.T) {
 	a, _ := newTestApp(t)
 	a.openDetail(a.media[0].ID)
-	a.sidebarToggled = true
 	tt := ui.NewTester(a.view, WideWidth, WideHeight)
 	tt.Frame()
 	if _, ok := tt.Find("Search the library"); ok {
-		t.Fatalf("the list did not hide: %q", tt.Texts())
+		t.Fatalf("playback page should not show the left media list: %q", tt.Texts())
 	}
-	if err := tt.Click("Show Sidebar"); err != nil {
-		t.Fatalf("no way back to the sidebar: %v", err)
+	if _, ok := tt.Find("Hide Sidebar"); ok {
+		t.Fatalf("playback page should not show Hide Sidebar button: %q", tt.Texts())
 	}
-	tt.Frame()
-	if _, ok := tt.Find("Search the library"); !ok {
-		t.Fatalf("the list did not come back: %q", tt.Texts())
+	if _, ok := tt.Find("Show Sidebar"); ok {
+		t.Fatalf("playback page should not show Show Sidebar button: %q", tt.Texts())
 	}
 }
 
@@ -979,20 +982,22 @@ func TestSettingsSectionList(t *testing.T) {
 	tt := settingsTester(a, tabGeneral, WideWidth, WideHeight)
 	tt.Frame()
 	gen, ok1 := tt.Find("General")
-	speech, ok2 := tt.Find("Speech & translation")
-	if !ok1 || !ok2 {
+	speech, ok2 := tt.Find("Speech")
+	trans, ok3 := tt.Find("Translation & summary")
+	if !ok1 || !ok2 || !ok3 {
 		t.Fatalf("missing settings rows: %q", tt.Texts())
 	}
 	if gap := speech.Y - (gen.Y + gen.H); gap < 4 {
 		t.Errorf("settings rows gap = %v, want >= 4 so active and hover backgrounds do not touch", gap)
 	}
-	if err := tt.Click("Speech & translation"); err != nil {
+	if err := tt.Click("Translation & summary"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.settingsTab != tabSpeech || !tt.HasText("AI providers") {
-		t.Fatalf("the section list did not open Speech & translation: %q", tt.Texts())
+	if a.settingsTab != tabTranslate || !tt.HasText("AI providers") {
+		t.Fatalf("the section list did not open Translation & summary: %q", tt.Texts())
 	}
+	_ = trans
 }
 
 // In the library list, an item's More actions sits on the line of its status
@@ -1109,8 +1114,9 @@ func TestTranscriptionLanguageChangeRestartsRunningJob(t *testing.T) {
 	}
 }
 
-// On the Summary tab, Transcription and Translation buttons are replaced by a
-// Model dropdown with Model and Language submenus, synced with Settings.
+// On the Summary tab, Model and Language are two separate dropdown buttons,
+// synced with Settings, and clicking Search keeps the Summary tab active
+// with the search bar docked cleanly inside the document card.
 func TestSummaryTabModelAndLanguageMenu(t *testing.T) {
 	a, id := newTestApp(t)
 	p, err := a.Sum.AI().Save(providers.AI{Name: "DeepSeek", BaseURL: "https://api.deepseek.com/v1", APIKey: "k", Model: "deepseek-chat"})
@@ -1132,33 +1138,48 @@ func TestSummaryTabModelAndLanguageMenu(t *testing.T) {
 		t.Fatalf("Summary tab has no Model dropdown: %v", err)
 	}
 	tt.Frame()
-	if menu := strings.Join(tt.Menu(), "|"); !strings.Contains(menu, "Model") || !strings.Contains(menu, "Language") {
-		t.Fatalf("Summary Model dropdown offers %q", tt.Menu())
-	}
-	if err := tt.ChooseMenuItem("Model", "DeepSeek"); err != nil {
-		t.Fatal(err)
+	if err := tt.ChooseMenuItem("DeepSeek"); err != nil {
+		t.Fatalf("Summary Model dropdown failed to pick DeepSeek: %v (%q)", err, tt.Menu())
 	}
 	tt.Frame()
 	if a.sumCfg.Provider != p.ID {
 		t.Fatalf("choosing summary provider left %q, want %q", a.sumCfg.Provider, p.ID)
 	}
-	if err := tt.Click("Model"); err != nil {
-		t.Fatal(err)
+	if err := tt.Click("Language"); err != nil {
+		t.Fatalf("Summary tab has no separate Language dropdown: %v", err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Language", "中文"); err != nil {
-		t.Fatal(err)
+	if err := tt.ChooseMenuItem("中文"); err != nil {
+		t.Fatalf("Summary Language dropdown failed to pick 中文: %v (%q)", err, tt.Menu())
 	}
 	tt.Frame()
 	if a.sumCfg.Language != "zh" {
 		t.Fatalf("choosing summary language left %q, want zh", a.sumCfg.Language)
 	}
 
-	// Settings › Speech & translation shows the same Summary language setting.
-	st := settingsTester(a, tabSpeech, WideWidth, 2400)
-	waitUntil(t, st, "Settings › Speech & translation did not load", func() bool { _, ok := st.Find("Summary language"); return ok })
+	// Clicking Search on Summary stays on Summary (does not jump to Transcript)
+	// and docks the search input strictly inside the document panel bounds.
+	a.sum.Overview = "Weekly sync overview"
+	a.sum.ContentMarkdown = "# Overview\nWeekly sync overview"
+	tt.Frame()
+	if err := tt.Click("Search the subtitles"); err != nil {
+		t.Fatalf("clicking search on Summary failed: %v", err)
+	}
+	tt.Frame()
+	if a.tab != tabSummary {
+		t.Fatalf("clicking search on Summary jumped to tab %d, want tabSummary", a.tab)
+	}
+	card, okCard := tt.Find("Transcript and summary")
+	closeBtn, okClose := tt.Find("Close search")
+	if !okCard || !okClose || closeBtn.X < card.X || closeBtn.X+closeBtn.W > card.X+card.W {
+		t.Errorf("docked search bar escaped document card: card=%+v close=%+v", card, closeBtn)
+	}
+
+	// Settings › Translation & summary shows the same Summary language setting.
+	st := settingsTester(a, tabTranslate, WideWidth, 2400)
+	waitUntil(t, st, "Settings › Translation did not load", func() bool { _, ok := st.Find("Summary language"); return ok })
 	if !st.HasText("中文") {
-		t.Errorf("Settings › Speech & translation does not show 中文 for Summary language: %q", st.Texts())
+		t.Errorf("Settings › Translation does not show 中文 for Summary language: %q", st.Texts())
 	}
 }
 
@@ -1193,17 +1214,18 @@ func TestHugeiconsFullySupported(t *testing.T) {
 	}
 }
 
-// Enabling Performance monitor in Settings › General persists the setting and
-// shows CPU and RAM usage beside the Ottr wordmark in the top bar.
+// Enabling Performance monitor in Settings › Performance & logs persists the
+// setting and shows CPU and RAM usage vertically aligned beside the Ottr
+// wordmark in the top bar.
 func TestPerformanceMonitorInTopBar(t *testing.T) {
 	a, _ := newTestApp(t)
-	tt := settingsTester(a, tabGeneral, WideWidth, WideHeight)
+	tt := settingsTester(a, tabLogs, WideWidth, WideHeight)
 	tt.Frame()
 	if tt.HasText("· RAM ") {
 		t.Fatalf("perf monitor shown while disabled: %q", tt.Texts())
 	}
 	if err := tt.Click("Show performance monitor"); err != nil {
-		t.Fatalf("no Show performance monitor switch in Settings › General: %v", err)
+		t.Fatalf("no Show performance monitor switch in Settings › Performance & logs: %v", err)
 	}
 	tt.Frame()
 	if !a.perfMonitor {
@@ -1221,19 +1243,60 @@ func TestPerformanceMonitorInTopBar(t *testing.T) {
 	if badge.X <= logo.X {
 		t.Errorf("perf badge %+v is not to the right of Ottr %+v", badge, logo)
 	}
+	img := tt.Image()
+	inkBoundsY := func(r ui.Rect) (int, int) {
+		bg := img.RGBAAt(int(r.X), int(r.Y))
+		minY, maxY := int(r.Y+r.H)+1, int(r.Y)-1
+		for y := int(r.Y); y < int(r.Y+r.H); y++ {
+			for x := int(r.X); x < int(r.X+r.W); x++ {
+				c := img.RGBAAt(x, y)
+				dr := int(c.R) - int(bg.R)
+				dg := int(c.G) - int(bg.G)
+				db := int(c.B) - int(bg.B)
+				if dr*dr+dg*dg+db*db > 400 {
+					if y < minY {
+						minY = y
+					}
+					if y > maxY {
+						maxY = y
+					}
+				}
+			}
+		}
+		return minY, maxY
+	}
+	ottrText, okOttr := tt.Find("ottr")
+	if !okOttr {
+		t.Fatalf("missing ottr text in top bar")
+	}
+	oMin, oMax := inkBoundsY(ottrText)
+	bMin, bMax := inkBoundsY(badge)
+	logoMid := float64(oMin+oMax) / 2.0
+	badgeMid := float64(bMin+bMax) / 2.0
+	if d := logoMid - badgeMid; d < -1.0 || d > 1.0 {
+		t.Errorf("perf text vertical center %.1f not aligned with ottr center %.1f (diff=%.1f)",
+			badgeMid, logoMid, d)
+	}
 	if got := formatPerf(3.46, 128<<20); got != "CPU 3.5% · RAM 128 MB" {
 		t.Errorf("formatPerf MB = %q", got)
 	}
 	if got := formatPerf(12.5, 1610612736); got != "CPU 12.5% · RAM 1.50 GB" {
 		t.Errorf("formatPerf GB = %q", got)
 	}
-	// Clicks while Performance monitor is active are recorded and viewable/clearable in Settings › Logs.
-	if err := tt.Click("Logs"); err != nil {
-		t.Fatalf("no Logs section in Settings: %v", err)
+	// Clicks while Performance monitor is active are recorded and viewable/clearable in Settings › Performance & logs.
+	if err := tt.Click("General"); err != nil {
+		t.Fatalf("no General section in Settings: %v", err)
+	}
+	tt.Frame()
+	if tt.HasText("Show performance monitor") {
+		t.Error("Performance monitor switch should be merged into Performance & logs, not General")
+	}
+	if err := tt.Click("Performance & logs"); err != nil {
+		t.Fatalf("no Performance & logs section in Settings: %v", err)
 	}
 	tt.Frame()
 	if a.settingsTab != tabLogs {
-		t.Fatalf("clicking Logs left settingsTab=%d, want %d", a.settingsTab, tabLogs)
+		t.Fatalf("clicking Performance & logs left settingsTab=%d, want %d", a.settingsTab, tabLogs)
 	}
 	entries := a.logs().Entries()
 	hasClick, hasPerf := false, false
@@ -1267,5 +1330,155 @@ func TestPerformanceMonitorInTopBar(t *testing.T) {
 	got := ls.Entries()
 	if len(got) != 2 || got[0].Message != "line 2" || got[1].Message != "line 3" {
 		t.Fatalf("LogStore ring buffer mismatch: %+v", got)
+	}
+}
+
+func TestLogStoreDailyRotationErrorsAndGitHubIssue(t *testing.T) {
+	dir := t.TempDir()
+	// Pre-populate an expired log file older than 14 days to verify pruning.
+	oldFile := filepath.Join(dir, "ottr-2026-11-01.log")
+	if err := os.WriteFile(oldFile, []byte("2026-11-01 10:00:00.000 [app] old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, 12, 8, 23, 59, 0, 0, time.Local)
+	ls := NewLogStore(100)
+	ls.nowFn = func() time.Time { return now }
+	ls.Add("app", "before SetDir")
+	if err := ls.SetDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer ls.Close()
+
+	if _, err := os.Stat(oldFile); !os.IsNotExist(err) {
+		t.Errorf("expected expired log file %s to be pruned", oldFile)
+	}
+
+	ls.Add("error", "boom with Bearer secret-token-123 and sk-abcdefgh123456")
+	now = now.Add(2 * time.Minute) // crosses midnight into 2026-12-09
+	ls.Add("app", "after midnight")
+
+	day1, err := os.ReadFile(filepath.Join(dir, "ottr-2026-12-08.log"))
+	if err != nil {
+		t.Fatalf("day 1 log missing: %v", err)
+	}
+	if !strings.Contains(string(day1), "before SetDir") || !strings.Contains(string(day1), "[error] boom") {
+		t.Errorf("day 1 log unexpected content: %q", string(day1))
+	}
+	day2, err := os.ReadFile(filepath.Join(dir, "ottr-2026-12-09.log"))
+	if err != nil {
+		t.Fatalf("day 2 rotated log missing: %v", err)
+	}
+	if !strings.Contains(string(day2), "after midnight") {
+		t.Errorf("day 2 log unexpected content: %q", string(day2))
+	}
+
+	// Reloading today's log into a fresh store restores day 2's entries.
+	reloaded := NewLogStore(100)
+	reloaded.nowFn = func() time.Time { return now }
+	if err := reloaded.SetDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer reloaded.Close()
+	if entries := reloaded.Entries(); len(entries) != 1 || entries[0].Message != "after midnight" {
+		t.Errorf("reloaded entries = %+v", entries)
+	}
+
+	// setError records error entries and one-click GitHub Issue reporting opens
+	// a sanitized, length-bounded pre-filled issue URL.
+	a, _ := newTestApp(t)
+	a.Logs = ls
+	a.setError(errors.New("encoder failed"))
+	entries := a.logs().Entries()
+	if len(entries) == 0 || entries[len(entries)-1].Category != "error" || entries[len(entries)-1].Message != "encoder failed" {
+		t.Fatalf("setError did not log error entry: %+v", entries)
+	}
+
+	var opened string
+	oldOpen := openExternalURL
+	openExternalURL = func(u string) error {
+		opened = u
+		return nil
+	}
+	defer func() { openExternalURL = oldOpen }()
+
+	tt := settingsTester(a, tabLogs, WideWidth, WideHeight)
+	tt.Frame()
+	if err := tt.Click("Report issue"); err != nil {
+		t.Fatalf("no Report issue button: %v", err)
+	}
+	if !strings.HasPrefix(opened, githubIssuesURL+"?") {
+		t.Fatalf("Report issue opened unexpected URL: %q", opened)
+	}
+	if len(opened) > maxIssueURLLength {
+		t.Errorf("issue URL length %d exceeds max %d", len(opened), maxIssueURLLength)
+	}
+	if strings.Contains(opened, "secret-token-123") || strings.Contains(opened, "sk-abcdefgh123456") {
+		t.Errorf("issue URL leaked secret token: %q", opened)
+	}
+	if !strings.Contains(opened, "encoder+failed") {
+		t.Errorf("issue URL missing latest error: %q", opened)
+	}
+}
+
+func TestPerformanceMonitorIncludesCrispASR(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.setPerfMonitor(true)
+	if a.perfASRProcs != 0 || a.perfASRMem != 0 {
+		t.Fatalf("expected idle CrispASR stats before tracking, got procs=%d mem=%d", a.perfASRProcs, a.perfASRMem)
+	}
+	// Track a real live PID (current process) to verify CrispASR RSS/CPU
+	// aggregation, top-bar badge formatting, tooltip and [perf] log output.
+	untrack := a.ASR.TrackWorkerPID(os.Getpid())
+	defer untrack()
+
+	a.samplePerfNow()
+	if a.perfASRProcs != 1 || a.perfASRMem == 0 {
+		t.Fatalf("samplePerfNow did not record CrispASR metrics: procs=%d mem=%d", a.perfASRProcs, a.perfASRMem)
+	}
+	if a.perfMem <= a.perfASRMem {
+		t.Errorf("total RAM (%d) should include both Ottr and CrispASR (%d)", a.perfMem, a.perfASRMem)
+	}
+	summary := a.perfSummary()
+	if !strings.Contains(summary, "· ASR ") {
+		t.Errorf("perfSummary missing ASR breakdown: %q", summary)
+	}
+	if tip := a.perfTooltip(); !strings.Contains(tip, "CrispASR: CPU ") || strings.Contains(tip, "CrispASR: Idle") {
+		t.Errorf("perfTooltip while active = %q", tip)
+	}
+	if formatted := a.logs().Format(); !strings.Contains(formatted, "· ASR ") {
+		t.Errorf("perf log did not record CrispASR metrics: %q", formatted)
+	}
+	tt := settingsTester(a, tabLogs, WideWidth, WideHeight)
+	tt.Frame()
+	if !tt.HasText(summary) {
+		t.Errorf("top bar did not show CrispASR perf summary %q: %q", summary, tt.Texts())
+	}
+
+	untrack()
+	a.samplePerfNow()
+	if a.perfASRProcs != 0 || a.perfASRMem != 0 {
+		t.Errorf("after CrispASR exit, expected 0 procs / 0 mem, got procs=%d mem=%d", a.perfASRProcs, a.perfASRMem)
+	}
+	if strings.Contains(a.perfSummary(), "· ASR ") {
+		t.Errorf("idle perfSummary should omit ASR segment: %q", a.perfSummary())
+	}
+
+	// Track a llama-server worker PID and verify MT CPU/RAM aggregation,
+	// top-bar display, tooltip, and [perf] log line.
+	untrackLlama := a.Trans.TrackWorkerPID(os.Getpid())
+	defer untrackLlama()
+	a.samplePerfNow()
+	if a.perfLlamaProcs != 1 || a.perfLlamaMem == 0 {
+		t.Fatalf("samplePerfNow did not record llama-server metrics: procs=%d mem=%d", a.perfLlamaProcs, a.perfLlamaMem)
+	}
+	if !strings.Contains(a.perfSummary(), "· MT ") {
+		t.Errorf("perfSummary missing MT segment: %q", a.perfSummary())
+	}
+	if tip := a.perfTooltip(); !strings.Contains(tip, "llama-server: CPU ") {
+		t.Errorf("perfTooltip missing llama-server stats: %q", tip)
+	}
+	if !strings.Contains(a.logs().Format(), "· MT ") {
+		t.Errorf("perf logs missing llama-server MT stats: %q", a.logs().Format())
 	}
 }

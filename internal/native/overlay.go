@@ -310,7 +310,7 @@ func (a *App) overlayView(c *ui.Context) {
 			a.overlayDock(c, t, hover)
 		}
 		plate := ui.Column(c.Key("plate")).FillWidth().Padding(12, 22, 14, 22).Radius(kit.RadiusDialog).
-			AlignItems(ui.Center).Border(1, ui.Transparent)
+			AlignItems(ui.Start).Border(1, ui.Transparent)
 		if hover {
 			plate.Background(overlayPlate).Border(1, ui.RGBA(255, 255, 255, 0.12))
 		}
@@ -475,6 +475,12 @@ func (a *App) overlayDock(c *ui.Context, t *ui.Theme, shown bool) {
 		Background(overlayPlate)
 	dock.Opacity(dock.Animate("shown", b2f(shown), 140*time.Millisecond))
 	menu := kit.MenuStyle(t)
+	if a.MM != nil && !a.modelLoaded {
+		a.loadModels()
+	}
+	if a.Trans != nil && !a.loadedTrans {
+		a.loadTransSettings()
+	}
 	dock.Children(func() {
 		defer a.overlayClose(c) // last, whichever buttons come before it
 		overlayButton(c, iconLock, a.tr("Lock in place"), false, func() {
@@ -487,6 +493,10 @@ func (a *App) overlayDock(c *ui.Context, t *ui.Theme, shown bool) {
 		overlayButton(c, iconCaptionLang, a.tr("Spoken language"), a.ov.spokenMenu, nil).
 			Tooltip(a.tr("Spoken language")+" · "+spoken).
 			PopoverMenuButton(func(m *ui.Menu) {
+				if a.MM != nil || len(a.modelList) > 0 {
+					a.asrModelSubmenu(m, t)
+					m.Separator()
+				}
 				names, codes := a.langChoices()
 				for i, name := range names {
 					if kit.MenuChoice(m, t, name, name == spoken).Chosen() && name != spoken {
@@ -507,6 +517,15 @@ func (a *App) overlayDock(c *ui.Context, t *ui.Theme, shown bool) {
 		overlayButton(c, iconLanguages, a.tr("Translate into"), a.ov.targetMenu, nil).
 			Tooltip(a.tr("Translate into")+" · "+target).
 			PopoverMenuButton(func(m *ui.Menu) {
+				if a.Trans != nil {
+					a.translatorModelSubmenu(m, t, func() {
+						if a.liveTranslate {
+							a.restartLiveTranslation()
+						}
+						a.redrawMain()
+					})
+					m.Separator()
+				}
 				if kit.MenuChoice(m, t, a.tr("Off"), !a.liveTranslate).Chosen() {
 					a.setLiveTarget("")
 					a.redrawMain()

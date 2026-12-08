@@ -34,13 +34,14 @@ func themeBackground() string {
 	return "#F6F6F6"
 }
 
-// The pages of Settings, by settingsTab: General, Speech & translation,
-// About and Logs.
+// The pages of Settings, by settingsTab: General, Speech, Translation,
+// Performance & logs and About.
 const (
-	tabGeneral = 0
-	tabSpeech  = 1
-	tabAbout   = 2
-	tabLogs    = 3
+	tabGeneral   = 0
+	tabSpeech    = 1
+	tabTranslate = 2
+	tabLogs      = 3
+	tabAbout     = 4
 )
 
 // settingsSections are the pages Settings offers, in the order they are shown,
@@ -49,10 +50,10 @@ var settingsSections = []struct {
 	label, detail string
 }{
 	{"General", "The window redraws at once, and remembers the choice."},
-	{"Speech & translation", "Speech is recognized on this computer, with the model chosen here. Only text is sent to translate and summarize."},
+	{"Speech", "Speech is recognized on this computer, with the model chosen here."},
+	{"Translation & summary", "Translate locally with llama-server, or connect an online or AI provider for translation and summaries."},
+	{"Performance & logs", "Top-bar resource monitor, daily logs, errors and issue reporting."},
 	{"About", "The app, its version, and what it is made with."},
-	{"Logs", "Performance samples, click events and runtime messages."},
-	{"Live Subtitles", "How the subtitle overlay looks and behaves."},
 }
 
 // closeSettings shows the library again.
@@ -62,14 +63,12 @@ func (a *App) closeSettings() {
 }
 
 // settingsPage is Settings, macOS System Settings style: the sections in a
-// list on the left (General, Transcription, Provider), and the section chosen
-// beside it — its title, what it is for, then its groups — on the grouped
-// ground. Speakers is a page of its own, reached from the sidebar, drawn here
-// without the list.
+// list on the left, and the section chosen beside it — its title, what it is
+// for, then its groups — on the grouped ground.
 func (a *App) settingsPage(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
-	if a.settingsTab != tabSpeech {
-		a.flushPrompts() // the Translate page was left with a prompt changed
+	if a.settingsTab != tabTranslate {
+		a.flushPrompts() // the Translation page was left with a prompt changed
 	}
 	section := settingsSections[a.settingsTab]
 	width, _ := c.Size()
@@ -91,9 +90,8 @@ func (a *App) settingsPage(c *ui.Context, t *ui.Theme) {
 						}
 						switch a.settingsTab {
 						case tabSpeech:
-							// Speech recognition first, then what translates and
-							// summarizes the text it makes.
 							a.transcriptionSettings(c, t)
+						case tabTranslate:
 							a.providerSettings(c, t)
 						case tabLogs:
 							a.logsSettings(c, t)
@@ -155,16 +153,6 @@ func (a *App) appearanceSettings(c *ui.Context, t *ui.Theme) {
 		})
 	})
 	a.storageGroup(c, t)
-	kit.Group(c, t, func() {
-		on := a.perfMonitor
-		kit.GroupRow(c, t, true, a.tr("Performance monitor"),
-			a.tr("Show CPU and memory usage beside the logo in the top bar."), func() {
-				kit.Switch(c, t, &on, a.tr("Show performance monitor"))
-			})
-		if on != a.perfMonitor {
-			a.setPerfMonitor(on)
-		}
-	})
 }
 
 func (a *App) setPerfMonitor(on bool) {
@@ -172,7 +160,9 @@ func (a *App) setPerfMonitor(on bool) {
 	if !on {
 		a.logEvent("perf", "monitor stopped")
 		a.perfCPU, a.perfMem, a.perfAt, a.perfPrevCPU = 0, 0, time.Time{}, nil
-		a.perfLoggedAt, a.perfLoggedCPU, a.perfLoggedMem = time.Time{}, 0, 0
+		a.perfASRCPU, a.perfASRMem, a.perfASRProcs = 0, 0, 0
+		a.perfLlamaCPU, a.perfLlamaMem, a.perfLlamaProcs = 0, 0, 0
+		a.perfLoggedAt, a.perfLoggedCPU, a.perfLoggedMem, a.perfLoggedProcs, a.perfLoggedLlamaProcs = time.Time{}, 0, 0, 0, 0
 	} else {
 		a.perfLoggedAt = time.Time{}
 		a.samplePerfNow()
@@ -294,6 +284,23 @@ func (a *App) transcriptionSettings(c *ui.Context, t *ui.Theme) {
 			})
 		})
 	}
+	kit.Group(c, t, func() {
+		kit.GroupRow(c, t, true, a.tr("Spoken language"), a.tr("Auto reads the script of the recognized text."), func() {
+			names, codes := a.langChoices()
+			lang := a.langLabel(a.defaultLanguage)
+			options := make([]kit.SelectOption[string], len(names))
+			for i, name := range names {
+				options[i] = kit.SelectOption[string]{Value: name, Label: name}
+			}
+			kit.Select(c, t, &lang, options, kit.SelectStyle{Name: a.tr("Default spoken language"), Width: 180}, func(choice string) {
+				for i, name := range names {
+					if name == choice && codes[i] != a.defaultLanguage {
+						a.setDefaultLanguage(codes[i], nil)
+					}
+				}
+			})
+		})
+	})
 	ui.Column(c).FillWidth().Gap(8).Children(func() {
 		kit.Label(c, t, a.tr("Speech recognition model"))
 		kit.Group(c, t, func() {
@@ -337,23 +344,7 @@ func (a *App) transcriptionSettings(c *ui.Context, t *ui.Theme) {
 			}
 		})
 	})
-	kit.Group(c, t, func() {
-		kit.GroupRow(c, t, true, a.tr("Spoken language"), a.tr("Auto reads the script of the recognized text."), func() {
-			names, codes := a.langChoices()
-			lang := a.langLabel(a.defaultLanguage)
-			options := make([]kit.SelectOption[string], len(names))
-			for i, name := range names {
-				options[i] = kit.SelectOption[string]{Value: name, Label: name}
-			}
-			kit.Select(c, t, &lang, options, kit.SelectStyle{Name: a.tr("Default spoken language"), Width: 180}, func(choice string) {
-				for i, name := range names {
-					if name == choice && codes[i] != a.defaultLanguage {
-						a.setDefaultLanguage(codes[i], nil)
-					}
-				}
-			})
-		})
-	})
+	a.asrAdvancedSettings(c, t)
 }
 
 // modelRow is one supported model: In use, Use this model, Download, how far
@@ -496,6 +487,7 @@ func (a *App) downloadModel(offer models.Offer) {
 			a.modelDLID = ""
 			if err != nil {
 				a.modelDLErrID, a.modelDLErr = id, err.Error()
+				a.logEvent("error", fmt.Sprintf("model %s: %v", id, err))
 			}
 			a.details.loaded = false // the download may be the model chosen now
 			a.loadModels()
@@ -505,6 +497,9 @@ func (a *App) downloadModel(offer models.Offer) {
 
 // useModel makes transcription use this model from now on.
 func (a *App) useModel(offer models.Offer) {
+	if a.MM == nil {
+		return
+	}
 	go func() {
 		err := a.MM.Select(offer.Path)
 		a.update(func() {
@@ -516,6 +511,9 @@ func (a *App) useModel(offer models.Offer) {
 			// The model named in "Transcribing with" and the details card is
 			// read once; read it again, or it names the model chosen before.
 			a.details.loaded = false
+			if a.subtitling {
+				a.restartSubtitles()
+			}
 		})
 	}()
 }
@@ -586,6 +584,7 @@ func (a *App) providerSettings(c *ui.Context, t *ui.Theme) {
 		})
 	}
 	section("Translation", func() { a.translatorList(c, t) })
+	section("Local translation models (llama-server)", func() { a.localTranslationModels(c, t) })
 	section("AI providers", func() { a.aiProviderCards(c, t) })
 	section("Summaries", func() {
 		kit.Group(c, t, func() {
@@ -727,14 +726,211 @@ type translator struct {
 }
 
 // translators are the translators to choose from, in the order the page and
-// the Translation dropdown list them: Index-Translate, the one offered of the
-// translators that are not AI providers, then the AI providers.
+// the Translation dropdown list them: Local (llama-server) when a local model
+// is installed, Index-Translate, then the AI providers.
 func (a *App) translators() []translator {
-	list := []translator{{id: translate.ProviderIndex, name: "Index-Translate", detail: a.tr("Free · the default")}}
+	var list []translator
+	if offer, ok := a.activeLocalTransModel(); ok {
+		list = append(list, translator{
+			id:     translate.ProviderLocal,
+			name:   a.tr("Local (llama-server)"),
+			detail: a.trf("On-device · %s", offer.Name),
+		})
+	}
+	list = append(list, translator{id: translate.ProviderIndex, name: "Index-Translate", detail: a.tr("Free · the default")})
 	for _, p := range a.aiList {
 		list = append(list, translator{id: p.ID, name: p.Name, detail: a.trf("AI · %s", providers.HostOf(p.BaseURL)+" · "+p.Model), ai: true})
 	}
 	return list
+}
+
+func (a *App) loadLocalTransModels() {
+	a.localTransLoaded = true
+	if a.Trans == nil {
+		return
+	}
+	a.localTransModels = a.Trans.LocalModels()
+}
+
+func (a *App) activeLocalTransModel() (translate.LocalModelOffer, bool) {
+	if !a.localTransLoaded && a.Trans != nil {
+		a.loadLocalTransModels()
+	}
+	if a.transCfg.LocalModel != "" {
+		for _, o := range a.localTransModels {
+			if o.Installed && o.ID == a.transCfg.LocalModel {
+				return o, true
+			}
+		}
+	}
+	for _, o := range a.localTransModels {
+		if o.Installed {
+			return o, true
+		}
+	}
+	return translate.LocalModelOffer{}, false
+}
+
+func (a *App) localTranslationModels(c *ui.Context, t *ui.Theme) {
+	p := pal(t)
+	if !a.localTransLoaded {
+		a.loadLocalTransModels()
+	}
+	active, hasActive := a.activeLocalTransModel()
+	kit.Group(c, t, func() {
+		for i, offer := range a.localTransModels {
+			a.localTransModelRow(c.Key("local-mt-"+offer.ID), t, offer, i == 0, hasActive && active.ID == offer.ID && a.translatorInUse() == translate.ProviderLocal)
+		}
+		if dir := a.Trans.ModelsDir(); dir != "" {
+			ui.Row(c).FillWidth().Padding(10, 16).Gap(10).AlignItems(ui.Center).Background(p.Grouped).
+				BorderWidth(1, 0, 0, 0).BorderColor(p.Separator).Children(func() {
+				ui.Icon(c, iconFolderOpen).FontSize(16).TextColor(p.Label2)
+				mono(ui.Text(c, displayPath(dir))).FontSize(12).TextColor(p.Label2).SingleLine().Grow(1).MinWidth(0).
+					Tooltip(dir)
+				if kit.Button(c, t, kit.Ghost, nil, a.tr("Open folder"), false).
+					Tooltip(a.tr("Open the folder local translation models are stored in")).Clicked() {
+					mygo.Shell.OpenPath(dir)
+				}
+				if kit.Button(c, t, kit.Secondary, iconRefresh, a.tr("Rescan"), false).
+					Tooltip(a.tr("Look for models again")).Clicked() {
+					a.loadLocalTransModels()
+				}
+			})
+		}
+	})
+}
+
+func (a *App) localTransModelRow(c *ui.Context, t *ui.Theme, offer translate.LocalModelOffer, first, inUse bool) {
+	p := pal(t)
+	row := ui.Row(c).FillWidth().MinHeight(58).Padding(10, 16).Gap(14).AlignItems(ui.Center)
+	if !first {
+		row.BorderWidth(1, 0, 0, 0).BorderColor(p.Separator)
+	}
+	size := offer.SizeBytes
+	if !offer.Installed {
+		size = offer.DownloadSize
+	}
+	parts := []string{a.tr(offer.Detail), fmtSize(size)}
+	if a.localTransDLID == offer.ID {
+		parts[1] = a.trf("Downloading %s of %s", fmtSize(int64(a.localTransDLProgress*float64(size))), fmtSize(size))
+	}
+	if a.localTransDLErrID == offer.ID && a.localTransDLErr != "" {
+		parts = append(parts, a.localTransDLErr)
+	}
+	detail := strings.Join(parts, " · ")
+
+	row.Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Text(c, offer.Name).FontSize(13).FontWeight(500).TextColor(p.Label).SingleLine()
+			mono(ui.Text(c, detail)).FontSize(11).TextColor(p.Label3).SingleLine().Tooltip(detail)
+		})
+		switch {
+		case offer.Installed && a.localTransDelete == offer.ID:
+			ui.Text(c, a.tr("Delete this model?")).FontSize(13).TextColor(p.Label2)
+			if kit.Button(c, t, kit.Secondary, nil, a.tr("Cancel"), false).Clicked() {
+				a.localTransDelete = ""
+			}
+			if kit.Button(c, t, kit.Danger, nil, a.tr("Delete"), false).Label(a.trf("Delete %s", offer.Name)).Clicked() {
+				a.deleteLocalTransModel(offer)
+			}
+		case offer.Installed && inUse:
+			inUseChip(c, t, a.tr("In use"))
+			kit.DeleteButton(c, t, iconTrash, a.trf("Delete %s", offer.Name), func() { a.localTransDelete = offer.ID })
+		case offer.Installed:
+			if kit.Button(c, t, kit.Secondary, nil, a.tr("Use"), false).Label(a.trf("Use %s", offer.Name)).Clicked() {
+				a.useLocalTransModel(offer)
+			}
+			kit.DeleteButton(c, t, iconTrash, a.trf("Delete %s", offer.Name), func() { a.localTransDelete = offer.ID })
+		case a.localTransDLID == offer.ID:
+			meter(c, t, float32(a.localTransDLProgress), 150)
+			mono(ui.Text(c, a.trf("%d%%", int(a.localTransDLProgress*100)))).FontSize(12).
+				TextColor(p.Label2).Width(36).TextAlign(ui.End)
+		case a.localTransDLErrID == offer.ID:
+			kit.Chip(c, t, kit.ChipBad, a.tr("Download failed")).Tooltip(a.localTransDLErr)
+			if kit.Button(c, t, kit.Secondary, nil, a.tr("Try again"), false).Clicked() {
+				a.downloadLocalTransModel(offer)
+			}
+		default:
+			btn := kit.Button(c, t, kit.Secondary, iconDownload, a.tr("Download"), false).Disabled(a.localTransDLID != "")
+			if btn.Clicked() && a.localTransDLID == "" {
+				a.downloadLocalTransModel(offer)
+			}
+		}
+	})
+}
+
+func (a *App) downloadLocalTransModel(offer translate.LocalModelOffer) {
+	if a.Trans == nil || a.localTransDLID != "" {
+		return
+	}
+	id := offer.ID
+	a.localTransDLID, a.localTransDLProgress, a.localTransDLErrID, a.localTransDLErr = id, 0, "", ""
+	go func() {
+		last := -1
+		err := a.Trans.DownloadLocalModel(context.Background(), id, func(p float64) {
+			if pct := int(p * 100); pct != last {
+				last = pct
+				a.update(func() { a.localTransDLProgress = p })
+			}
+		})
+		var cfg translate.Settings
+		if err == nil {
+			cfg, _ = a.Trans.UseLocalModel(id)
+		}
+		a.update(func() {
+			a.localTransDLID = ""
+			if err != nil {
+				a.localTransDLErrID, a.localTransDLErr = id, err.Error()
+				a.logEvent("error", fmt.Sprintf("local translate model %s: %v", id, err))
+			} else if cfg.Provider != "" {
+				a.transCfg = cfg
+			}
+			a.localTransLoaded = false
+			a.loadLocalTransModels()
+		})
+	}()
+}
+
+func (a *App) useLocalTransModel(offer translate.LocalModelOffer) {
+	if a.Trans == nil {
+		return
+	}
+	a.transCfg.Provider = translate.ProviderLocal
+	a.transCfg.LocalModel = offer.ID
+	go func() {
+		cfg, err := a.Trans.UseLocalModel(offer.ID)
+		a.update(func() {
+			if err != nil {
+				a.setError(err)
+				a.loadedTrans = false
+				return
+			}
+			a.transCfg = cfg
+			if a.liveTranslate {
+				a.restartLiveTranslation()
+			}
+		})
+	}()
+}
+
+func (a *App) deleteLocalTransModel(offer translate.LocalModelOffer) {
+	a.localTransDelete = ""
+	if a.Trans == nil {
+		return
+	}
+	go func() {
+		err := a.Trans.DeleteLocalModel(offer.ID)
+		cfg := a.Trans.GetSettings()
+		a.update(func() {
+			if err != nil {
+				a.setError(err)
+				return
+			}
+			a.transCfg = cfg
+			a.localTransLoaded = false
+			a.loadLocalTransModels()
+		})
+	}()
 }
 
 // translatorInUse is the translator that translates, as the service decides
@@ -1061,7 +1257,7 @@ func (a *App) thinkingWarning(p providers.AI) string {
 // answer is used only if the address and key it was fetched with are still
 // the form's when it arrives.
 func (a *App) fetchProviderModels() {
-	base, key := a.providerForm.BaseURL, a.providerForm.APIKey
+	base, key, hdrs := a.providerForm.BaseURL, a.providerForm.APIKey, a.providerForm.Headers
 	if strings.TrimSpace(base) == "" {
 		a.providerModels, a.providerModelsErr = nil, ""
 		return
@@ -1070,7 +1266,7 @@ func (a *App) fetchProviderModels() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		ids, err := providers.ListModels(ctx, base, key)
+		ids, err := providers.ListModelsWithHeaders(ctx, base, key, hdrs)
 		a.update(func() {
 			a.providerModelsBusy = false
 			if a.providerForm.BaseURL != base || a.providerForm.APIKey != key {
@@ -1078,6 +1274,7 @@ func (a *App) fetchProviderModels() {
 			}
 			if err != nil {
 				a.providerModels, a.providerModelsErr = nil, err.Error()
+				a.logEvent("error", "provider models: "+err.Error())
 				return
 			}
 			a.providerModels, a.providerModelsErr = ids, ""
@@ -1366,8 +1563,9 @@ var settingsPanes = []struct {
 	tab   int // the settingsSections entry it opens
 }{
 	{"General", settingsGeneral, tabGeneral},
-	{"Speech & translation", settingsTranslate, tabSpeech},
-	{"Logs", settingsLogs, tabLogs},
+	{"Speech", settingsSpeech, tabSpeech},
+	{"Translation & summary", settingsTranslate, tabTranslate},
+	{"Performance & logs", settingsLogs, tabLogs},
 	{"About", settingsAbout, tabAbout},
 }
 

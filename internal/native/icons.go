@@ -69,6 +69,7 @@ var (
 
 	// Settings' sections, drawn as the rail draws its entries.
 	settingsGeneral   = loadPair("sliders-horizontal")
+	settingsSpeech    = loadPair("mic-01")
 	settingsTranslate = loadPair("ai-translate")
 	settingsLogs      = loadPair("file-text")
 	settingsAbout     = loadPair("information-circle")

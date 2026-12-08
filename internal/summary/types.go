@@ -88,8 +88,9 @@ type Settings struct {
 // prompt they start from.
 type Endpoint struct {
 	BaseURL, APIKey, Model, Prompt string
-	Language                       string // target language code, "" to follow transcript
-	Thinking                       string // the provider's level (providers.Thinking*), "" for its default
+	Language                       string            // target language code, "" to follow transcript
+	Thinking                       string            // the provider's level (providers.Thinking*), "" for its default
+	Headers                        map[string]string // optional custom HTTP headers
 }
 
 // DefaultPrompt is the summary instruction Ottr ships with.
