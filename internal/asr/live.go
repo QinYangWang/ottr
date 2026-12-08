@@ -62,6 +62,9 @@ func (s *Service) StartLive(rate, channels int, emit func(LiveSubtitle)) (io.Wri
 	if err != nil {
 		return nil, err
 	}
+	if _, err := s.readyFor(*mdl); err != nil {
+		return nil, err
+	}
 	l := &livestream{emit: emit, open: s.newStreamer, queue: make(chan []float32, 64), done: make(chan struct{})}
 	// Conversion happens on the capture thread, so the owner only ever sees
 	// 16 kHz mono samples, and its Flush in Close flushes the last of them.
@@ -259,7 +262,7 @@ func (s *Service) newStreamer(mdl models.ASRModel) (*streamer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sherpa-onnx could not load the model in %s: %w", mdl.Dir, err)
 	}
-	st := &streamer{decode: offlineDecoder(rec, streamLanguage(mdl.Kind, lang)), give: give, utterance: 1}
+	st := &streamer{decode: offlineDecoder(rec, decodeLanguage(mdl, lang)), give: give, utterance: 1}
 	if path := s.VADModel(); path != "" {
 		// Silero hears the pauses between sentences under music, which
 		// loudness cannot: there every line ran to liveLongest. Voice is on

@@ -17,24 +17,28 @@ import (
 	"time"
 )
 
-// Supported is one model Ottr can install by itself: where the archive comes
-// from, what it must hash to, and the languages it hears.
+// Supported is one model Ottr can install by itself: where the archive or GGUF
+// file comes from, what it must hash to, and the languages it hears.
 type Supported struct {
-	ID     string // the folder under the models directory
-	Kind   string // the family inspectASRDir reports
-	Name   string
-	Detail string // the languages, as the settings row writes them
-	Size   int64  // the archive's size in bytes
-	URL    string
-	SHA256 string
+	ID       string // the folder under the models directory
+	Kind     string // the family inspectASRDir reports
+	Engine   string // EngineSherpa (default when empty) or EngineCrispASR
+	Name     string
+	Detail   string // the languages, as the settings row writes them
+	Size     int64  // the archive or GGUF file size in bytes
+	URL      string
+	SHA256   string
+	FileName string // non-empty for single-file downloads (e.g. .gguf); empty for .tar.bz2 archives
 }
 
-// supported lists the model families Ottr accepts, with the pinned archive of
-// each: a different release is a change to this table, not a runtime choice.
+// supported lists the model families Ottr accepts, with the pinned archive or
+// GGUF file of each: a different release is a change to this table, not a
+// runtime choice.
 var supported = []Supported{
 	{
 		ID:     "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17",
 		Kind:   KindSenseVoice,
+		Engine: EngineSherpa,
 		Name:   "SenseVoice Small",
 		Detail: "zh · en · ja · ko · yue",
 		Size:   163002883,
@@ -42,8 +46,31 @@ var supported = []Supported{
 		SHA256: "7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e",
 	},
 	{
+		ID:       "crispasr-sensevoice-small-q4_k",
+		Kind:     KindSenseVoice,
+		Engine:   EngineCrispASR,
+		Name:     "SenseVoice Small (CrispASR Q4_K)",
+		Detail:   "zh · en · ja · ko · yue · low RAM",
+		Size:     135553632,
+		URL:      "https://huggingface.co/cstr/sensevoice-small-GGUF/resolve/main/sensevoice-small-q4_k.gguf",
+		SHA256:   "8a41cfd32e6fd8f5ca330e2425e87bfbed128b42779b40dcc5d100040ec63cc9",
+		FileName: "sensevoice-small-q4_k.gguf",
+	},
+	{
+		ID:       "crispasr-sensevoice-small-q8_0",
+		Kind:     KindSenseVoice,
+		Engine:   EngineCrispASR,
+		Name:     "SenseVoice Small (CrispASR Q8_0)",
+		Detail:   "zh · en · ja · ko · yue · low RAM",
+		Size:     251674976,
+		URL:      "https://huggingface.co/cstr/sensevoice-small-GGUF/resolve/main/sensevoice-small-q8_0.gguf",
+		SHA256:   "6b84003db9da214c129bcdbb1c471d25b211775a905aecb253dd23aebf18b7f4",
+		FileName: "sensevoice-small-q8_0.gguf",
+	},
+	{
 		ID:     "sherpa-onnx-funasr-nano-int8-2025-12-30",
 		Kind:   KindFunASRNano,
+		Engine: EngineSherpa,
 		Name:   "FunASR Nano",
 		Detail: "zh · en",
 		Size:   841730611,
@@ -53,6 +80,7 @@ var supported = []Supported{
 	{
 		ID:     "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25",
 		Kind:   KindQwen3ASR,
+		Engine: EngineSherpa,
 		Name:   "Qwen3 ASR 0.6B",
 		Detail: "52 languages",
 		Size:   878702423,
@@ -78,14 +106,21 @@ func supportedByID(id string) (Supported, bool) {
 	return Supported{}, false
 }
 
+func normalizeEngine(engine string) string {
+	if engine == "" {
+		return EngineSherpa
+	}
+	return engine
+}
+
 // ownerOf is the pinned entry a copy on disk belongs to: the one its folder is
-// named for, else the first of its family (a copy installed by hand).
+// named for, else the first of its family and engine (a copy installed by hand).
 func ownerOf(info Info) string {
-	if s, ok := supportedByID(info.ID); ok && s.Kind == info.Kind {
+	if s, ok := supportedByID(info.ID); ok && s.Kind == info.Kind && normalizeEngine(s.Engine) == normalizeEngine(info.Engine) {
 		return s.ID
 	}
 	for _, s := range supported {
-		if s.Kind == info.Kind {
+		if s.Kind == info.Kind && normalizeEngine(s.Engine) == normalizeEngine(info.Engine) {
 			return s.ID
 		}
 	}
@@ -99,6 +134,7 @@ type Offer struct {
 	Name         string
 	Detail       string
 	Kind         string
+	Engine       string
 	Path         string // where a usable copy lives, "" when none is
 	Installed    bool
 	SizeBytes    int64  // the copy's size on disk
@@ -123,7 +159,7 @@ func (m *Manager) Available() []Offer {
 	for _, s := range supported {
 		copies := byEntry[s.ID]
 		if len(copies) == 0 {
-			out = append(out, Offer{ID: s.ID, Name: s.Name, Detail: s.Detail, Kind: s.Kind, DownloadSize: s.Size})
+			out = append(out, Offer{ID: s.ID, Name: s.Name, Detail: s.Detail, Kind: s.Kind, Engine: normalizeEngine(s.Engine), DownloadSize: s.Size})
 			continue
 		}
 		// The chosen copy leads; the others follow, each usable on its own.
@@ -141,7 +177,7 @@ func (m *Manager) Available() []Offer {
 			}
 			seen[copy.Path] = true
 			out = append(out, Offer{
-				ID: copy.ID, Name: s.Name, Detail: s.Detail, Kind: s.Kind,
+				ID: copy.ID, Name: s.Name, Detail: s.Detail, Kind: s.Kind, Engine: normalizeEngine(s.Engine),
 				Path: copy.Path, Installed: true, SizeBytes: copy.SizeBytes,
 			})
 		}
@@ -186,14 +222,23 @@ func (m *Manager) Install(ctx context.Context, s Supported, progress func(float6
 		}
 	}
 
-	archive, err := os.CreateTemp(dir, ".download-*.tar.bz2")
+	singleFile := s.FileName != "" || strings.HasSuffix(strings.ToLower(s.URL), ".gguf")
+	pattern := ".download-*.tar.bz2"
+	if singleFile {
+		pattern = ".download-*.gguf"
+	}
+	archive, err := os.CreateTemp(dir, pattern)
 	if err != nil {
 		return err
 	}
 	defer os.Remove(archive.Name())
 	hash := sha256.New()
+	downloadShare := InstallUnpacksAt
+	if singleFile {
+		downloadShare = 0.98
+	}
 	err = fetch(ctx, s.URL, io.MultiWriter(archive, hash), s.Size, func(p float64) {
-		report(p * InstallUnpacksAt)
+		report(p * downloadShare)
 	})
 	if err != nil {
 		archive.Close()
@@ -211,12 +256,23 @@ func (m *Manager) Install(ctx context.Context, s Supported, progress func(float6
 		return err
 	}
 	defer os.RemoveAll(stage)
-	report(InstallUnpacksAt)
-	err = extractTarBz2(archive.Name(), stage, func(p float64) {
-		report(InstallUnpacksAt + (1-InstallUnpacksAt)*p)
-	})
-	if err != nil {
-		return fmt.Errorf("%s: %w", s.Name, err)
+	if singleFile {
+		report(downloadShare)
+		name := s.FileName
+		if name == "" {
+			name = filepath.Base(s.URL)
+		}
+		if err := os.Rename(archive.Name(), filepath.Join(stage, name)); err != nil {
+			return fmt.Errorf("%s: %w", s.Name, err)
+		}
+	} else {
+		report(InstallUnpacksAt)
+		err = extractTarBz2(archive.Name(), stage, func(p float64) {
+			report(InstallUnpacksAt + (1-InstallUnpacksAt)*p)
+		})
+		if err != nil {
+			return fmt.Errorf("%s: %w", s.Name, err)
+		}
 	}
 	if _, err := inspectASRDir(stage); err != nil {
 		return fmt.Errorf("%s: %w", s.Name, err)

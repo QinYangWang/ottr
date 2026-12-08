@@ -35,6 +35,7 @@ func main() {
 		quiet     = flag.Bool("quiet", false, "print only warnings and errors")
 		targets   = flag.Bool("targets", false, "list the platforms that can be installed, and exit")
 		version   = flag.String("version", "", "the sherpa-onnx release to install (default: the newest this build records; or set OTTR_SHERPA_VERSION)")
+		engine    = flag.String("engine", "sherpa", "ASR engine runtime to install: sherpa, crispasr, or all")
 	)
 	flag.Usage = usage
 	flag.Parse()
@@ -65,31 +66,56 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	eng := strings.ToLower(strings.TrimSpace(*engine))
+	wantSherpa := eng == "sherpa" || eng == "all"
+	wantCrisp := eng == "crispasr" || eng == "all"
+	if !wantSherpa && !wantCrisp {
+		fail(fmt.Errorf("unknown -engine %q (use sherpa, crispasr, or all)", *engine))
+	}
+
 	failed := false
 	for _, t := range want {
 		dir := filepath.Join(*out, t.Dir(), "bin")
 		if *check {
-			if err := asr.Check(rel, dir, t); err != nil {
-				fmt.Println("missing:", err)
-				failed = true
-			} else {
-				logf("%s: ok in %s", t, dir)
+			if wantSherpa {
+				if err := asr.Check(rel, dir, t); err != nil {
+					fmt.Println("missing:", err)
+					failed = true
+				} else {
+					logf("%s: ok in %s", t, dir)
+				}
+				if err := asr.CheckVAD(dir); err != nil {
+					fmt.Println("missing:", err)
+					failed = true
+				}
 			}
-			if err := asr.CheckVAD(dir); err != nil {
-				fmt.Println("missing:", err)
-				failed = true
+			if wantCrisp {
+				if err := asr.CheckCrispASR(asr.CurrentCrispASR, dir, t); err != nil {
+					fmt.Println("missing:", err)
+					failed = true
+				} else {
+					logf("%s: crispasr ok in %s", t, dir)
+				}
 			}
 			continue
 		}
-		if err := asr.Install(ctx, rel, t, dir, *cache, *force, logf); err != nil {
-			fmt.Fprintf(os.Stderr, "setup: %s: %v\n", t, err)
-			failed = true
+		if wantSherpa {
+			if err := asr.Install(ctx, rel, t, dir, *cache, *force, logf); err != nil {
+				fmt.Fprintf(os.Stderr, "setup: %s: %v\n", t, err)
+				failed = true
+			}
+			// Live subtitles cut speech at the pauses Silero VAD hears; the model is
+			// the same file on every platform, so it goes beside each one's libraries.
+			if err := asr.InstallVAD(ctx, dir, *cache, *force, logf); err != nil {
+				fmt.Fprintf(os.Stderr, "setup: %s: %v\n", t, err)
+				failed = true
+			}
 		}
-		// Live subtitles cut speech at the pauses Silero VAD hears; the model is
-		// the same file on every platform, so it goes beside each one's libraries.
-		if err := asr.InstallVAD(ctx, dir, *cache, *force, logf); err != nil {
-			fmt.Fprintf(os.Stderr, "setup: %s: %v\n", t, err)
-			failed = true
+		if wantCrisp {
+			if err := asr.InstallCrispASR(ctx, asr.CurrentCrispASR, t, dir, *cache, *force, logf); err != nil {
+				fmt.Fprintf(os.Stderr, "setup: crispasr %s: %v\n", t, err)
+				failed = true
+			}
 		}
 	}
 	if failed {
