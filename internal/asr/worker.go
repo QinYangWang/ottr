@@ -56,6 +56,7 @@ func serveWorker(in io.Reader, out io.Writer) {
 		libLoaded bool
 		rec       *native.OfflineRecognizer
 		modelDir  string
+		modelLang string
 		embEx     *native.SpeakerExtractor
 		embModel  string
 		vads      = map[int]*native.VAD{}
@@ -126,17 +127,17 @@ func serveWorker(in io.Reader, out io.Writer) {
 				resp.Err = err.Error()
 				break
 			}
-			if rec != nil && modelDir != req.Model.Dir {
+			if rec != nil && (modelDir != req.Model.Dir || modelLang != req.Language) {
 				rec.Destroy()
-				rec, modelDir = nil, ""
+				rec, modelDir, modelLang = nil, "", ""
 			}
 			if rec == nil {
-				loaded, err := native.NewOfflineRecognizer(req.Model, req.Threads)
+				loaded, err := native.NewOfflineRecognizer(req.Model, req.Language, req.Threads)
 				if err != nil {
 					resp.Err = err.Error()
 					break
 				}
-				rec, modelDir = loaded, req.Model.Dir
+				rec, modelDir, modelLang = loaded, req.Model.Dir, req.Language
 			}
 
 		case opDecodeBatch:
@@ -144,7 +145,7 @@ func serveWorker(in io.Reader, out io.Writer) {
 				resp.Err = "asr worker: no model loaded"
 				break
 			}
-			results, err := decodeNativeBatch(rec, req.Rate, req.Lengths, floats)
+			results, err := decodeNativeBatch(rec, req.Rate, req.Language, req.Lengths, floats)
 			if err != nil {
 				resp.Err = err.Error()
 			} else {
@@ -246,7 +247,7 @@ func serveWorker(in io.Reader, out io.Writer) {
 	}
 }
 
-func decodeNativeBatch(rec *native.OfflineRecognizer, rate int, lengths []int, flat []float32) ([]decodeResult, error) {
+func decodeNativeBatch(rec *native.OfflineRecognizer, rate int, language string, lengths []int, flat []float32) ([]decodeResult, error) {
 	if len(lengths) == 0 {
 		return nil, nil
 	}
@@ -265,6 +266,9 @@ func decodeNativeBatch(rec *native.OfflineRecognizer, rate int, lengths []int, f
 				streams[j].Destroy()
 			}
 			return nil, fmt.Errorf("sherpa-onnx could not open an offline recognition stream")
+		}
+		if language != "" {
+			s.SetOption("language", language)
 		}
 		s.Accept(rate, flat[off:off+n])
 		streams[i] = s

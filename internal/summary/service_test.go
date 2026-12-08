@@ -61,10 +61,13 @@ func TestSettingsPersist(t *testing.T) {
 	if _, err := sumSvc.SetPrompt("Sum up {transcript} in {language}."); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := sumSvc.SetLanguage("JA"); err != nil {
+		t.Fatal(err)
+	}
 	db, _ := sumSvc.store()
 	reopened := NewService(nil, nil, nil)
 	reopened.Open(db)
-	if got := reopened.GetSettings(); got.Provider != p.ID || got.Prompt != "Sum up {transcript} in {language}." {
+	if got := reopened.GetSettings(); got.Provider != p.ID || got.Prompt != "Sum up {transcript} in {language}." || got.Language != "ja" {
 		t.Fatalf("settings mismatch: %+v", got)
 	}
 	if got, ok := reopened.InUse(); !ok || got != p {

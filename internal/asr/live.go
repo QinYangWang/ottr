@@ -251,11 +251,15 @@ type streamer struct {
 // isolated from offline transcription) so live subtitles and recording preview
 // captions share one lean worker without competing with background offline jobs.
 func (s *Service) newStreamer(mdl models.ASRModel) (*streamer, error) {
-	rec, give, err := s.livePool.borrow(mdl)
+	// Release any idle offline worker before spawning the live worker so both
+	// model copies do not stay resident simultaneously.
+	s.pool.freeIfIdle()
+	lang := s.defaultLanguage()
+	rec, give, err := s.livePool.borrow(mdl, lang)
 	if err != nil {
 		return nil, fmt.Errorf("sherpa-onnx could not load the model in %s: %w", mdl.Dir, err)
 	}
-	st := &streamer{decode: offlineDecoder(rec), give: give, utterance: 1}
+	st := &streamer{decode: offlineDecoder(rec, streamLanguage(mdl.Kind, lang)), give: give, utterance: 1}
 	if path := s.VADModel(); path != "" {
 		// Silero hears the pauses between sentences under music, which
 		// loudness cannot: there every line ran to liveLongest. Voice is on
@@ -277,9 +281,9 @@ func (s *Service) newStreamer(mdl models.ASRModel) (*streamer, error) {
 }
 
 // offlineDecoder recognizes a stretch of audio with a fresh stream of rec.
-func offlineDecoder(rec recognizer) func([]float32) []piece {
+func offlineDecoder(rec recognizer, optLang string) func([]float32) []piece {
 	return func(samples []float32) []piece {
-		results, err := rec.DecodeBatch(16000, [][]float32{samples})
+		results, err := rec.DecodeBatch(16000, optLang, [][]float32{samples})
 		if err != nil || len(results) == 0 {
 			return nil
 		}

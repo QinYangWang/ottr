@@ -174,7 +174,26 @@ func TestRecorderCaptionsPanel(t *testing.T) {
 			t.Errorf("the panel still shows %q", gone)
 		}
 	}
-	choose(t, tt, "Translate into", "Español")
+	// Both header buttons open playback-style Model + Language menus.
+	if err := tt.Click("Spoken language"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if menu := strings.Join(tt.Menu(), "|"); !strings.Contains(menu, "Model") || !strings.Contains(menu, "Language") {
+		t.Fatalf("the spoken language menu offers %q", tt.Menu())
+	}
+	if err := tt.Click("Translate into"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if menu := strings.Join(tt.Menu(), "|"); !strings.Contains(menu, "Model") || !strings.Contains(menu, "Language") {
+		t.Fatalf("the translation menu offers %q", tt.Menu())
+	}
+	if err := tt.ChooseMenuItem("Language", "Español"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
 	if !a.liveTranslate || a.trLang != "es" {
 		t.Errorf("the translation menu left enabled=%v target=%q", a.liveTranslate, a.trLang)
 	}
@@ -281,5 +300,86 @@ func TestRecordButtonSaysStartAndStop(t *testing.T) {
 	stop, _ := tt.Find("Stop Recording")
 	if !ok || pause.X+pause.W > stop.X || pause.H < 30 {
 		t.Fatalf("Pause is not a full-height button before Stop: %+v %+v", pause, stop)
+	}
+}
+
+// Live captions follow the bottom by default, pause auto-scroll when the user
+// scrolls up (showing a button to jump back to bottom), and resume auto-scroll
+// either via that button or when the user scrolls back to the bottom.
+func TestLiveCaptionsAutoScrollAndResume(t *testing.T) {
+	a := recorderBarApp(t)
+	a.recording = true
+	a.startedAt = time.Now()
+	a.captionsOpen = true
+	for i := 1; i <= 25; i++ {
+		a.late = append(a.late, liveLine{
+			at:        int64(i * 1000),
+			utterance: int64(i),
+			text:      "line of live captions to fill the scroll view",
+			final:     true,
+		})
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.liveTranscript(c, a.applyTheme(c))
+	}, 340, 320)
+	tt.Frame()
+	if a.liveScroll.MaxY <= 0 {
+		t.Fatalf("expected scrollable live captions, MaxY=%v", a.liveScroll.MaxY)
+	}
+	if a.liveScroll.Y < a.liveScroll.MaxY-1 {
+		t.Fatalf("default did not scroll to bottom: Y=%v MaxY=%v", a.liveScroll.Y, a.liveScroll.MaxY)
+	}
+	if _, ok := tt.Find("Jump to latest"); ok {
+		t.Fatal("Jump to latest button should be hidden while following bottom")
+	}
+
+	// New line arrives while following -> stays pinned to new bottom.
+	oldMax := a.liveScroll.MaxY
+	a.late = append(a.late, liveLine{at: 26000, utterance: 26, text: "newest line", final: true})
+	tt.Frame()
+	if a.liveScroll.MaxY <= oldMax || a.liveScroll.Y < a.liveScroll.MaxY-1 {
+		t.Fatalf("did not follow new line: Y=%v MaxY=%v (oldMax=%v)", a.liveScroll.Y, a.liveScroll.MaxY, oldMax)
+	}
+
+	// User scrolls up -> detaches, new lines do NOT force scroll back down, button appears.
+	a.liveScroll.Y = 0
+	tt.Frame()
+	if !a.liveFollowDetached {
+		t.Fatal("scrolling up did not detach auto-follow")
+	}
+	if _, ok := tt.Find("Jump to latest"); !ok {
+		t.Fatalf("Jump to latest button did not appear after scrolling up: %q", tt.Texts())
+	}
+	a.late = append(a.late, liveLine{at: 27000, utterance: 27, text: "another line while reading", final: true})
+	tt.Frame()
+	if a.liveScroll.Y > 1 {
+		t.Fatalf("detached scroll jumped to Y=%v when new line arrived", a.liveScroll.Y)
+	}
+
+	// Clicking Jump to latest snaps to bottom, hides button, and resumes follow.
+	if err := tt.Click("Jump to latest"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.liveFollowDetached || a.liveScroll.Y < a.liveScroll.MaxY-1 {
+		t.Fatalf("Jump to latest left detached=%v Y=%v MaxY=%v", a.liveFollowDetached, a.liveScroll.Y, a.liveScroll.MaxY)
+	}
+	if _, ok := tt.Find("Jump to latest"); ok {
+		t.Fatal("Jump to latest button stayed visible after jumping to bottom")
+	}
+
+	// Detach again, then manually scroll back to the bottom -> resumes follow automatically.
+	a.liveScroll.Y = 0
+	tt.Frame()
+	if !a.liveFollowDetached {
+		t.Fatal("second scroll up did not detach")
+	}
+	a.liveScroll.Y = a.liveScroll.MaxY
+	tt.Frame()
+	if a.liveFollowDetached {
+		t.Fatal("manually scrolling back to bottom did not resume auto-follow")
+	}
+	if _, ok := tt.Find("Jump to latest"); ok {
+		t.Fatal("Jump to latest button stayed visible after scrolling back to bottom")
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"image"
-	"math"
 	"sync"
 	"time"
 )
@@ -167,7 +166,7 @@ func (p *Previewer) Show(sourceID string) {
 
 func (p *Previewer) run(ctx context.Context, sourceID string, pv *preview) {
 	defer pv.close()
-	stream, err := p.backend.Open(ctx, StreamConfig{SourceID: sourceID, FPS: previewFPS, Cursor: false})
+	stream, err := p.backend.Open(ctx, StreamConfig{SourceID: sourceID, FPS: previewFPS, Cursor: false, MaxWidth: previewWidth})
 	if err != nil {
 		p.fail(sourceID, err)
 		return
@@ -280,89 +279,64 @@ func copyBGRAToRGBA(dst *image.RGBA, f Frame) {
 	}
 }
 
-// tap is one source pixel of a destination pixel and its share of it.
-type tap struct {
-	at    int
-	share float32
-}
-
-// taps lists, for each of m destination pixels, the n source pixels it covers
-// and how much of each, a partly covered one at either end included.
-func taps(n, m int) [][]tap {
-	out := make([][]tap, m)
-	scale := float64(n) / float64(m)
-	for d := range out {
-		s0, s1 := float64(d)*scale, float64(d+1)*scale
-		for i := int(s0); i < n && float64(i) < s1; i++ {
-			if w := math.Min(s1, float64(i+1)) - math.Max(s0, float64(i)); w > 0 {
-				out[d] = append(out[d], tap{i, float32(w / scale)})
-			}
-		}
-	}
-	return out
-}
-
-// shrinkBGRA averages the BGRA frame into dst, smaller, as RGBA, a row of dst
-// at a time.
+// shrinkBGRA averages the BGRA frame into dst, smaller, as RGBA, using a
+// zero-allocation integer box filter that works for any source resolution
+// (including non-integer ratios such as 3120x2080 -> 960x640).
 func shrinkBGRA(dst *image.RGBA, f Frame) {
 	dw, dh := dst.Rect.Dx(), dst.Rect.Dy()
-	// Fast zero-alloc integer box-filter path when source is an exact multiple
-	// of dst (e.g. 4K 3840x2160 -> 960x540 is 4x4; 1080p -> 960x540 is 2x2).
-	if dw > 0 && dh > 0 && f.Width%dw == 0 && f.Height%dh == 0 {
-		sx, sy := f.Width/dw, f.Height/dh
-		area := uint32(sx * sy)
-		half := area / 2
-		srcStride := f.Width * 4
-		for y := 0; y < dh; y++ {
-			out := dst.Pix[y*dst.Stride : y*dst.Stride+dw*4]
-			y0 := y * sy
-			for x := 0; x < dw; x++ {
-				var b, g, r, a uint32
-				x0 := x * sx * 4
-				for dy := 0; dy < sy; dy++ {
-					row := f.Data[(y0+dy)*srcStride+x0:]
-					for dx := 0; dx < sx; dx++ {
-						p := row[dx*4:]
-						b += uint32(p[0])
-						g += uint32(p[1])
-						r += uint32(p[2])
-						a += uint32(p[3])
-					}
+	if dw <= 0 || dh <= 0 || f.Width <= 0 || f.Height <= 0 {
+		return
+	}
+	shrinkBGRAKernel(dst.Pix, dst.Stride, dw, dh, f.Data, f.Width*4, f.Width, f.Height, true)
+}
+
+// shrinkBGRAToBGRA downscales a strided BGRA source buffer directly into a
+// tightly packed BGRA destination buffer with zero heap allocations.
+func shrinkBGRAToBGRA(dst []byte, dw, dh int, src []byte, sw, sh, srcStride int) {
+	if dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0 {
+		return
+	}
+	shrinkBGRAKernel(dst, dw*4, dw, dh, src, srcStride, sw, sh, false)
+}
+
+func shrinkBGRAKernel(dst []byte, dstStride, dw, dh int, src []byte, srcStride, sw, sh int, swapRB bool) {
+	for y := 0; y < dh; y++ {
+		y0 := y * sh / dh
+		y1 := (y + 1) * sh / dh
+		if y1 <= y0 {
+			y1 = min(sh, y0+1)
+		}
+		out := dst[y*dstStride : y*dstStride+dw*4]
+		for x := 0; x < dw; x++ {
+			x0 := x * sw / dw
+			x1 := (x + 1) * sw / dw
+			if x1 <= x0 {
+				x1 = min(sw, x0+1)
+			}
+			var b, g, r, a uint32
+			for sy := y0; sy < y1; sy++ {
+				row := src[sy*srcStride:]
+				for sx := x0; sx < x1; sx++ {
+					p := row[sx*4:]
+					b += uint32(p[0])
+					g += uint32(p[1])
+					r += uint32(p[2])
+					a += uint32(p[3])
 				}
-				k := x * 4
+			}
+			area := uint32((y1 - y0) * (x1 - x0))
+			half := area / 2
+			k := x * 4
+			if swapRB {
 				out[k] = uint8((r + half) / area)
 				out[k+1] = uint8((g + half) / area)
 				out[k+2] = uint8((b + half) / area)
-				out[k+3] = uint8((a + half) / area)
+			} else {
+				out[k] = uint8((b + half) / area)
+				out[k+1] = uint8((g + half) / area)
+				out[k+2] = uint8((r + half) / area)
 			}
-		}
-		return
-	}
-	xs, ys := taps(f.Width, dw), taps(f.Height, dh)
-	acc := make([]float32, dw*4)
-	for y, rows := range ys {
-		clear(acc)
-		for _, ty := range rows {
-			src := f.Data[ty.at*f.Width*4:]
-			for x, cols := range xs {
-				var b, g, r, a float32
-				for _, tx := range cols {
-					p := src[tx.at*4 : tx.at*4+4]
-					b += float32(p[0]) * tx.share
-					g += float32(p[1]) * tx.share
-					r += float32(p[2]) * tx.share
-					a += float32(p[3]) * tx.share
-				}
-				k := x * 4
-				acc[k] += r * ty.share
-				acc[k+1] += g * ty.share
-				acc[k+2] += b * ty.share
-				acc[k+3] += a * ty.share
-			}
-		}
-		out := dst.Pix[y*dst.Stride : y*dst.Stride+dw*4]
-		for k, v := range acc {
-			out[k] = uint8(min(255, v+0.5))
+			out[k+3] = uint8((a + half) / area)
 		}
 	}
 }

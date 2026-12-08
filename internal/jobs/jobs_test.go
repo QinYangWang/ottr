@@ -136,6 +136,48 @@ func TestCancelStopsWork(t *testing.T) {
 	}
 }
 
+func TestWaitBlocksUntilJobFinishes(t *testing.T) {
+	js, db := setupTestJobs(t)
+	mediaID := addMedia(t, db, "pending")
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	jobID, err := js.Run(mediaID, KindTranscribe, func(ctx context.Context, _ func(float64)) error {
+		close(started)
+		<-ctx.Done()
+		<-release
+		return ctx.Err()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	if err := js.Cancel(jobID); err != nil {
+		t.Fatal(err)
+	}
+
+	waited := make(chan struct{})
+	go func() {
+		js.Wait(jobID)
+		close(waited)
+	}()
+
+	select {
+	case <-waited:
+		t.Fatal("Wait returned before cancelled job finished unwinding")
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	close(release)
+	select {
+	case <-waited:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Wait did not return after job exited")
+	}
+	// Waiting on an already-ended job returns immediately.
+	js.Wait(jobID)
+}
+
 // Work does not outlive the process that started it: what a crash left
 // running is failed, and the media it held pending can be tried again.
 func TestOpenRepairsInterruptedWork(t *testing.T) {

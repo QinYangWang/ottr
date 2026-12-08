@@ -18,9 +18,10 @@ func TestMain(m *testing.M) {
 
 func TestWorkerFrameRoundTrip(t *testing.T) {
 	in := workerReq{
-		Op:      opDecodeBatch,
-		Rate:    16000,
-		Lengths: []int{3, 2},
+		Op:       opDecodeBatch,
+		Language: "Japanese",
+		Rate:     16000,
+		Lengths:  []int{3, 2},
 	}
 	floats := []float32{0.1, -0.5, 0.999, 0.0, math.SmallestNonzeroFloat32}
 
@@ -33,7 +34,7 @@ func TestWorkerFrameRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("readFrame: %v", err)
 	}
-	if out.Op != in.Op || out.Rate != in.Rate || len(out.Lengths) != len(in.Lengths) {
+	if out.Op != in.Op || out.Language != in.Language || out.Rate != in.Rate || len(out.Lengths) != len(in.Lengths) {
 		t.Fatalf("meta mismatch: got %+v, want %+v", out, in)
 	}
 	if len(gotFloats) != len(floats) {
@@ -74,7 +75,7 @@ func TestWorkerRealModelReclaimsOnIdle(t *testing.T) {
 	defer svc.Close()
 
 	// First run spawns worker and loads the real model inside it.
-	segs1, err := recognizeMediaStream(context.Background(), &svc.pool, mdl, wav, 0, svc.VADModel(), nil)
+	segs1, err := recognizeMediaStream(context.Background(), &svc.pool, mdl, "", wav, 0, svc.VADModel(), nil)
 	if err != nil {
 		t.Fatalf("first recognizeMediaStream: %v", err)
 	}
@@ -97,7 +98,7 @@ func TestWorkerRealModelReclaimsOnIdle(t *testing.T) {
 	}
 
 	// Second run must transparently spawn a fresh worker subprocess.
-	segs2, err := recognizeMediaStream(context.Background(), &svc.pool, mdl, wav, 0, svc.VADModel(), nil)
+	segs2, err := recognizeMediaStream(context.Background(), &svc.pool, mdl, "", wav, 0, svc.VADModel(), nil)
 	if err != nil {
 		t.Fatalf("second recognizeMediaStream: %v", err)
 	}
@@ -116,8 +117,14 @@ func TestLivePoolIsolatedFromOfflinePool(t *testing.T) {
 	if got := svc.livePool.numThreads(); got != liveThreads() {
 		t.Fatalf("livePool threads = %d, want %d", got, liveThreads())
 	}
+	if got := svc.livePool.timeout(); got != liveRecognizerIdle {
+		t.Fatalf("livePool idle timeout = %v, want %v", got, liveRecognizerIdle)
+	}
 	if got := svc.pool.numThreads(); got != asrThreads() {
 		t.Fatalf("offline pool threads = %d, want %d", got, asrThreads())
+	}
+	if got := svc.pool.timeout(); got != recognizerIdle {
+		t.Fatalf("offline pool idle timeout = %v, want %v", got, recognizerIdle)
 	}
 	svc.setLibPath("/fake/libsherpa-onnx-c-api.dylib")
 	if svc.pool.libPath != "/fake/libsherpa-onnx-c-api.dylib" || svc.livePool.libPath != "/fake/libsherpa-onnx-c-api.dylib" {

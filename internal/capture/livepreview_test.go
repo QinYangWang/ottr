@@ -49,6 +49,48 @@ func TestScaleFrameIntoSmallReusesBuffer(t *testing.T) {
 	}
 }
 
+// 3120x2080 (non-multiple of 960) must downscale with zero per-frame allocations
+// for both RGBA preview scaling and direct strided BGRA readback scaling.
+func TestShrinkBGRANonIntegerRatioZeroAlloc(t *testing.T) {
+	const sw, sh = 3120, 2080
+	const dw, dh = 960, 640
+	srcStride := sw*4 + 64 // non-tight row pitch like D3D11 staging textures
+	src := make([]byte, srcStride*sh)
+	for y := 0; y < sh; y++ {
+		row := src[y*srcStride:]
+		for x := 0; x < sw; x++ {
+			row[x*4+0] = 40
+			row[x*4+1] = 80
+			row[x*4+2] = 120
+			row[x*4+3] = 255
+		}
+	}
+	bgraDst := make([]byte, dw*dh*4)
+	if allocs := testing.AllocsPerRun(2, func() {
+		shrinkBGRAToBGRA(bgraDst, dw, dh, src, sw, sh, srcStride)
+	}); allocs != 0 {
+		t.Fatalf("shrinkBGRAToBGRA allocated %v times, want 0", allocs)
+	}
+	if bgraDst[0] != 40 || bgraDst[1] != 80 || bgraDst[2] != 120 || bgraDst[3] != 255 {
+		t.Fatalf("unexpected BGRA pixel: %v", bgraDst[:4])
+	}
+
+	tight := make([]byte, sw*sh*4)
+	for i := 0; i < len(tight); i += 4 {
+		tight[i+0], tight[i+1], tight[i+2], tight[i+3] = 40, 80, 120, 255
+	}
+	f := Frame{Width: sw, Height: sh, Data: tight}
+	rgbaDst := image.NewRGBA(image.Rect(0, 0, dw, dh))
+	if allocs := testing.AllocsPerRun(2, func() {
+		scaleFrameInto(rgbaDst, f, dw)
+	}); allocs != 0 {
+		t.Fatalf("scaleFrameInto(3120x2080 -> 960x640) allocated %v times, want 0", allocs)
+	}
+	if rgbaDst.Pix[0] != 120 || rgbaDst.Pix[1] != 80 || rgbaDst.Pix[2] != 40 || rgbaDst.Pix[3] != 255 {
+		t.Fatalf("unexpected RGBA pixel: %v", rgbaDst.Pix[:4])
+	}
+}
+
 func TestPreviewerActiveLifecycle(t *testing.T) {
 	backend := &fakeBackend{
 		sources: []Source{{ID: "screen", Kind: "screen"}},

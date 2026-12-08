@@ -61,6 +61,8 @@ typedef struct {
   const SherpaOnnxOfflineStream *(*offline_stream_create)(
       const SherpaOnnxOfflineRecognizer *);
   void (*offline_stream_destroy)(const SherpaOnnxOfflineStream *);
+  void (*offline_stream_set_option)(const SherpaOnnxOfflineStream *,
+                                    const char *, const char *);
   void (*offline_stream_accept)(const SherpaOnnxOfflineStream *, int32_t,
                                 const float *, int32_t);
   void (*offline_stream_decode)(const SherpaOnnxOfflineRecognizer *,
@@ -193,6 +195,8 @@ const api_t *sherpa_api_load(const char *path) {
   RESOLVE(offline_destroy, "SherpaOnnxDestroyOfflineRecognizer");
   RESOLVE(offline_stream_create, "SherpaOnnxCreateOfflineStream");
   RESOLVE(offline_stream_destroy, "SherpaOnnxDestroyOfflineStream");
+  *(void **)(&a->offline_stream_set_option) =
+      sym(lib, "SherpaOnnxOfflineStreamSetOption");
   RESOLVE(offline_stream_accept, "SherpaOnnxAcceptWaveformOffline");
   RESOLVE(offline_stream_decode, "SherpaOnnxDecodeOfflineStream");
   RESOLVE(offline_streams_decode, "SherpaOnnxDecodeMultipleOfflineStreams");
@@ -450,7 +454,7 @@ int32_t sherpa_online_result(const void *r, const void *s, char *text,
 // ------------------------------------------------------------------ offline
 
 const void *sherpa_offline_create(int32_t kind, const char **p,
-                                  int32_t threads) {
+                                  const char *language, int32_t threads) {
   SherpaOnnxOfflineRecognizerConfig c;
   if (!g_api || !p) return NULL;
   memset(&c, 0, sizeof(c));
@@ -464,7 +468,7 @@ const void *sherpa_offline_create(int32_t kind, const char **p,
   case 0:
     c.model_config.tokens = p[0];
     c.model_config.sense_voice.model = p[1];
-    c.model_config.sense_voice.language = "auto";
+    c.model_config.sense_voice.language = (language && language[0]) ? language : "auto";
     c.model_config.sense_voice.use_itn = 1;
     break;
   case 1:
@@ -476,7 +480,7 @@ const void *sherpa_offline_create(int32_t kind, const char **p,
     c.model_config.funasr_nano.temperature = 0.2f;
     c.model_config.funasr_nano.top_p = 0.8f;
     c.model_config.funasr_nano.seed = 42;
-    c.model_config.funasr_nano.language = "auto";
+    c.model_config.funasr_nano.language = (language && language[0]) ? language : "";
     c.model_config.funasr_nano.itn = 1;
     break;
   case 2:
@@ -524,6 +528,13 @@ const void *sherpa_offline_stream_create(const void *r) {
 
 void sherpa_offline_stream_destroy(const void *s) {
   if (g_api && s) g_api->offline_stream_destroy(s);
+}
+
+void sherpa_offline_stream_set_option(const void *s, const char *key,
+                                      const char *value) {
+  if (g_api && g_api->offline_stream_set_option && s && key && value) {
+    g_api->offline_stream_set_option(s, key, value);
+  }
 }
 
 void sherpa_offline_stream_accept(const void *s, int32_t sample_rate,

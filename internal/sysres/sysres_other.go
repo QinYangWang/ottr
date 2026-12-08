@@ -3,14 +3,19 @@
 package sysres
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
 )
 
 // process reads VmRSS and VmSize from /proc, where the platform has it.
-func process() Usage {
-	raw, err := os.ReadFile("/proc/self/status")
+func process() Usage { return readProcStatus("/proc/self/status") }
+
+func processByPID(pid int) Usage { return readProcStatus(fmt.Sprintf("/proc/%d/status", pid)) }
+
+func readProcStatus(path string) Usage {
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return Usage{}
 	}
@@ -36,8 +41,12 @@ func process() Usage {
 }
 
 // cpu returns the process's user and kernel time, in 100 ns units.
-func cpu() uint64 {
-	raw, err := os.ReadFile("/proc/self/stat")
+func cpu() uint64 { return readProcCPU("/proc/self/stat") }
+
+func cpuByPID(pid int) uint64 { return readProcCPU(fmt.Sprintf("/proc/%d/stat", pid)) }
+
+func readProcCPU(path string) uint64 {
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return 0
 	}

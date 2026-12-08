@@ -197,10 +197,12 @@ func TestVoicedWindowsWithVADChunksLargeInput(t *testing.T) {
 
 type countingRec struct {
 	calls int
+	langs []string
 }
 
-func (r *countingRec) DecodeBatch(_ int, pieces [][]float32) ([]decodeResult, error) {
+func (r *countingRec) DecodeBatch(_ int, lang string, pieces [][]float32) ([]decodeResult, error) {
 	r.calls++
+	r.langs = append(r.langs, lang)
 	out := make([]decodeResult, len(pieces))
 	for i := range pieces {
 		// Return sparse text ("hi") for a 10 s piece.
@@ -212,17 +214,22 @@ func (r *countingRec) DecodeBatch(_ int, pieces [][]float32) ([]decodeResult, er
 func TestDecodePiecesSparseRetryOnlyWhenEnabled(t *testing.T) {
 	piece := audioPiece{start: 0, end: 16000 * 10, samples: make([]float32, 16000*10)}
 	noRetry := &countingRec{}
-	if _, err := decodePieces(context.Background(), noRetry, 16000, []audioPiece{piece}, len(piece.samples), false, nil); err != nil {
+	if _, err := decodePieces(context.Background(), noRetry, 16000, "", []audioPiece{piece}, len(piece.samples), false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if noRetry.calls != 1 {
 		t.Fatalf("SenseVoice (retrySparse=false) called DecodeBatch %d times, want 1", noRetry.calls)
 	}
 	withRetry := &countingRec{}
-	if _, err := decodePieces(context.Background(), withRetry, 16000, []audioPiece{piece}, len(piece.samples), true, nil); err != nil {
+	if _, err := decodePieces(context.Background(), withRetry, 16000, "Japanese", []audioPiece{piece}, len(piece.samples), true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if withRetry.calls <= 1 {
 		t.Fatalf("Qwen3 (retrySparse=true) called DecodeBatch %d times, want recursive retry", withRetry.calls)
+	}
+	for i, got := range withRetry.langs {
+		if got != "Japanese" {
+			t.Fatalf("call %d got language %q, want Japanese", i, got)
+		}
 	}
 }

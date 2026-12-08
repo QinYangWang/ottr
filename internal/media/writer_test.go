@@ -247,3 +247,69 @@ func TestWriterHardwareTextureZeroCopyPath(t *testing.T) {
 		t.Fatalf("got texCalls=%d tex=%#x %dx%d", enc.texCalls, enc.lastTex, enc.lastW, enc.lastH)
 	}
 }
+
+type fakeAsyncBufferedEncoder struct {
+	fakeBGRAPathEncoder
+	sps, pps []byte
+	queued   []encodedSample
+}
+
+func (f *fakeAsyncBufferedEncoder) parameterSets() ([]byte, []byte, bool) {
+	return f.sps, f.pps, true
+}
+
+func (f *fakeAsyncBufferedEncoder) submitBGRA(_ []byte, _ int, pts time.Duration, sink sampleSink) error {
+	f.queued = append(f.queued, encodedSample{data: []byte{0x00, 0x00, 0x00, 0x02, 0x65, 0x88}, pts: pts})
+	// Simulate 2-frame async MFT lookahead before releasing earlier samples.
+	if len(f.queued) >= 3 {
+		for _, q := range f.queued[:2] {
+			sink(q.data, q.pts, true)
+		}
+		f.queued = f.queued[2:]
+	}
+	return nil
+}
+
+func (f *fakeAsyncBufferedEncoder) drain(sink sampleSink) error {
+	for _, q := range f.queued {
+		sink(q.data, q.pts, true)
+	}
+	f.queued = nil
+	return nil
+}
+
+// An async hardware encoder that buffers frames across a long still desktop
+// stretch must stamp each MP4 sample from consecutive output PTS, not apply
+// the latest still duration to every buffered frame.
+func TestWriterDerivesVideoDurationFromOutputPTS(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "async.mp4")
+	sps, pps := paramSets(t)
+	enc := &fakeAsyncBufferedEncoder{
+		fakeBGRAPathEncoder: fakeBGRAPathEncoder{hw: true},
+		sps:                 sps[0],
+		pps:                 pps[0],
+	}
+	w := &Writer{path: path, cfg: WriterConfig{Width: 16, Height: 16, FPS: 30}, video: enc}
+	bgra := make([]byte, 16*16*4)
+
+	// Frames at 0 ms, 33 ms, 2033 ms (2 s still), 2066 ms.
+	frames := []struct{ pts, dur time.Duration }{
+		{0, 33 * time.Millisecond},
+		{33 * time.Millisecond, 33 * time.Millisecond},
+		{2033 * time.Millisecond, 2000 * time.Millisecond},
+		{2066 * time.Millisecond, 33 * time.Millisecond},
+	}
+	for _, fr := range frames {
+		if err := w.WriteVideo(bgra, fr.pts, fr.dur); err != nil {
+			t.Fatal(err)
+		}
+	}
+	info, err := w.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// True duration is 2066 ms + 33 ms = ~2100 ms (previously ~6000 ms).
+	if info.DurationMs < 2050 || info.DurationMs > 2150 {
+		t.Fatalf("async video duration = %d ms, want ~2100 ms", info.DurationMs)
+	}
+}

@@ -20,7 +20,24 @@ type Usage struct {
 // Process reads this process's memory.
 func Process() Usage { return process() }
 
+// ProcessByPID reads another process's memory, or zero when unavailable.
+func ProcessByPID(pid int) Usage {
+	if pid <= 0 {
+		return Usage{}
+	}
+	return processByPID(pid)
+}
+
 // CPUTime is the processor time this process has used, user and system
 // together: the number a task manager column called "CPU time" shows, and the
 // one to compare before and after an optimisation.
 func CPUTime() uint64 { return cpu() }
+
+// CPUTimeByPID reads another process's user and system CPU time in 100 ns
+// units, or 0 when unavailable.
+func CPUTimeByPID(pid int) uint64 {
+	if pid <= 0 {
+		return 0
+	}
+	return cpuByPID(pid)
+}

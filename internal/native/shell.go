@@ -1,6 +1,7 @@
 package native
 
 import (
+	"fmt"
 	"runtime"
 	"strconv"
 	"time"
@@ -9,6 +10,7 @@ import (
 
 	"ottr/internal/library"
 	"ottr/internal/native/kit"
+	"ottr/internal/sysres"
 )
 
 // The library's views: what the sidebar and the filter chips choose.
@@ -73,16 +75,102 @@ func (a *App) sidebarVisible(layout string) bool {
 }
 
 // appTopBar is QQ's full-width desktop title strip: the brand on the left,
-// window controls on the right, and drag room between them.
+// optional performance stats beside it, window controls on the right, and drag
+// room between them.
 func (a *App) appTopBar(c *ui.Context, t *ui.Theme) {
 	bar := c.TitleBar()
 	ui.Row(c).FillWidth().Height(TitleBarHeight).Shrink(0).
 		Padding(0, bar.Right+12, 0, bar.Left+16).Gap(10).AlignItems(ui.Center).
 		Background(kit.Chrome(t)).DragWindow().Children(func() {
 		wordmark(c, t)
+		if a.perfMonitor {
+			a.perfBadge(c, t)
+		}
 		ui.Spacer(c)
 		a.windowButtons(c, t)
 	})
+}
+
+const perfInterval = time.Second
+
+func (a *App) perfBadge(c *ui.Context, t *ui.Theme) {
+	p := pal(t)
+	now := time.Now()
+	if a.perfAt.IsZero() || now.Sub(a.perfAt) >= perfInterval {
+		a.samplePerfNow()
+	}
+	c.After(perfInterval)
+	ui.Row(c).Height(22).Padding(0, 8).Radius(kit.RadiusSM).AlignItems(ui.Center).
+		Background(p.Hover).Shrink(0).Children(func() {
+		mono(ui.Text(c, formatPerf(a.perfCPU, a.perfMem))).FontSize(11).LineHeight(1).TextColor(p.Label2).SingleLine()
+	})
+}
+
+func (a *App) samplePerfNow() {
+	now := time.Now()
+	nextCPU := map[int]uint64{}
+
+	mem := sysres.Process().RSS
+	selfCPU := sysres.CPUTime()
+	nextCPU[0] = selfCPU
+
+	var delta uint64
+	if prev, ok := a.perfPrevCPU[0]; ok && selfCPU >= prev {
+		delta += selfCPU - prev
+	}
+	if a.ASR != nil {
+		for _, pid := range a.ASR.WorkerPIDs() {
+			mem += sysres.ProcessByPID(pid).RSS
+			wCPU := sysres.CPUTimeByPID(pid)
+			nextCPU[pid] = wCPU
+			if prev, ok := a.perfPrevCPU[pid]; ok && wCPU >= prev {
+				delta += wCPU - prev
+			}
+		}
+	}
+
+	if !a.perfAt.IsZero() {
+		if dt := now.Sub(a.perfAt).Seconds(); dt > 0 {
+			cores := float64(max(runtime.NumCPU(), 1))
+			pct := (float64(delta) / 1e7) / (dt * cores) * 100
+			a.perfCPU = min(100, max(0, pct))
+		}
+	} else {
+		a.perfCPU = 0
+	}
+	a.perfMem = mem
+	a.perfAt = now
+	a.perfPrevCPU = nextCPU
+
+	if a.perfMonitor {
+		cpuDiff := a.perfCPU - a.perfLoggedCPU
+		if cpuDiff < 0 {
+			cpuDiff = -cpuDiff
+		}
+		var memDiff uint64
+		if a.perfMem >= a.perfLoggedMem {
+			memDiff = a.perfMem - a.perfLoggedMem
+		} else {
+			memDiff = a.perfLoggedMem - a.perfMem
+		}
+		if a.perfLoggedAt.IsZero() || now.Sub(a.perfLoggedAt) >= 5*time.Second || cpuDiff >= 5 || memDiff >= 20<<20 {
+			a.perfLoggedAt = now
+			a.perfLoggedCPU = a.perfCPU
+			a.perfLoggedMem = a.perfMem
+			a.logEvent("perf", formatPerf(a.perfCPU, a.perfMem))
+		}
+	}
+}
+
+func formatPerf(cpu float64, mem uint64) string {
+	var memText string
+	switch {
+	case mem >= 1<<30:
+		memText = fmt.Sprintf("%.2f GB", float64(mem)/float64(1<<30))
+	default:
+		memText = fmt.Sprintf("%d MB", (mem+(1<<19))>>20)
+	}
+	return fmt.Sprintf("CPU %.1f%% · RAM %s", cpu, memText)
 }
 
 // toolbar is a page's second-row title and tools. On desktop the global top

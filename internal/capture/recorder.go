@@ -40,6 +40,10 @@ type Config struct {
 	Mic          bool   `json:"mic"`
 	SpeakerID    string `json:"speakerId,omitempty"`
 	MicrophoneID string `json:"microphoneId,omitempty"`
+	// SkipLive leaves live speech recognition idle until SetLiveEnabled(true)
+	// is called (e.g. when the user opens the live captions panel), avoiding
+	// loading the ~330 MB ASR worker during plain screen recordings.
+	SkipLive bool `json:"skipLive,omitempty"`
 	// Levels, when set, hears the level of each audio stream it records
 	// ("system", "mic") at most 20 times a second, so a window can show what is
 	// being captured without opening a second stream. It is called off the
@@ -192,6 +196,17 @@ func (r *Recorder) SetPaused(paused bool) {
 	}
 }
 
+// SetLiveEnabled turns live speech recognition on or off during an active
+// recording so the ASR worker only runs while captions are shown.
+func (r *Recorder) SetLiveEnabled(on bool) {
+	r.mu.Lock()
+	sess := r.current
+	r.mu.Unlock()
+	if sess != nil {
+		sess.sink.setEnabled(on)
+	}
+}
+
 // Start begins a recording. It fails without side effects when a device is
 // unavailable or another recording is active.
 func (r *Recorder) Start(cfg Config) error {
@@ -220,12 +235,29 @@ func (r *Recorder) Start(cfg Config) error {
 	width, height := evenSize(frame.Width, frame.Height)
 	stopCapture := func() {
 		cancel()
-		stream.Close()
+		if stream != nil {
+			stream.Close()
+		}
 	}
 	// The Library's card shows this frame: encoded now, written with the file.
 	poster, _ := encodePoster(frame)
 
+	// On backends that support GPU zero-copy handoff (Windows WGC + D3D11),
+	// close the initial probe stream BEFORE opening the hardware encoder so
+	// two D3D11 devices and two full-resolution WGC frame pools never coexist.
+	type gpuZeroCopyBackend interface {
+		OpenWithGPUDevice(ctx context.Context, cfg StreamConfig, d3dDevice uintptr, onTex func(tex uintptr, width, height int, pts time.Duration)) (Stream, error)
+	}
+	zb, canZeroCopy := r.Backend.(gpuZeroCopyBackend)
+	if canZeroCopy {
+		stream.Close()
+		stream = nil
+	}
+
 	sink := newLiveFeed(r.Live)
+	if cfg.SkipLive {
+		sink.setEnabled(false)
+	}
 	if err := os.MkdirAll(r.Dir, 0o755); err != nil {
 		stopCapture()
 		return err
@@ -293,70 +325,94 @@ func (r *Recorder) Start(cfg Config) error {
 	// — one owner, one outcome, never a partial file reported as a success.
 	var fail func(error)
 	// When the hardware H.264 encoder exposes its ID3D11Device (ADR-0004) and
-	// the capture backend supports shared-device zero-copy handoff, reopen the
+	// the capture backend supports shared-device zero-copy handoff, open the
 	// capture stream on that device so 30 FPS encoding never touches CPU RAM.
-	type gpuZeroCopyBackend interface {
-		OpenWithGPUDevice(ctx context.Context, cfg StreamConfig, d3dDevice uintptr, onTex func(tex uintptr, width, height int, pts time.Duration)) (Stream, error)
-	}
 	zeroCopy := false
 	var gpuMu sync.Mutex
 	var gpuStopped bool
 	var gpuBasePTS, gpuLastPTS time.Duration
 	var gpuHasBase bool
+	var gpuPaused bool
+	var gpuPauseAt time.Duration
 	var stopGPU func()
-	if d3dDev := writer.GPUDevice(); d3dDev != 0 {
-		if zb, ok := r.Backend.(gpuZeroCopyBackend); ok {
-			onTex := func(tex uintptr, w, h int, pts time.Duration) {
-				if sink.paused.Load() {
-					return
+	if d3dDev := writer.GPUDevice(); d3dDev != 0 && canZeroCopy {
+		onTex := func(tex uintptr, w, h int, pts time.Duration) {
+			gpuMu.Lock()
+			defer gpuMu.Unlock()
+			if gpuStopped {
+				return
+			}
+			if sink.paused.Load() {
+				if !gpuPaused {
+					gpuPaused = true
+					gpuPauseAt = pts
 				}
-				gpuMu.Lock()
-				defer gpuMu.Unlock()
-				if gpuStopped {
-					return
+				return
+			}
+			if gpuPaused {
+				gpuPaused = false
+				if gpuHasBase && pts > gpuPauseAt {
+					gap := pts - gpuPauseAt
+					gpuBasePTS += gap
+					gpuLastPTS += gap
 				}
-				if !gpuHasBase {
-					gpuHasBase = true
-					gpuBasePTS = pts
-					gpuLastPTS = pts
-				}
-				rel := pts - gpuBasePTS
-				if rel < 0 {
-					rel = 0
-				}
-				dur := pts - gpuLastPTS
-				if dur <= 0 {
-					dur = time.Second / recordFPS
-				}
+			}
+			if !gpuHasBase {
+				gpuHasBase = true
+				gpuBasePTS = pts
 				gpuLastPTS = pts
-				if err := writer.WriteVideoTexture(tex, w, h, rel, dur); err != nil && fail != nil {
-					fail(err)
-				}
 			}
-			if zstream, zerr := zb.OpenWithGPUDevice(ctx, StreamConfig{SourceID: cfg.SourceID, FPS: recordFPS, Cursor: true}, d3dDev, onTex); zerr == nil {
+			rel := pts - gpuBasePTS
+			if rel < 0 {
+				rel = 0
+			}
+			dur := pts - gpuLastPTS
+			if dur <= 0 {
+				dur = time.Second / recordFPS
+			}
+			gpuLastPTS = pts
+			if err := writer.WriteVideoTexture(tex, w, h, rel, dur); err != nil && fail != nil {
+				fail(err)
+			}
+		}
+		if zstream, zerr := zb.OpenWithGPUDevice(ctx, StreamConfig{SourceID: cfg.SourceID, FPS: recordFPS, Cursor: true, MaxWidth: previewWidth}, d3dDev, onTex); zerr == nil {
+			if stream != nil {
 				stream.Close()
-				stream = zstream
-				zeroCopy = true
-				stopGPU = func() {
-					gpuMu.Lock()
-					gpuStopped = true
-					gpuMu.Unlock()
-					_ = zstream.Close()
-				}
+			}
+			stream = zstream
+			zeroCopy = true
+			stopGPU = func() {
+				gpuMu.Lock()
+				gpuStopped = true
+				gpuMu.Unlock()
+				_ = zstream.Close()
 			}
 		}
 	}
-	pump := newFramePump(func(bgra []byte, pts, dur time.Duration) error {
-		err := writer.WriteVideo(bgra, pts, dur)
-		if err != nil && fail != nil {
-			fail(err)
+	if stream == nil {
+		// Software fallback: reopen capture stream now that GPU handoff was unavailable.
+		reopened, rerr := r.Backend.Open(ctx, StreamConfig{SourceID: cfg.SourceID, FPS: recordFPS, Cursor: true})
+		if rerr != nil {
+			stopAudio(audio)
+			stopAll()
+			return rerr
 		}
-		return err
-	}, &sink.paused)
-	canvas := newCanvas(width, height)
-	if !zeroCopy {
-		pump.offer(canvas.fit(frame))
+		stream = reopened
 	}
+	var pump *framePump
+	var fitCanvas *canvas
+	if !zeroCopy {
+		pump = newFramePump(func(bgra []byte, pts, dur time.Duration) error {
+			err := writer.WriteVideo(bgra, pts, dur)
+			if err != nil && fail != nil {
+				fail(err)
+			}
+			return err
+		}, &sink.paused)
+		fitCanvas = newCanvas(width, height)
+		pump.offer(fitCanvas.fit(frame))
+	}
+	frame = Frame{} // release the initial probe frame buffer immediately
 	sess := &session{
 		file: file, started: time.Now(), poster: poster, writer: writer, pump: pump,
 		mix: mix, audio: audio, preview: preview, cancel: cancel, stopGPU: stopGPU, sink: sink,
@@ -384,7 +440,7 @@ func (r *Recorder) Start(cfg Config) error {
 			}
 			preview.offer(f)
 			if !zeroCopy && !sess.sink.paused.Load() {
-				pump.offer(canvas.fit(f))
+				pump.offer(fitCanvas.fit(f))
 			}
 		}
 	}()
@@ -416,6 +472,7 @@ func (r *Recorder) Stop() (library.Media, error) {
 		return library.Media{}, cause
 	}
 	info, err := sess.writer.Close()
+	go debug.FreeOSMemory()
 	if err != nil {
 		os.Remove(sess.file)
 		return library.Media{}, err

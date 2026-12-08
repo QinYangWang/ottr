@@ -1,8 +1,10 @@
 package native
 
 import (
+	"context"
 	"database/sql"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -773,10 +775,10 @@ func TestRecordingSettingsTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if menu := strings.Join(tt.Menu(), "|"); !strings.Contains(menu, "English") {
+	if menu := strings.Join(tt.Menu(), "|"); !strings.Contains(menu, "Model") || !strings.Contains(menu, "Language") {
 		t.Fatalf("the spoken language menu offers %q", tt.Menu())
 	}
-	if err := tt.ChooseMenuItem("English"); err != nil {
+	if err := tt.ChooseMenuItem("Language", "English"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(250 * time.Millisecond)
@@ -788,10 +790,10 @@ func TestRecordingSettingsTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if menu := strings.Join(tt.Menu(), "|"); !strings.Contains(menu, "Off") {
-		t.Fatalf("the translation menu has no Off: %q", tt.Menu())
+	if menu := strings.Join(tt.Menu(), "|"); !strings.Contains(menu, "Model") || !strings.Contains(menu, "Language") {
+		t.Fatalf("the translation menu offers %q", tt.Menu())
 	}
-	if err := tt.ChooseMenuItem("Español"); err != nil {
+	if err := tt.ChooseMenuItem("Language", "Español"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -802,7 +804,7 @@ func TestRecordingSettingsTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Off"); err != nil {
+	if err := tt.ChooseMenuItem("Language", "Off"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -851,6 +853,9 @@ func TestInterfaceLanguageAndFont(t *testing.T) {
 	}
 	if got := a.tr("Library"); got != "媒体库" {
 		t.Fatalf("Library translation = %q", got)
+	}
+	if got := a.tr("Language"); got != "语言" {
+		t.Fatalf("Language menu translation = %q, want 语言", got)
 	}
 	a.setInterfaceLanguage("en")
 	if got := a.tr("Library"); got != "Library" {
@@ -970,11 +975,20 @@ func TestSidebarHidesAndComesBack(t *testing.T) {
 	}
 }
 
-// Settings lists its sections beside the page, not as tabs in the toolbar.
+// Settings lists its sections beside the page, not as tabs in the toolbar,
+// with breathing room between rows so active and hovered pills do not touch.
 func TestSettingsSectionList(t *testing.T) {
 	a, _ := newTestApp(t)
 	tt := settingsTester(a, tabGeneral, WideWidth, WideHeight)
 	tt.Frame()
+	gen, ok1 := tt.Find("General")
+	speech, ok2 := tt.Find("Speech & translation")
+	if !ok1 || !ok2 {
+		t.Fatalf("missing settings rows: %q", tt.Texts())
+	}
+	if gap := speech.Y - (gen.Y + gen.H); gap < 4 {
+		t.Errorf("settings rows gap = %v, want >= 4 so active and hover backgrounds do not touch", gap)
+	}
 	if err := tt.Click("Speech & translation"); err != nil {
 		t.Fatal(err)
 	}
@@ -1005,5 +1019,256 @@ func TestRowMenuIsLevelWithItsChips(t *testing.T) {
 	tt.Frame()
 	if len(tt.Menu()) == 0 {
 		t.Error("a press near the top of More actions opened no menu")
+	}
+}
+
+// Changing the transcription language on a library video without a transcript
+// must not error, must survive closing and reopening the video, and must stay
+// on the chosen language instead of reverting.
+func TestTranscriptionLanguagePersistsBeforeTranscribe(t *testing.T) {
+	a, id := newTestApp(t)
+	// Clear the seeded transcript so the media has no transcript yet.
+	a.media[0].TranscriptStatus = "none"
+	a.openDetail(id)
+
+	tt := ui.NewTester(a.view, WideWidth, WideHeight)
+	tt.Frame()
+	if err := tt.Click("Transcription"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem("Language", "日本語"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.err != "" {
+		t.Fatalf("changing language before transcription errored: %q", a.err)
+	}
+	if a.lang != "ja" {
+		t.Fatalf("a.lang = %q, want ja", a.lang)
+	}
+
+	// Closing and reopening the media keeps the chosen language.
+	a.closeDetail()
+	a.openDetail(id)
+	if a.lang != "ja" {
+		t.Fatalf("reopening media reverted a.lang to %q, want ja", a.lang)
+	}
+}
+
+// Changing the transcription language while a transcription job is running
+// cancels the old job and restarts transcription with the newly chosen
+// language instead of letting the old run revert it.
+func TestTranscriptionLanguageChangeRestartsRunningJob(t *testing.T) {
+	a, id := newTestApp(t)
+	a.media[0].TranscriptStatus = "pending"
+	a.openDetail(id)
+
+	started := make(chan struct{})
+	cancelled := make(chan struct{})
+	jobID, err := a.Jobs.Run(id, jobs.KindTranscribe, func(ctx context.Context, _ func(float64)) error {
+		close(started)
+		<-ctx.Done()
+		close(cancelled)
+		return ctx.Err()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-started
+
+	a.setLanguage(id, "ja")
+	if a.lang != "ja" {
+		t.Fatalf("a.lang = %q, want ja", a.lang)
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("changing transcription language did not cancel the running job")
+	}
+
+	// Drain UI updates until the replacement transcription attempt runs.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		a.drain()
+		if a.retranscribing[id] == 0 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if a.retranscribing[id] != 0 {
+		t.Fatal("retranscribing state did not clear after restart")
+	}
+	if a.lang != "ja" || a.mediaLang[id] != "ja" {
+		t.Fatalf("language reverted after restart: a.lang=%q mediaLang=%q", a.lang, a.mediaLang[id])
+	}
+	if job, ok := a.Jobs.Latest(id); !ok || job.ID != jobID || job.State != jobs.StateCancelled {
+		// In the test app without a native runtime, TranscribeIn fails at
+		// prepare (which sets a.err) after cancelling jobID cleanly.
+		t.Fatalf("previous job state = %+v (ok=%v), want cancelled job %d", job, ok, jobID)
+	}
+	if a.err == "" {
+		t.Fatal("expected replacement TranscribeIn attempt to run against the test ASR service")
+	}
+}
+
+// On the Summary tab, Transcription and Translation buttons are replaced by a
+// Model dropdown with Model and Language submenus, synced with Settings.
+func TestSummaryTabModelAndLanguageMenu(t *testing.T) {
+	a, id := newTestApp(t)
+	p, err := a.Sum.AI().Save(providers.AI{Name: "DeepSeek", BaseURL: "https://api.deepseek.com/v1", APIKey: "k", Model: "deepseek-chat"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.openDetail(id)
+	a.tab = tabSummary
+	tt := ui.NewTester(a.view, WideWidth, WideHeight)
+	waitUntil(t, tt, "Summary tab did not load", func() bool { return tt.HasText("No summary yet") })
+
+	if _, ok := tt.Find("Transcription"); ok {
+		t.Error("Transcription button is still shown on the Summary tab")
+	}
+	if _, ok := tt.Find("Translation"); ok {
+		t.Error("Translation button is still shown on the Summary tab")
+	}
+	if err := tt.Click("Model"); err != nil {
+		t.Fatalf("Summary tab has no Model dropdown: %v", err)
+	}
+	tt.Frame()
+	if menu := strings.Join(tt.Menu(), "|"); !strings.Contains(menu, "Model") || !strings.Contains(menu, "Language") {
+		t.Fatalf("Summary Model dropdown offers %q", tt.Menu())
+	}
+	if err := tt.ChooseMenuItem("Model", "DeepSeek"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.sumCfg.Provider != p.ID {
+		t.Fatalf("choosing summary provider left %q, want %q", a.sumCfg.Provider, p.ID)
+	}
+	if err := tt.Click("Model"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem("Language", "中文"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.sumCfg.Language != "zh" {
+		t.Fatalf("choosing summary language left %q, want zh", a.sumCfg.Language)
+	}
+
+	// Settings › Speech & translation shows the same Summary language setting.
+	st := settingsTester(a, tabSpeech, WideWidth, 2400)
+	waitUntil(t, st, "Settings › Speech & translation did not load", func() bool { _, ok := st.Find("Summary language"); return ok })
+	if !st.HasText("中文") {
+		t.Errorf("Settings › Speech & translation does not show 中文 for Summary language: %q", st.Texts())
+	}
+}
+
+// Every embedded Hugeicons Free SVG must parse cleanly with zero unsupported
+// features in MyGo's native SVG renderer.
+func TestHugeiconsFullySupported(t *testing.T) {
+	count := 0
+	err := fs.WalkDir(iconFiles, "icons/hugeicons", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".svg") {
+			return err
+		}
+		data, err := iconFiles.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		svg, err := ui.ParseSVG(data)
+		if err != nil {
+			t.Errorf("%s: ParseSVG failed: %v", p, err)
+			return nil
+		}
+		if unsup := svg.Unsupported(); len(unsup) > 0 {
+			t.Errorf("%s: unsupported SVG features: %v", p, unsup)
+		}
+		count++
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count == 0 {
+		t.Fatal("no Hugeicons SVGs embedded")
+	}
+}
+
+// Enabling Performance monitor in Settings › General persists the setting and
+// shows CPU and RAM usage beside the Ottr wordmark in the top bar.
+func TestPerformanceMonitorInTopBar(t *testing.T) {
+	a, _ := newTestApp(t)
+	tt := settingsTester(a, tabGeneral, WideWidth, WideHeight)
+	tt.Frame()
+	if tt.HasText("· RAM ") {
+		t.Fatalf("perf monitor shown while disabled: %q", tt.Texts())
+	}
+	if err := tt.Click("Show performance monitor"); err != nil {
+		t.Fatalf("no Show performance monitor switch in Settings › General: %v", err)
+	}
+	tt.Frame()
+	if !a.perfMonitor {
+		t.Fatal("clicking Performance monitor did not enable it")
+	}
+	logo, okLogo := tt.Find("Ottr")
+	if !okLogo {
+		t.Fatalf("missing Ottr wordmark in top bar: %q", tt.Texts())
+	}
+	want := formatPerf(a.perfCPU, a.perfMem)
+	badge, okBadge := tt.Find(want)
+	if !okBadge {
+		t.Fatalf("top bar does not show %q: %q", want, tt.Texts())
+	}
+	if badge.X <= logo.X {
+		t.Errorf("perf badge %+v is not to the right of Ottr %+v", badge, logo)
+	}
+	if got := formatPerf(3.46, 128<<20); got != "CPU 3.5% · RAM 128 MB" {
+		t.Errorf("formatPerf MB = %q", got)
+	}
+	if got := formatPerf(12.5, 1610612736); got != "CPU 12.5% · RAM 1.50 GB" {
+		t.Errorf("formatPerf GB = %q", got)
+	}
+	// Clicks while Performance monitor is active are recorded and viewable/clearable in Settings › Logs.
+	if err := tt.Click("Logs"); err != nil {
+		t.Fatalf("no Logs section in Settings: %v", err)
+	}
+	tt.Frame()
+	if a.settingsTab != tabLogs {
+		t.Fatalf("clicking Logs left settingsTab=%d, want %d", a.settingsTab, tabLogs)
+	}
+	entries := a.logs().Entries()
+	hasClick, hasPerf := false, false
+	for _, e := range entries {
+		if e.Category == "click" {
+			hasClick = true
+		}
+		if e.Category == "perf" {
+			hasPerf = true
+		}
+	}
+	if !hasClick || !hasPerf {
+		t.Fatalf("expected click and perf entries in log store, got %+v", entries)
+	}
+	if formatted := a.logs().Format(); !strings.Contains(formatted, "[click]") || !strings.Contains(formatted, "[perf]") {
+		t.Errorf("formatted logs missing click/perf tags: %q", formatted)
+	}
+	if !tt.HasText("[click]") {
+		t.Errorf("Logs page does not show recorded click entry: %q", tt.Texts())
+	}
+	if err := tt.Click("Clear logs"); err != nil {
+		t.Fatalf("no Clear logs button on Logs page: %v", err)
+	}
+	tt.Frame()
+	if len(a.logs().Entries()) != 0 {
+		t.Errorf("Clear logs left %d entries", len(a.logs().Entries()))
+	}
+	// LogStore Writer splits lines and enforces capacity.
+	ls := NewLogStore(2)
+	_, _ = ls.Writer("app").Write([]byte("line 1\nline 2\nline 3\n"))
+	got := ls.Entries()
+	if len(got) != 2 || got[0].Message != "line 2" || got[1].Message != "line 3" {
+		t.Fatalf("LogStore ring buffer mismatch: %+v", got)
 	}
 }

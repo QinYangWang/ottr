@@ -68,9 +68,14 @@ func generateSummary(ctx context.Context, cfg Endpoint, mediaName string, tr asr
 		return nil, err
 	}
 
+	lang := asr.NormalizeLanguage(cfg.Language)
+	if lang == "" {
+		lang = tr.Language
+	}
+
 	chunks := chunkSegments(tr.Segments, maxChunkChars)
 	if len(chunks) == 1 {
-		content, err := ai.chat(ctx, summarySystemPrompt, ai.userPrompt(mediaName, formatSegments(chunks[0]), tr.Language))
+		content, err := ai.chat(ctx, summarySystemPrompt, ai.userPrompt(mediaName, formatSegments(chunks[0]), lang))
 		if err != nil {
 			return nil, err
 		}
@@ -82,7 +87,7 @@ func generateSummary(ctx context.Context, cfg Endpoint, mediaName string, tr asr
 
 	parts := make([]*llmSummaryResponse, len(chunks))
 	for i, chunk := range chunks {
-		user := ai.userPrompt(mediaName, formatSegments(chunk), tr.Language) +
+		user := ai.userPrompt(mediaName, formatSegments(chunk), lang) +
 			fmt.Sprintf("\n\nThis is part %d of %d of the transcript: summarize only this part. "+
 				"Use the same JSON structure; chapters and highlights must keep the timestamps shown above.",
 				i+1, len(chunks))
@@ -96,7 +101,7 @@ func generateSummary(ctx context.Context, cfg Endpoint, mediaName string, tr asr
 		}
 	}
 
-	content, err := ai.chat(ctx, rollupSystemPrompt, rollupUserPrompt(mediaName, parts))
+	content, err := ai.chat(ctx, rollupSystemPrompt, rollupUserPrompt(mediaName, parts, lang))
 	if err != nil {
 		return nil, fmt.Errorf("summary rollup: %w", err)
 	}
@@ -165,12 +170,14 @@ func (c *completer) userPrompt(mediaName, transcriptText, language string) strin
 	return strings.ReplaceAll(template, "{transcript}", body)
 }
 
-// languageName turns the transcript's language code into the word a prompt
+// languageName turns the summary's target language code into the word a prompt
 // can use; nothing known means the model keeps the original language.
 func languageName(code string) string {
 	names := map[string]string{
 		"en": "English", "zh": "Chinese", "ja": "Japanese", "ko": "Korean",
 		"yue": "Cantonese", "es": "Spanish", "fr": "French", "de": "German",
+		"it": "Italian", "pt": "Portuguese", "ru": "Russian", "ar": "Arabic",
+		"hi": "Hindi",
 	}
 	if name, ok := names[code]; ok {
 		return name
@@ -235,7 +242,7 @@ Output ONLY valid JSON, without markdown fences, containing:
 
 // rollupUserPrompt asks for the one summary of many parts, from what each part
 // said, which is far shorter than the transcript it came from.
-func rollupUserPrompt(mediaName string, parts []*llmSummaryResponse) string {
+func rollupUserPrompt(mediaName string, parts []*llmSummaryResponse, language string) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "Title: %s\n\nThe recording summarized in %d parts, in order:\n", mediaName, len(parts))
 	for i, part := range parts {
@@ -260,7 +267,7 @@ func rollupUserPrompt(mediaName string, parts []*llmSummaryResponse) string {
 			sb.WriteString("Chapters: " + strings.Join(titles, "; ") + "\n")
 		}
 	}
-	sb.WriteString("\nMerge them into the JSON summary of the whole recording.")
+	fmt.Fprintf(&sb, "\nMerge them into the JSON summary of the whole recording. Write in %s.", languageName(language))
 	return sb.String()
 }
 

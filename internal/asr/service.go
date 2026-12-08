@@ -50,13 +50,25 @@ func (s *Service) Close() {
 	s.livePool.release()
 }
 
+// WorkerPIDs returns the PIDs of any currently active ASR worker subprocesses.
+func (s *Service) WorkerPIDs() []int {
+	var pids []int
+	if p := s.pool.workerPID(); p > 0 {
+		pids = append(pids, p)
+	}
+	if p := s.livePool.workerPID(); p > 0 && !slices.Contains(pids, p) {
+		pids = append(pids, p)
+	}
+	return pids
+}
+
 // NewService creates a transcription service.
 func NewService(lib *library.Service, mm *models.Manager, js *jobs.Service) *Service {
 	return &Service{
 		lib:      lib,
 		models:   mm,
 		jobs:     js,
-		livePool: recognizers{threads: liveThreads()},
+		livePool: recognizers{threads: liveThreads(), idleTimeout: liveRecognizerIdle},
 	}
 }
 
@@ -149,11 +161,26 @@ func (s *Service) Search(mediaID int64, query string) ([]Segment, error) {
 	return list, rows.Err()
 }
 
+func (s *Service) defaultLanguage() string {
+	db, err := s.store()
+	if err != nil {
+		return ""
+	}
+	return NormalizeLanguage(settings.Lookup(db, settings.TranscriptionLanguage))
+}
+
 // Transcribe starts speech recognition for the given media in the background
-// and returns the job that runs it. The transcript and its segments replace
-// any earlier ones when it ends; TranscriptReady says so.
+// using the default spoken language setting and returns the job that runs it.
+// The transcript and its segments replace any earlier ones when it ends;
+// TranscriptReady says so.
 func (s *Service) Transcribe(mediaID int64) (int64, error) {
-	job, err := s.prepare(mediaID)
+	return s.TranscribeIn(mediaID, s.defaultLanguage())
+}
+
+// TranscribeIn starts speech recognition for the given media in the background
+// with an explicit spoken language hint (or "" / DefaultLanguage for auto).
+func (s *Service) TranscribeIn(mediaID int64, lang string) (int64, error) {
+	job, err := s.prepare(mediaID, lang)
 	if err != nil {
 		return 0, err
 	}
@@ -171,7 +198,13 @@ func (s *Service) Transcribe(mediaID int64) (int64, error) {
 // work that is already a job of its own — importing a file, which goes on to
 // translate and summarize it.
 func (s *Service) TranscribeNow(ctx context.Context, mediaID int64, progress func(float64)) error {
-	job, err := s.prepare(mediaID)
+	return s.TranscribeNowIn(ctx, mediaID, s.defaultLanguage(), progress)
+}
+
+// TranscribeNowIn runs speech recognition synchronously with an explicit
+// spoken language hint (or "" / DefaultLanguage for auto).
+func (s *Service) TranscribeNowIn(ctx context.Context, mediaID int64, lang string, progress func(float64)) error {
+	job, err := s.prepare(mediaID, lang)
 	if err != nil {
 		return err
 	}
@@ -201,19 +234,20 @@ func RecognizedShare(p float64) float64 {
 	return (p - PhaseRecognizing) / (PhaseSpeakers - PhaseRecognizing)
 }
 
-// recognition is what one transcription needs: where the media is, and which
-// model reads it.
+// recognition is what one transcription needs: where the media is, which
+// model reads it, and what spoken language hint (empty for auto) was chosen.
 type recognition struct {
 	mediaID    int64
 	path       string
 	durationMs int64
 	libPath    string
 	model      models.ASRModel
+	language   string
 }
 
 // prepare checks that the media can be transcribed and marks it pending, so
 // that the window shows the work before it starts.
-func (s *Service) prepare(mediaID int64) (recognition, error) {
+func (s *Service) prepare(mediaID int64, lang string) (recognition, error) {
 	m, err := s.lib.Get(mediaID)
 	if err != nil {
 		return recognition{}, err
@@ -237,11 +271,21 @@ func (s *Service) prepare(mediaID int64) (recognition, error) {
 		return recognition{}, err
 	}
 	library.Changed.Broadcast(struct{}{})
-	return recognition{mediaID: mediaID, path: m.Path, durationMs: m.DurationMs, libPath: libPath, model: *mdl}, nil
+	return recognition{
+		mediaID:    mediaID,
+		path:       m.Path,
+		durationMs: m.DurationMs,
+		libPath:    libPath,
+		model:      *mdl,
+		language:   NormalizeLanguage(lang),
+	}, nil
 }
 
 // recognize turns the audio into segments and stores them.
 func (s *Service) recognize(ctx context.Context, r recognition, progress func(float64)) error {
+	// Reclaim any idle live-subtitle worker subprocess before loading the
+	// offline recognizer so two copies of ONNX Runtime never overlap in RAM.
+	s.livePool.freeIfIdle()
 	_, _, diarErr := s.models.DiarizationModels()
 	hasDiarization := diarErr == nil
 
@@ -251,7 +295,7 @@ func (s *Service) recognize(ctx context.Context, r recognition, progress func(fl
 		// no temporary WAV file and O(1) audio memory regardless of duration.
 		progress(PhaseRecognizing)
 		var err error
-		segments, err = recognizeMediaStream(ctx, &s.pool, r.model, r.path, r.durationMs, s.VADModel(), func(share float64) {
+		segments, err = recognizeMediaStream(ctx, &s.pool, r.model, r.language, r.path, r.durationMs, s.VADModel(), func(share float64) {
 			progress(PhaseRecognizing + share*(PhaseSpeakers-PhaseRecognizing))
 		})
 		if err != nil {
@@ -277,7 +321,7 @@ func (s *Service) recognize(ctx context.Context, r recognition, progress func(fl
 			found, _ := s.diarizeFile(diarCtx, r.libPath, pcmPath)
 			diar <- found
 		}()
-		segments, err = recognizePCMStream(ctx, &s.pool, r.model, int(totalSamples), s.VADModel(), func(onChunk func([]float32) error) error {
+		segments, err = recognizePCMStream(ctx, &s.pool, r.model, r.language, int(totalSamples), s.VADModel(), func(onChunk func([]float32) error) error {
 			return streamPCMFloat32File(ctx, pcmPath, onChunk)
 		}, func(share float64) {
 			progress(PhaseRecognizing + share*(PhaseSpeakers-PhaseRecognizing))
@@ -298,9 +342,10 @@ func (s *Service) recognize(ctx context.Context, r recognition, progress func(fl
 		go debug.FreeOSMemory()
 	}
 	progress(PhaseSaving)
-	if err := s.saveTranscript(r.mediaID, segments); err != nil {
+	if err := s.saveTranscriptWithLanguage(r.mediaID, r.language, segments); err != nil {
 		return s.endFailed(r.mediaID, ctx, err)
 	}
+	go debug.FreeOSMemory()
 	TranscriptReady.Broadcast(r.mediaID)
 	library.Changed.Broadcast(struct{}{})
 	return nil
@@ -329,6 +374,10 @@ func (s *Service) setStatus(mediaID int64, status string) {
 }
 
 func (s *Service) saveTranscript(mediaID int64, segments []Segment) error {
+	return s.saveTranscriptWithLanguage(mediaID, "", segments)
+}
+
+func (s *Service) saveTranscriptWithLanguage(mediaID int64, lang string, segments []Segment) error {
 	db, err := s.store()
 	if err != nil {
 		return err
@@ -345,7 +394,7 @@ func (s *Service) saveTranscript(mediaID int64, segments []Segment) error {
 	}
 
 	res, err := tx.Exec(`INSERT INTO transcript (media_id, language, created_at) VALUES (?, ?, ?)`,
-		mediaID, DetectLanguage(segments), time.Now().UTC().Format(time.RFC3339))
+		mediaID, savedLanguage(lang, segments), time.Now().UTC().Format(time.RFC3339))
 	if err != nil {
 		return err
 	}

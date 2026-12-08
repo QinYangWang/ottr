@@ -1,22 +1,18 @@
 # Icons
 
-The window's icons are from [Vadivam](https://vadivam.praveenjuge.com), taken unmodified
-from the [`vadivam`](https://unpkg.com/vadivam@0.0.82/dist/) npm package 0.0.82
-(`dist/icons` and `dist/solid/icons`), and licensed under the MIT License in
-[vadivam/LICENSE](vadivam/LICENSE). Vadivam redraws Lucide's icons under Lucide's names:
-the 24px outline set in [`vadivam/outline`](vadivam/outline), stroked in `currentColor`,
-and, for what has an "on" state (the icon rail and the recorder bar), its solid twin in
-[`vadivam/solid`](vadivam/solid), filled in `currentColor`. The kit's select check and
-chevron are the outline `circle-check` and `chevron-down`, inlined in `kit/kit.go`.
+The window's icons are from [Hugeicons](https://hugeicons.com)'s Free Stroke Rounded set,
+taken from [`@iconify-json/hugeicons`](https://www.npmjs.com/package/@iconify-json/hugeicons)
+1.2.36 (MIT, [hugeicons/LICENSE](hugeicons/LICENSE)): the 24px outline set in
+[`hugeicons/outline`](hugeicons/outline) (`stroke-width="1.5"` in `currentColor`), and,
+for what has an "on" state (the icon rail and the recorder bar), its active twin in
+[`hugeicons/active`](hugeicons/active) (`stroke-width="2"`, with `play` and `stop` filled
+for the record button). The kit's select check, info and chevron are `checkmark-circle-02`,
+`information-circle` and `chevron-down`, inlined in `kit/kit.go`.
 
-This is a Go window, so the project takes Vadivam's SVG files, not a JavaScript package:
-`icons.go` embeds them and parses each once with `ui.MustParseSVG`, and `ui.Icon` paints
-them in the color of the text around them. An `iconPair` is an outline drawn by default and
-its solid twin drawn while current. Pick a new icon by searching Vadivam's names, tags and
-categories (the MCP server's `search_icons` at https://vadivam.praveenjuge.com/mcp, or
-`vadivam/manifest`), never by guessing: a few differ from Lucide's (`trash`,
-`circle-exclamation-point`, `triangle-exclamation-point`). Copy the file from the same
-version into `outline/` (and `solid/` for a pair).
+This is a Go window, so the project embeds the static SVG files directly: `icons.go`
+embeds them and parses each once with `ui.MustParseSVG`, and `ui.Icon` paints them in
+the color of the text around them. An `iconPair` is an outline drawn by default and its
+active twin drawn while current.
 
 The AI providers' marks are [Lobe Icons](https://icons.lobehub.com)'s, taken unmodified
 from the [`@lobehub/icons-static-svg`](https://www.npmjs.com/package/@lobehub/icons-static-svg)
@@ -27,37 +23,38 @@ Color marks (`-color`) are drawn in their own brand colors with `ui.Image`; mono
 use `currentColor` and are drawn with `ui.Icon` so they adapt to both light and dark themes.
 Custom providers fall back to the provider's initial letter in `providerTile`.
 
-| Vadivam icon | Used for |
+| Hugeicons Free icon | Used for |
 |---|---|
-| `video` (and solid) | Record in the rail, New Recording, Recordings |
-| `captions` (and solid) | Live Subtitles in the rail, the recorder's captions button, captions |
-| `message-square-text` | the spoken language |
-| `languages` | translation |
-| `graduation-cap` (and solid) | Practice (not yet) |
-| `mic`, `mic-off` (and solid) | Virtual Mic (not yet); the microphone, on and off |
-| `library` (and solid) | Library |
-| `users` (and solid) | Speakers |
-| `settings` (and solid) | Settings |
-| `monitor` (and solid) | the screen and each display |
-| `app-window` (and solid) | recording a window |
-| `volume-2`, `volume-x` (and solid) | system audio on and off, the player's volume |
-| `webcam` (and solid) | the camera (not yet) |
-| `pause`, `play` (and solid) | the player; Pause and Resume while recording; the record button idle |
-| `square` (and solid) | maximize the window; stop, and the record button while recording |
-| `rewind`, `fast-forward`, `maximize`, `minimize` | the player: skips, enter and exit full screen |
+| `ai-video` | Record in the rail, New Recording, Recordings |
+| `captions` | Live Subtitles in the rail, the recorder's captions button, captions |
+| `ai-voice` | the spoken language |
+| `ai-translate` | translation, Speech & translation |
+| `graduation-cap` | Practice (not yet) |
+| `ai-concert` | Virtual Mic (not yet) |
+| `mic-01`, `mic-off-01` | the microphone, on and off |
+| `library` | Library |
+| `users` | Speakers |
+| `settings-01` | Settings |
+| `monitor` | the screen and each display |
+| `app-window` | recording a window |
+| `volume-high`, `volume-off` | system audio on and off, the player's volume |
+| `webcam` | the camera (not yet) |
+| `pause`, `play` | the player; Pause and Resume while recording; the record button idle |
+| `square`, `stop` | maximize the window; stop, and the record button while recording |
+| `go-backward-10-sec`, `go-forward-10-sec`, `maximize-01`, `minimize-01` | the player: 10s skips, enter and exit full screen |
 | `sliders-horizontal` | settings menus, General |
-| `search`, `x`, `arrow-left`, `check` | search, close, back, chosen |
-| `import`, `download`, `share` | import, download, export |
-| `trash`, `pencil`, `copy` | delete, edit in place, copy |
-| `refresh-cw` | every loading state, turning; generating again |
-| `circle-x` | closing an item page |
-| `circle-check` | the chosen option of a select or a dropdown menu, on its right (inlined in `kit/kit.go`) |
-| `layout-grid`, `list`, `panel-left`, `minus` | the library's grid, list and sidebar toggle; minimize the window |
-| `message-circle` | Practice in the sidebar |
-| `server`, `key-round` | the provider, the API key |
+| `search-01`, `cancel-01`, `arrow-left-02`, `tick-02` | search, close, back, chosen |
+| `import`, `download-04`, `share-08` | import, download, export |
+| `delete-02`, `pencil-edit-01`, `copy-01` | delete, edit in place, copy |
+| `refresh` | every loading state, turning; generating again |
+| `cancel-circle` | closing an item page |
+| `checkmark-circle-02` | the chosen option of a select or a dropdown menu, on its right (inlined in `kit/kit.go`) |
+| `layout-grid`, `list-view`, `sidebar-left`, `minus-sign` | the library's grid, list and sidebar toggle; minimize the window |
+| `message-01` | Practice in the sidebar |
+| `server`, `key-01` | the provider, the API key |
 | `lock`, `lock-open`, `captions-off` | the Live Subtitles overlay: lock it, unlock it, translation off |
-| `plus` | Add provider, on Settings › Speech & translation |
-| `circle-exclamation-point`, `triangle-exclamation-point` | failed, needs attention |
-| `file-text`, `sparkles` | transcribed, summaries |
-| `audio-lines`, `film`, `image`, `folder-open` | audio-only media, a video, a screenshot, a folder |
-| `arrow-up`, `arrow-down`, `ellipsis`, `user-x` | sort, more, remove a speaker |
+| `plus-sign` | Add provider, on Settings › Speech & translation |
+| `alert-circle`, `alert-02` | failed, needs attention |
+| `file-text`, `ai-content-generator-01` | transcribed, summaries |
+| `ai-transcribe-audio`, `film-01`, `image-01`, `folder-open` | transcription / audio-only media, a video, a screenshot, a folder |
+| `arrow-up-02`, `arrow-down-02`, `more-horizontal`, `user-x` | sort, more, remove a speaker |

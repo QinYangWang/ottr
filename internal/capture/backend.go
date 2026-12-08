@@ -34,6 +34,10 @@ type StreamConfig struct {
 	SourceID string
 	FPS      int  // the rate the caller wants; the platform may deliver on change
 	Cursor   bool // draw the pointer into the frame
+	// MaxWidth, when > 0, lets the capture backend downscale CPU readback
+	// frames before copying them into Go memory (GPU zero-copy handoff keeps
+	// full native resolution).
+	MaxWidth int
 }
 
 // Stream is a live capture. Next returns io.EOF on a normal end.

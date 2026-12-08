@@ -72,7 +72,7 @@ func (b *windowsBackend) openShared(ctx context.Context, cfg StreamConfig, d3dDe
 	id := C.CString(cfg.SourceID)
 	defer C.free(unsafe.Pointer(id))
 
-	st := &wgcStream{queue: newFrameQueue(), sourceID: cfg.SourceID, onTex: onTex}
+	st := &wgcStream{queue: newFrameQueue(), sourceID: cfg.SourceID, onTex: onTex, maxWidth: cfg.MaxWidth}
 	st.handle = cgo.NewHandle(st)
 
 	// The bridge reports the size it opened and why it failed, if it did.
@@ -105,6 +105,7 @@ type wgcStream struct {
 	sourceID string
 	handle   cgo.Handle
 	onTex    func(tex uintptr, width, height int, pts time.Duration)
+	maxWidth int
 
 	mu     sync.Mutex
 	stream unsafe.Pointer
@@ -212,8 +213,23 @@ func goWGCFrame(handle C.uintptr_t, data unsafe.Pointer, width, height, stride C
 	}
 	// Read straight into reused memory: what used to be two allocations per
 	// frame (C.GoBytes, then a tight copy) is now one copy into a ring slot.
-	dst := st.frameBuffer(w, h, row)
+	// Preview-capped streams downscale directly out of the mapped staging
+	// buffer so 3K/4K displays hold ~7 MB instead of ~78 MB on the Go heap.
 	src := unsafe.Slice((*byte)(data), row*h)
+	if st.maxWidth > 0 && w > st.maxWidth {
+		dw := st.maxWidth
+		dh := max(1, h*dw/w)
+		dst := st.frameBuffer(dw, dh, dw*4)
+		shrinkBGRAToBGRA(dst, dw, dh, src, w, h, row)
+		st.queue.push(Frame{
+			Data:   dst,
+			Width:  dw,
+			Height: dh,
+			PTS:    time.Duration(pts),
+		})
+		return
+	}
+	dst := st.frameBuffer(w, h, row)
 	if row == w*4 {
 		copy(dst, src)
 	} else {

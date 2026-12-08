@@ -174,6 +174,41 @@ func TestSummaryAsksToThinkAsSaved(t *testing.T) {
 	}
 }
 
+func TestGenerateSummaryUsesConfiguredLanguage(t *testing.T) {
+	var prompts []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req chatRequest
+		json.NewDecoder(r.Body).Decode(&req)
+		if len(req.Messages) >= 2 {
+			prompts = append(prompts, req.Messages[1].Content)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"choices":[{"message":{"content":"{\"overview\":\"o\"}"}}]}`))
+	}))
+	defer server.Close()
+
+	tr := asr.Transcript{
+		Language: "en",
+		Segments: []asr.Segment{{Idx: 1, EndMs: 1000, Text: "Hello team."}},
+	}
+	// Explicit target language overrides transcript language.
+	cfg := Endpoint{BaseURL: server.URL + "/v1", APIKey: "k", Model: "m", Language: "zh"}
+	if _, err := GenerateSummary(context.Background(), cfg, "Demo", tr); err != nil {
+		t.Fatal(err)
+	}
+	// Empty target language follows transcript language.
+	cfg.Language = ""
+	if _, err := GenerateSummary(context.Background(), cfg, "Demo", tr); err != nil {
+		t.Fatal(err)
+	}
+	if len(prompts) != 2 || !strings.Contains(prompts[0], "Write in Chinese.") || !strings.Contains(prompts[1], "Write in English.") {
+		t.Fatalf("unexpected prompts: %q", prompts)
+	}
+	if got := rollupUserPrompt("Demo", []*llmSummaryResponse{{Overview: "o"}}, "ja"); !strings.Contains(got, "Write in Japanese.") {
+		t.Errorf("rollup prompt missing language instruction: %q", got)
+	}
+}
+
 func TestChapterAndHighlightUnmarshalSnakeAndCamelStartMs(t *testing.T) {
 	raw := `{
 		"overview": "o",

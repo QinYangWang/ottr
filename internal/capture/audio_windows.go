@@ -108,29 +108,54 @@ func startAudioStream(loopback bool, deviceID string, sink *liveFeed,
 		ready <- nil
 
 		samples := make([]float32, 0, 8192)
+		var silence []float32
+		pacer := newLoopbackPacer(as.rate, time.Now())
 		for {
 			select {
 			case <-done:
 				return
 			default:
 			}
+			now := time.Now()
 			if sink != nil && sink.paused.Load() {
+				pacer.setPaused(now, true)
+				// Drain buffered WASAPI packets while paused so stale
+				// pre-pause audio does not burst on resume.
+				for {
+					var pkt uint32
+					if err := acc.GetNextPacketSize(&pkt); err != nil || pkt == 0 {
+						break
+					}
+					var data *byte
+					var frames, bflags uint32
+					var devPos, qpcPos uint64
+					if err := acc.GetBuffer(&data, &frames, &bflags, &devPos, &qpcPos); err != nil {
+						break
+					}
+					if err := acc.ReleaseBuffer(frames); err != nil {
+						break
+					}
+				}
 				time.Sleep(20 * time.Millisecond)
 				continue
 			}
+			pacer.setPaused(now, false)
 			var packet uint32
 			if err := acc.GetNextPacketSize(&packet); err != nil {
 				return // device unplugged or session ended
 			}
 			if packet == 0 {
 				if as.loopback {
-					// WASAPI loopback produces no packets while the audio engine
-					// is idle; silence keeps the recording's clock and the mix in
-					// step with the sound being recorded.
-					silence := make([]float32, as.rate/50*as.channels) // 20 ms
-					emit(as.name, silence, as.rate, as.channels)
-					time.Sleep(20 * time.Millisecond)
-					continue
+					if need := pacer.silenceNeeded(now); need > 0 {
+						want := need * as.channels
+						if cap(silence) < want {
+							silence = make([]float32, want)
+						} else {
+							silence = silence[:want]
+							clear(silence)
+						}
+						emit(as.name, silence, as.rate, as.channels)
+					}
 				}
 				time.Sleep(5 * time.Millisecond)
 				continue
@@ -149,6 +174,7 @@ func startAudioStream(loopback bool, deviceID string, sink *liveFeed,
 					samples = float32PCM(samples, data, int(frames)*block, bits)
 				}
 				if len(samples) > 0 {
+					pacer.noteReal(time.Now(), int(frames))
 					emit(as.name, samples, as.rate, as.channels)
 					if sink != nil {
 						sink.writeFloat(samples, as.rate, as.channels)

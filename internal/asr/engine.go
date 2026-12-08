@@ -40,22 +40,23 @@ func recognizeWav(ctx context.Context, mdl models.ASRModel, wavPath string) ([]S
 	}
 	pool := &recognizers{}
 	defer pool.release()
-	return recognizeOffline(ctx, pool, mdl, samples, rate, "", nil)
+	return recognizeOffline(ctx, pool, mdl, "", samples, rate, "", nil)
 }
 
 // recognizeOffline uses the selected model family's offline recognizer, borrowed
 // from the service's pool so that a live transcript and the full pass over the
 // same recording share one load. done, when set, hears the share of the audio
 // read after each chunk, so a window can say how far recognition has come.
-func recognizeOffline(ctx context.Context, pool *recognizers, mdl models.ASRModel, samples []float32, rate int, vad string, done func(float64)) ([]Segment, error) {
+func recognizeOffline(ctx context.Context, pool *recognizers, mdl models.ASRModel, lang string, samples []float32, rate int, vad string, done func(float64)) ([]Segment, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	rec, give, err := pool.borrow(mdl)
+	rec, give, err := pool.borrow(mdl, lang)
 	if err != nil {
 		return nil, fmt.Errorf("sherpa-onnx could not load the offline model in %s: %w", mdl.Dir, err)
 	}
 	defer give()
+	optLang := streamLanguage(mdl.Kind, lang)
 	// Pieces cut at pauses (pieces.go); a file not at 16 kHz, which the
 	// voice detector does not take, in 30 s ones as before.
 	var spans []span
@@ -111,7 +112,7 @@ func recognizeOffline(ctx context.Context, pool *recognizers, mdl models.ASRMode
 		if lengthSorted {
 			pieceDone = nil
 		}
-		segs, err := decodePieces(ctx, rec, rate, batch, len(samples), retrySparse, pieceDone)
+		segs, err := decodePieces(ctx, rec, rate, optLang, batch, len(samples), retrySparse, pieceDone)
 		if err != nil {
 			return nil, err
 		}
@@ -147,24 +148,25 @@ func recognizeOffline(ctx context.Context, pool *recognizers, mdl models.ASRMode
 // recognizeMediaStream decodes mediaPath as 16 kHz mono float32 chunks, cuts
 // speech pieces on the fly with pieceCutter, and decodes them in batches — no
 // temporary WAV file and no full-file sample buffer in memory.
-func recognizeMediaStream(ctx context.Context, pool *recognizers, mdl models.ASRModel, mediaPath string, durationMs int64, vad string, done func(float64)) ([]Segment, error) {
+func recognizeMediaStream(ctx context.Context, pool *recognizers, mdl models.ASRModel, lang, mediaPath string, durationMs int64, vad string, done func(float64)) ([]Segment, error) {
 	totalSamples := int(durationMs * 16000 / 1000)
-	return recognizePCMStream(ctx, pool, mdl, totalSamples, vad, func(onChunk func([]float32) error) error {
+	return recognizePCMStream(ctx, pool, mdl, lang, totalSamples, vad, func(onChunk func([]float32) error) error {
 		return decodePCM(ctx, mediaPath, onChunk)
 	}, done)
 }
 
 // recognizePCMStream feeds 16 kHz mono float32 chunks from feed into
 // pieceCutter and decodes them in batches with O(1) memory in the caller.
-func recognizePCMStream(ctx context.Context, pool *recognizers, mdl models.ASRModel, totalSamples int, vad string, feed func(func([]float32) error) error, done func(float64)) ([]Segment, error) {
+func recognizePCMStream(ctx context.Context, pool *recognizers, mdl models.ASRModel, lang string, totalSamples int, vad string, feed func(func([]float32) error) error, done func(float64)) ([]Segment, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	rec, give, err := pool.borrow(mdl)
+	rec, give, err := pool.borrow(mdl, lang)
 	if err != nil {
 		return nil, fmt.Errorf("sherpa-onnx could not load the offline model in %s: %w", mdl.Dir, err)
 	}
 	defer give()
+	optLang := streamLanguage(mdl.Kind, lang)
 
 	cutter := newPieceCutterWithVAD(pool.openVAD(vad))
 	defer cutter.close()
@@ -179,7 +181,7 @@ func recognizePCMStream(ctx context.Context, pool *recognizers, mdl models.ASRMo
 		if len(pending) == 0 {
 			return nil
 		}
-		segs, err := decodePieces(ctx, rec, rate, pending, totalSamples, retrySparse, done)
+		segs, err := decodePieces(ctx, rec, rate, optLang, pending, totalSamples, retrySparse, done)
 		pending = pending[:0]
 		if err != nil {
 			return err
@@ -220,7 +222,7 @@ func recognizePCMStream(ctx context.Context, pool *recognizers, mdl models.ASRMo
 // piece's result into segments. A long piece that comes back nearly empty
 // (Qwen3 ASR occasionally answers one with a single word) is split at its
 // quietest moment and its halves decoded again.
-func decodePieces(ctx context.Context, rec recognizer, rate int, batch []audioPiece, totalSamples int, retrySparse bool, done func(float64)) ([]Segment, error) {
+func decodePieces(ctx context.Context, rec recognizer, rate int, optLang string, batch []audioPiece, totalSamples int, retrySparse bool, done func(float64)) ([]Segment, error) {
 	if len(batch) == 0 {
 		return nil, nil
 	}
@@ -231,7 +233,7 @@ func decodePieces(ctx context.Context, rec recognizer, rate int, batch []audioPi
 	for i, p := range batch {
 		audio[i] = p.samples
 	}
-	results, err := rec.DecodeBatch(rate, audio)
+	results, err := rec.DecodeBatch(rate, optLang, audio)
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +266,7 @@ func decodePieces(ctx context.Context, rec recognizer, rate int, batch []audioPi
 					{start: mid, end: p.end, samples: p.samples[splitAt:], voiced: p.voiced, winBase: p.winBase},
 				}
 				for _, h := range halves {
-					sub, err := decodePieces(ctx, rec, rate, []audioPiece{h}, totalSamples, retrySparse, done)
+					sub, err := decodePieces(ctx, rec, rate, optLang, []audioPiece{h}, totalSamples, retrySparse, done)
 					if err != nil {
 						return nil, err
 					}

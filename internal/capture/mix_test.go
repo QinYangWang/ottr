@@ -70,3 +70,30 @@ func TestMixerSumsWithoutClipping(t *testing.T) {
 		t.Fatalf("two 0.8 sources mixed to %v, want 1", out[0])
 	}
 }
+
+// Resampling a non-48kHz ramp across chunk boundaries must interpolate
+// monotonically even when carry is negative.
+func TestMixerResampleNegativeCarryMonotonic(t *testing.T) {
+	var out []float32
+	m := newMixer(1, func(pcm []float32, _ time.Duration) error {
+		out = append(out, pcm...)
+		return nil
+	})
+	const totalIn = 441 * 5
+	for c := 0; c < 5; c++ {
+		chunk := make([]float32, 441)
+		for i := range chunk {
+			chunk[i] = float32(c*441+i) / float32(totalIn)
+		}
+		m.write("system", chunk, 44100, 1)
+	}
+	m.flush()
+	if len(out) < 4000 {
+		t.Fatalf("resampled too few samples: %d", len(out))
+	}
+	for i := 2; i < len(out); i += 2 {
+		if out[i]+1e-4 < out[i-2] {
+			t.Fatalf("non-monotonic sample at frame %d: %v < %v", i/2, out[i], out[i-2])
+		}
+	}
+}

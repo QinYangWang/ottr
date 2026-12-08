@@ -122,12 +122,16 @@ func (a *App) docPanel(c *ui.Context, t *ui.Theme, m library.Media) {
 				}
 			})
 			// Search and export always show, disabled while there is nothing
-			// for them; then the transcription and translation dropdowns.
+			// for them; then the tab's model and language dropdowns.
 			ui.Row(c).Gap(2).Shrink(0).AlignItems(ui.Center).Children(func() {
 				a.searchButton(c, t)
 				a.exportButton(c, t, m)
-				a.transcriptionMenu(c, t, m)
-				a.translationMenu(c, t, m)
+				if a.tab == tabSummary {
+					a.summaryMenu(c, t)
+				} else {
+					a.transcriptionMenu(c, t, m)
+					a.translationMenu(c, t, m)
+				}
 			})
 		})
 		switch a.tab {
@@ -466,7 +470,7 @@ func (a *App) summaryTab(c *ui.Context, t *ui.Theme, m library.Media) {
 		// An AI provider writes the summary: without one, the way to choose
 		// it takes Generate's place.
 		if _, ok := a.summaryProvider(); !ok {
-			a.emptyTab(c, t, "No summary yet", "Summaries are written by an AI provider. Choose one in Settings › Speech & translation.",
+			a.emptyTab(c, t, "No summary yet", "",
 				[]action{{"Choose an AI provider", true, func() {
 					a.settingsTab = tabSpeech
 					a.openSettings()
@@ -703,6 +707,13 @@ func (a *App) langChoices() (names, codes []string) {
 	return names, codes
 }
 
+func langCode(code string) string {
+	if code == "" {
+		return asr.DefaultLanguage
+	}
+	return code
+}
+
 func (a *App) langLabel(code string) string {
 	if code == "" || code == asr.DefaultLanguage {
 		return a.tr("Auto")
@@ -834,9 +845,29 @@ func (a *App) filteredSegments() []asr.Segment {
 }
 
 func (a *App) startTranscribe(id int64) {
-	if _, err := a.ASR.Transcribe(id); err != nil {
+	lang := a.lang
+	if saved, ok := a.mediaLang[id]; ok {
+		lang = saved
+	}
+	a.startTranscribeIn(id, lang)
+}
+
+func (a *App) startTranscribeIn(id int64, lang string) {
+	lang = langCode(lang)
+	if a.mediaLang == nil {
+		a.mediaLang = map[int64]string{}
+	}
+	a.mediaLang[id] = lang
+	if id == a.sel {
+		a.lang = lang
+	}
+	if _, err := a.ASR.TranscribeIn(id, lang); err != nil {
 		a.setError(err)
 		return
+	}
+	if id == a.sel {
+		a.trLoaded = false
+		a.refreshJob()
 	}
 	// The full pass replaces the live lines; keeping them would show two
 	// transcripts for one recording once it lands.
@@ -846,10 +877,57 @@ func (a *App) startTranscribe(id int64) {
 	a.reload()
 }
 
-// setLanguage says what language a transcript is in, which translation takes
-// as its source.
+// setLanguage says what language a media file is transcribed in, which
+// translation also takes as its source.
 func (a *App) setLanguage(id int64, code string) {
-	a.lang = code
+	code = langCode(code)
+	if a.mediaLang == nil {
+		a.mediaLang = map[int64]string{}
+	}
+	if a.mediaLangGen == nil {
+		a.mediaLangGen = map[int64]int{}
+	}
+	a.mediaLang[id] = code
+	gen := a.mediaLangGen[id] + 1
+	a.mediaLangGen[id] = gen
+	if id == a.sel {
+		a.lang = code
+	}
+
+	if a.Jobs != nil {
+		if job, has := a.Jobs.Latest(id); has && job.Running() && (job.Kind == jobs.KindTranscribe || job.Kind == jobs.KindImport) {
+			if a.retranscribing == nil {
+				a.retranscribing = map[int64]int{}
+			}
+			a.retranscribing[id] = gen
+			_ = a.Jobs.Cancel(job.ID)
+			go func() {
+				a.Jobs.Wait(job.ID)
+				a.update(func() {
+					if a.retranscribing[id] == gen {
+						delete(a.retranscribing, id)
+					}
+					if a.mediaLangGen[id] != gen {
+						return
+					}
+					if _, exists := a.byID(id); !exists {
+						return
+					}
+					if job.Kind == jobs.KindImport {
+						opts := a.importJobs[id]
+						a.startImportIn(id, opts.chain, opts.trLang, code)
+						return
+					}
+					a.startTranscribeIn(id, code)
+				})
+			}()
+			return
+		}
+	}
+	m, ok := a.byID(id)
+	if !ok || m.TranscriptStatus != "done" || a.ASR == nil {
+		return
+	}
 	go func() {
 		if err := a.ASR.SetLanguage(id, code); err != nil {
 			a.update(func() { a.setError(err) })
@@ -953,6 +1031,7 @@ type action struct {
 // loadTranscript reads the transcript of the media shown.
 func (a *App) loadTranscript() {
 	id := a.sel
+	gen := a.mediaLangGen[id]
 	go func() {
 		tr, err := a.ASR.Get(id)
 		a.update(func() {
@@ -965,7 +1044,12 @@ func (a *App) loadTranscript() {
 				return
 			}
 			a.transcript, a.segs = tr, tr.Segments
-			a.lang = tr.Language
+			if a.mediaLangGen[id] == gen && a.retranscribing[id] == 0 {
+				a.lang = langCode(tr.Language)
+				if tr.ID != 0 {
+					delete(a.mediaLang, id)
+				}
+			}
 		})
 	}()
 }

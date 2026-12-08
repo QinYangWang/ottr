@@ -3,6 +3,9 @@ package asr
 import (
 	"testing"
 	"time"
+
+	"ottr/internal/models"
+	"ottr/internal/settings"
 )
 
 func TestDetectLanguage(t *testing.T) {
@@ -65,5 +68,106 @@ func TestTranscriptLanguageIsDetectedAndCanBeSet(t *testing.T) {
 
 	if err := svc.SetLanguage(mediaID+1, "en"); err == nil {
 		t.Error("setting the language of a media file without a transcript reported no error")
+	}
+}
+
+func TestNormalizeAndModelLanguageMapping(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"", ""},
+		{"und", ""},
+		{"auto", ""},
+		{" AUTO ", ""},
+		{" EN ", "en"},
+		{"ja", "ja"},
+		{"ZH", "zh"},
+	} {
+		if got := NormalizeLanguage(tc.in); got != tc.want {
+			t.Errorf("NormalizeLanguage(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	// Recognizer-level config values (reloaded when changed).
+	for _, tc := range []struct{ kind, lang, want string }{
+		{models.KindSenseVoice, "", "auto"},
+		{models.KindSenseVoice, DefaultLanguage, "auto"},
+		{models.KindSenseVoice, "ja", "ja"},
+		{models.KindSenseVoice, "en", "en"},
+		{models.KindSenseVoice, "zh", "zh"},
+		{models.KindSenseVoice, "fr", "auto"},
+		{models.KindFunASRNano, "", ""},
+		{models.KindFunASRNano, DefaultLanguage, ""},
+		{models.KindFunASRNano, "zh", "中文"},
+		{models.KindFunASRNano, "en", "英文"},
+		{models.KindFunASRNano, "ja", "日文"},
+		{models.KindQwen3ASR, "ja", ""},
+		{models.KindQwen3ASR, "en", ""},
+	} {
+		if got := recognizerLanguage(tc.kind, tc.lang); got != tc.want {
+			t.Errorf("recognizerLanguage(%q, %q) = %q, want %q", tc.kind, tc.lang, got, tc.want)
+		}
+	}
+
+	// Per-stream option values (Qwen3 ASR takes language hints per stream).
+	for _, tc := range []struct{ kind, lang, want string }{
+		{models.KindQwen3ASR, "", ""},
+		{models.KindQwen3ASR, DefaultLanguage, ""},
+		{models.KindQwen3ASR, "en", "English"},
+		{models.KindQwen3ASR, "zh", "Chinese"},
+		{models.KindQwen3ASR, "ja", "Japanese"},
+		{models.KindQwen3ASR, "ko", "Korean"},
+		{models.KindSenseVoice, "ja", ""},
+		{models.KindFunASRNano, "ja", ""},
+	} {
+		if got := streamLanguage(tc.kind, tc.lang); got != tc.want {
+			t.Errorf("streamLanguage(%q, %q) = %q, want %q", tc.kind, tc.lang, got, tc.want)
+		}
+	}
+}
+
+func TestSaveTranscriptHonorsExplicitLanguage(t *testing.T) {
+	svc, _ := setupTestASR(t)
+	db, _ := svc.store()
+
+	res, err := db.Exec(`INSERT INTO media (name, source, path, created_at, has_audio)
+		VALUES ('kanji', 'import', '/tmp/kanji.mp4', ?, 1)`, time.Now().UTC().Format(time.RFC3339))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mediaID, _ := res.LastInsertId()
+
+	// Kanji-only text looks like Chinese to DetectLanguage, so an explicit "ja"
+	// choice must be preserved instead of reverting to "zh".
+	segs := []Segment{{Idx: 1, StartMs: 0, EndMs: 1000, Text: "会議開始"}}
+	if err := svc.saveTranscriptWithLanguage(mediaID, "ja", segs); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := svc.Get(mediaID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr.Language != "ja" {
+		t.Fatalf("explicit language saved as %q, want ja", tr.Language)
+	}
+
+	// Auto (DefaultLanguage) falls back to DetectLanguage.
+	if err := svc.saveTranscriptWithLanguage(mediaID, DefaultLanguage, segs); err != nil {
+		t.Fatal(err)
+	}
+	tr, err = svc.Get(mediaID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr.Language != "zh" {
+		t.Fatalf("auto language saved as %q, want detected zh", tr.Language)
+	}
+
+	// Default spoken language setting is read from the settings table.
+	prefs := &settings.Service{}
+	prefs.Open(db)
+	if err := prefs.Set(settings.TranscriptionLanguage, "ja"); err != nil {
+		t.Fatal(err)
+	}
+	if got := svc.defaultLanguage(); got != "ja" {
+		t.Fatalf("defaultLanguage() = %q, want ja", got)
 	}
 }
