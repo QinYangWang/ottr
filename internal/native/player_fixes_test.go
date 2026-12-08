@@ -167,3 +167,35 @@ func TestShortDateUsesLocalTime(t *testing.T) {
 		t.Fatalf("shortDate(now.UTC()) = %q, want local %q", got, want)
 	}
 }
+
+// Clicking the video progress slider while playback is already active (e.g.
+// after clicking a bottom timeline segment) must clear playback.seeking on
+// release so it does not re-seek on every frame.
+func TestSeekSliderClearsSeekingAfterActivePlayback(t *testing.T) {
+	clip, _ := recordClip(t, 320, 240, 30, 30)
+	a, id := newTestApp(t)
+	m, _ := a.byID(id)
+	m.Path, m.Width, m.Height, m.DurationMs = clip, 320, 240, 2000
+	a.media[0] = m
+	a.openDetail(id)
+	tt := ui.NewTester(a.view, 1100, 720)
+	tt.Frame()
+	if err := tt.Click("Play"); err != nil {
+		t.Fatal(err)
+	}
+	drawUntil(t, tt, "the video opening", func() bool { return a.playback.err != "" || a.playback.video != nil })
+	defer a.closePlayback()
+	if a.playback.err != "" {
+		t.Skip("the system cannot play it here:", a.playback.err)
+	}
+	hoverPlayer(t, tt)
+	slider, ok := tt.Find("Playback position")
+	if !ok {
+		t.Fatalf("missing Playback position slider: %q", tt.Texts())
+	}
+	tt.ClickAt(slider.X+slider.W*0.5, slider.Y+slider.H/2)
+	tt.Frame()
+	if a.playback.seeking {
+		t.Fatal("playback.seeking remained true after clicking the seek slider (would loop Seek every frame)")
+	}
+}

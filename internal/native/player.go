@@ -96,7 +96,9 @@ func (a *App) seekPlayback(m library.Media, position time.Duration) {
 		} else {
 			p.audio.Seek(position)
 		}
+		a.playback.seeking = false
 		a.playback.offset = position
+		a.playback.seekSeconds = position.Seconds()
 		a.playback.at = time.Now()
 		return
 	}
@@ -534,6 +536,7 @@ func (a *App) playbackSeekSlider(c *ui.Context, t *ui.Theme, m library.Media) {
 		a.playback.seeking = true
 	}
 	if a.playback.seeking && !slider.Pressed() {
+		a.playback.seeking = false
 		a.seekPlayback(m, time.Duration(a.playback.seekSeconds*float64(time.Second)))
 	}
 }

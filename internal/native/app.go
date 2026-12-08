@@ -222,28 +222,29 @@ type App struct {
 	waveLoading bool
 
 	// The session shown, and its three tabs.
-	transcript       asr.Transcript
-	segs             []asr.Segment
-	trLoaded         bool
-	lang             string // the language the transcript says it is in
-	mediaLang        map[int64]string
-	mediaLangGen     map[int64]int
-	retranscribing   map[int64]int
-	importJobs       map[int64]importConfig
-	trLang           string
-	trans            translate.Translation
-	transLang        string
-	transLoading     bool
-	showTranslation  bool
-	segSearchOpen    bool
-	defaultLanguage  string
-	subtitleFontSize float32
-	sum              summary.Summary
-	sumLoaded        bool
-	segQuery         string
-	segHit           int   // the search match shown, of those the query finds
-	scrollToSegID    int64 // one-shot target segment to scroll into view in transcriptTab
-	sumLoading       bool  // a read of the summary is in flight
+	transcript        asr.Transcript
+	segs              []asr.Segment
+	trLoaded          bool
+	lang              string // the language the transcript says it is in
+	mediaLang         map[int64]string
+	mediaLangGen      map[int64]int
+	retranscribing    map[int64]int
+	importJobs        map[int64]importConfig
+	trLang            string
+	trans             translate.Translation
+	transLang         string
+	transLoading      bool
+	showTranslation   bool
+	segSearchOpen     bool
+	defaultLanguage   string
+	subtitleFontSize  float32
+	sum               summary.Summary
+	sumLoaded         bool
+	segQuery          string
+	segHit            int   // the search match shown, of those the query finds
+	scrollToSegID     int64 // one-shot target segment to scroll into view in transcriptTab
+	lastWaveActiveSeg int64 // avoids calling ScrollIntoView on every frame in horizontal segment strip
+	sumLoading        bool  // a read of the summary is in flight
 
 	// job is background work over the media shown: what it does, how far it
 	// has come, and what became of it.
@@ -921,7 +922,7 @@ func (a *App) forget() {
 	a.sel = 0
 	a.editKey, a.editText, a.editFocused = "", "", false
 	a.poster, a.posterID = nil, 0
-	a.waveID, a.wavePeaks, a.waveLoading = 0, nil, false
+	a.waveID, a.wavePeaks, a.waveLoading, a.lastWaveActiveSeg = 0, nil, false, 0
 	a.transcript, a.segs = asr.Transcript{}, nil
 	a.trLoaded, a.sumLoaded = false, false
 	a.trans, a.sum = translate.Translation{}, summary.Summary{}

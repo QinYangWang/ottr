@@ -223,7 +223,7 @@ func (a *App) waveformSegmentStrip(c *ui.Context, t *ui.Theme, m library.Media, 
 				default:
 					blk.Background(segBG).Border(1, segBorder)
 				}
-				if isActive && !fillWidth {
+				if isActive && !fillWidth && activeID != a.lastWaveActiveSeg {
 					blk.ScrollIntoView()
 				}
 				blk.Children(func() {
@@ -240,11 +240,13 @@ func (a *App) waveformSegmentStrip(c *ui.Context, t *ui.Theme, m library.Media, 
 
 	if len(a.segs) <= 18 {
 		renderBlocks(true)
+		a.lastWaveActiveSeg = activeID
 		return
 	}
 	ui.ScrollHorizontal(c.Key("wave-segs-scroll")).FillWidth().Height(34).Children(func() {
 		renderBlocks(false)
 	})
+	a.lastWaveActiveSeg = activeID
 }
 
 // segmentAtMs returns the segment containing ms, or the closest preceding one.
