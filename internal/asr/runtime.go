@@ -9,74 +9,32 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
-
-	"ottr/internal/asr/native"
-	"ottr/internal/models"
 )
 
-// libraryNames are the files the native runtime is looked for, best first. The
-// pinned build is what docs/models.md describes; another version with the same
-// entry points loads, and the version it reports is shown in Settings.
-var libraryNames = func() []string {
-	switch runtime.GOOS {
-	case "windows":
-		return []string{"sherpa-onnx-c-api.dll"}
-	case "darwin":
-		return []string{"libsherpa-onnx-c-api.dylib"}
-	default:
-		return []string{"libsherpa-onnx-c-api.so"}
-	}
-}()
-
-// Runtime is the state of the local ASR engines (sherpa-onnx and/or CrispASR).
+// Runtime is the state of the local CrispASR sidecar binary.
 type Runtime struct {
-	Path            string `json:"path,omitempty"`            // sherpa-onnx library that loaded
-	Version         string `json:"version,omitempty"`         // sherpa-onnx version, e.g. "2.0.1"
-	CrispASRPath    string `json:"crispasrPath,omitempty"`    // crispasr sidecar executable path
-	CrispASRVersion string `json:"crispasrVersion,omitempty"` // crispasr version, e.g. "0.8.57"
-	Err             string `json:"err,omitempty"`             // why no ASR runtime is available
+	Path    string `json:"path,omitempty"`    // crispasr executable path
+	Version string `json:"version,omitempty"` // crispasr version, e.g. "0.8.57"
+	Err     string `json:"err,omitempty"`     // why CrispASR is not available
 }
 
-// OK reports whether at least one local ASR engine can run.
-func (r Runtime) OK() bool { return r.Err == "" && (r.Path != "" || r.CrispASRPath != "") }
+// OK reports whether CrispASR can run.
+func (r Runtime) OK() bool { return r.Err == "" && r.Path != "" }
 
-// RuntimeStatus verifies the local ASR runtimes (sherpa-onnx and CrispASR
-// sidecar) and reports what is available. When worker mode is enabled, the
-// sherpa-onnx probe runs in a short-lived worker subprocess so the parent
-// process never maps libonnxruntime, and results are cached by path.
+// RuntimeStatus verifies the CrispASR executable in Ottr's bin directories
+// and caches the result by path.
 func (s *Service) RuntimeStatus() Runtime {
-	crispPath, crispVer, crispErr := s.probeCrispASR()
-	sherpaPath, sherpaVer, sherpaErr := s.probeSherpa()
-
-	if sherpaPath != "" {
-		s.setLibPath(sherpaPath)
-	}
-	if sherpaPath != "" || crispPath != "" {
-		return Runtime{
-			Path:            sherpaPath,
-			Version:         sherpaVer,
-			CrispASRPath:    crispPath,
-			CrispASRVersion: crispVer,
-		}
-	}
-	if sherpaErr != "" {
-		return Runtime{Err: sherpaErr}
-	}
-	return Runtime{Err: crispErr}
-}
-
-func (s *Service) probeCrispASR() (path, version, errMsg string) {
 	paths, dir := s.crispASRCandidates()
 	if len(paths) == 0 {
-		return "", "", fmt.Sprintf("crispasr binary is not in %s: put %s there", dir, CrispASRBinaryName(runtime.GOOS))
+		return Runtime{Err: fmt.Sprintf("crispasr binary is not in %s: put %s there", dir, CrispASRBinaryName(runtime.GOOS))}
 	}
 	s.rtMu.Lock()
 	cached := s.rtCache
 	s.rtMu.Unlock()
-	if cached.CrispASRPath != "" {
+	if cached.OK() {
 		for _, p := range paths {
-			if p == cached.CrispASRPath {
-				return cached.CrispASRPath, cached.CrispASRVersion, ""
+			if p == cached.Path {
+				return cached
 			}
 		}
 	}
@@ -87,82 +45,16 @@ func (s *Service) probeCrispASR() (path, version, errMsg string) {
 			lastErr = err.Error()
 			continue
 		}
+		rt := Runtime{Path: p, Version: v}
 		s.rtMu.Lock()
-		s.rtCache.CrispASRPath = p
-		s.rtCache.CrispASRVersion = v
+		s.rtCache = rt
 		s.rtMu.Unlock()
-		return p, v, ""
+		return rt
 	}
-	return "", "", lastErr
+	return Runtime{Err: lastErr}
 }
 
-func (s *Service) probeSherpa() (path, version, errMsg string) {
-	if !native.Available {
-		return "", "", native.ErrUnavailable.Error()
-	}
-	paths, dir := s.libraryCandidates()
-	if len(paths) == 0 {
-		return "", "", fmt.Sprintf("the sherpa-onnx library is not in %s: put %s there with onnxruntime beside it",
-			dir, strings.Join(libraryNames, " / "))
-	}
-	if workerSupported.Load() {
-		s.rtMu.Lock()
-		cached := s.rtCache
-		s.rtMu.Unlock()
-		if cached.Path != "" {
-			for _, p := range paths {
-				if p == cached.Path {
-					setDefaultWorkerLib(cached.Path)
-					return cached.Path, cached.Version, ""
-				}
-			}
-		}
-		w, err := startWorker()
-		if err != nil {
-			return "", "", err.Error()
-		}
-		defer w.close()
-		var lastErr string
-		for _, p := range paths {
-			v, err := w.loadLib(p)
-			if err != nil {
-				lastErr = err.Error()
-				continue
-			}
-			if v == "" {
-				v = "unknown version"
-			}
-			s.rtMu.Lock()
-			s.rtCache.Path = p
-			s.rtCache.Version = v
-			s.rtMu.Unlock()
-			setDefaultWorkerLib(p)
-			return p, v, ""
-		}
-		return "", "", lastErr
-	}
-	var lastErr string
-	for _, p := range paths {
-		v, err := native.Load(p)
-		if err != nil {
-			lastErr = err.Error()
-			continue
-		}
-		if v == "" {
-			v = "unknown version"
-		}
-		return p, v, ""
-	}
-	return "", "", lastErr
-}
-
-// ready fails with the runtime's own error when no local ASR engine can run.
-func (s *Service) ready() error {
-	_, err := s.readyLib()
-	return err
-}
-
-func (s *Service) readyLib() (string, error) {
+func (s *Service) readyCrispASR() (string, error) {
 	rt := s.RuntimeStatus()
 	if !rt.OK() {
 		return "", errors.New(rt.Err)
@@ -170,22 +62,16 @@ func (s *Service) readyLib() (string, error) {
 	return rt.Path, nil
 }
 
-// readyFor verifies that the runtime required by mdl (CrispASR CLI for GGUF
-// models, sherpa-onnx for ONNX models) is installed and usable.
-func (s *Service) readyFor(mdl models.ASRModel) (sherpaPath, crispPath string, err error) {
-	rt := s.RuntimeStatus()
-	if mdl.IsCrispASR() {
-		if rt.CrispASRPath == "" {
-			_, _, errMsg := s.probeCrispASR()
-			return "", "", errors.New(errMsg)
+// VADModel locates the bundled FireRed VAD GGUF model (firered-vad.gguf) in
+// Ottr's bin directories, or returns "" when absent.
+func (s *Service) VADModel() string {
+	for _, dir := range s.binDirs() {
+		p := filepath.Join(dir, FireRedVADFile)
+		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Size() > 0 {
+			return p
 		}
-		return "", rt.CrispASRPath, nil
 	}
-	if rt.Path == "" {
-		_, _, errMsg := s.probeSherpa()
-		return "", "", errors.New(errMsg)
-	}
-	return rt.Path, "", nil
+	return ""
 }
 
 func (s *Service) crispASRCandidates() ([]string, string) {
@@ -204,59 +90,35 @@ func (s *Service) crispASRCandidates() ([]string, string) {
 	return paths, strings.Join(dirs, " or ")
 }
 
-// libraryCandidates lists the library files to try, and the directory they are
-// expected in.
-//
-// The app's own resources come first: an install carries the library with it.
-// The configured bin directory comes next, which is where a user who installed
-// it by hand puts it and what `go run` uses. Nothing on PATH is tried: a library
-// from there could be any build with any dependencies.
-func (s *Service) libraryCandidates() ([]string, string) {
-	dirs := s.binDirs()
-	var paths []string
-	for _, dir := range dirs {
-		for _, name := range libraryNames {
-			p := filepath.Join(dir, name)
-			if st, err := os.Stat(p); err == nil && !st.IsDir() {
-				paths = append(paths, p)
-			}
-		}
-	}
-	if len(dirs) == 0 {
-		return nil, "<userData>/bin"
-	}
-	return paths, strings.Join(dirs, " or ")
-}
-
-// binDirs are where the native files are looked for, best first: the app's
-// own resources, then the configured bin directory.
+// binDirs are the folders where CrispASR and FireRed VAD may live, in search
+// order: packaged resources first, then platform resources during `go run`,
+// then the user's configured bin folder.
 func (s *Service) binDirs() []string {
 	var dirs []string
-	if res, err := mygo.App.Path(mygo.PathResources); err == nil {
-		plat := runtime.GOOS + "-" + runtime.GOARCH
-		dirs = append(dirs,
-			filepath.Join(res, "bin"),
-			filepath.Join(res, plat, "bin"),
-			filepath.Join(res, "resources", "bin"),
-			filepath.Join(res, "resources", plat, "bin"),
-		)
+	seen := map[string]bool{}
+	add := func(d string) {
+		if d == "" {
+			return
+		}
+		d = filepath.Clean(d)
+		if !seen[d] {
+			seen[d] = true
+			dirs = append(dirs, d)
+		}
+	}
+	plat := runtime.GOOS + "-" + runtime.GOARCH
+	if res, err := mygo.App.Path(mygo.PathResources); err == nil && res != "" {
+		add(filepath.Join(res, "bin"))
+		add(filepath.Join(res, plat, "bin"))
+		add(filepath.Join(res, "resources", "bin"))
+		add(filepath.Join(res, "resources", plat, "bin"))
+	}
+	if wd, err := os.Getwd(); err == nil {
+		add(filepath.Join(wd, "resources", plat, "bin"))
+		add(filepath.Join(wd, "resources", "bin"))
 	}
 	if s.models != nil {
-		if dir := s.models.BinDir(); dir != "" {
-			dirs = append(dirs, dir)
-		}
+		add(s.models.BinDir())
 	}
 	return dirs
-}
-
-// VADModel is Silero VAD's model where the libraries are looked for, or ""
-// when it is not installed: live subtitles then tell pauses by loudness.
-func (s *Service) VADModel() string {
-	for _, dir := range s.binDirs() {
-		p := filepath.Join(dir, VADFile)
-		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Size() > 0 {
-			return p
-		}
-	}
-	return ""
 }

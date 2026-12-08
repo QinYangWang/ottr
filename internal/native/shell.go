@@ -288,9 +288,6 @@ func (a *App) navSidebar(c *ui.Context, t *ui.Theme) {
 			}
 		})
 		a.sidebarSearch(c, t)
-		if !a.loadedSpeakers {
-			a.loadSpeakers()
-		}
 		a.navModes(c, t)
 		navLabel(c, t, a.tr("Library"))
 		a.navFilter(c, t, iconLibrary, "All Media", filterAll)
@@ -299,17 +296,10 @@ func (a *App) navSidebar(c *ui.Context, t *ui.Theme) {
 		navLabel(c, t, a.tr("Collections"))
 		a.navFilter(c, t, iconSparkles, "Summaries", filterSummary)
 		a.navFilter(c, t, iconAlertTriangle, "Needs Attention", filterAttention)
-		navLabel(c, t, a.tr("People"))
-		if a.navRow(c, t, iconSpeakers, "Speakers", strconv.Itoa(len(a.speakerLib)), a.settingsOpen && a.settingsTab == tabSpeakers, false) {
-			a.showSpeakers()
-		}
 		ui.Spacer(c)
 		a.statusCard(c, t)
 		ui.Box(c).Height(4)
-		if a.navRow(c, t, iconSettings, "Settings", "", a.settingsOpen && a.settingsTab != tabSpeakers, false) {
-			if a.settingsTab == tabSpeakers {
-				a.settingsTab = tabGeneral
-			}
+		if a.navRow(c, t, iconSettings, "Settings", "", a.settingsOpen, false) {
 			a.openSettings()
 			a.closeDetail()
 		}
@@ -382,13 +372,6 @@ func (a *App) showRecorder() {
 	a.closeSettings()
 	a.closeDetail()
 	a.recorderOpen = true
-}
-
-// showSpeakers opens the speaker library.
-func (a *App) showSpeakers() {
-	a.settingsTab = tabSpeakers
-	a.openSettings()
-	a.closeDetail()
 }
 
 // meter is the 4px bar a share is drawn with, a download or the disk.
@@ -476,11 +459,7 @@ func (a *App) tabBar(c *ui.Context, t *ui.Theme) {
 			a.reload()
 		})
 		tab(nil, "Record", recorder, a.showRecorder)
-		tab(iconSpeakers, "Speakers", a.settingsOpen && a.settingsTab == tabSpeakers, a.showSpeakers)
-		tab(iconSettings, "Settings", a.settingsOpen && a.settingsTab != tabSpeakers, func() {
-			if a.settingsTab == tabSpeakers {
-				a.settingsTab = tabGeneral
-			}
+		tab(iconSettings, "Settings", a.settingsOpen, func() {
 			a.openSettings()
 			a.closeDetail()
 		})
@@ -589,14 +568,8 @@ func (a *App) railSidebar(c *ui.Context, t *ui.Theme) {
 			a.filter = filterAll
 			a.reload()
 		}
-		if a.railButton(c, t, railSpeakers, "Speakers", false, a.settingsOpen && a.settingsTab == tabSpeakers) {
-			a.showSpeakers()
-		}
 		ui.Spacer(c)
-		if a.railButton(c, t, railSettings, "Settings", false, a.settingsOpen && a.settingsTab != tabSpeakers) {
-			if a.settingsTab == tabSpeakers {
-				a.settingsTab = tabGeneral
-			}
+		if a.railButton(c, t, railSettings, "Settings", false, a.settingsOpen) {
 			a.openSettings()
 			a.closeDetail()
 		}

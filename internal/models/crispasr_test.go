@@ -39,23 +39,23 @@ func TestManagerDetectsCrispASRGGUF(t *testing.T) {
 	}
 
 	offers := m.Available()
-	var foundCrisp, foundSherpa bool
+	var foundQ4, foundQ8 bool
 	for _, o := range offers {
 		if o.ID == "crispasr-sensevoice-small-q4_k" {
-			foundCrisp = true
+			foundQ4 = true
 			if !o.Installed || o.Path != dir || o.Engine != EngineCrispASR {
-				t.Errorf("crispasr offer mismatch: %+v", o)
+				t.Errorf("crispasr q4_k offer mismatch: %+v", o)
 			}
 		}
-		if o.ID == "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17" {
-			foundSherpa = true
+		if o.ID == "crispasr-sensevoice-small-q8_0" {
+			foundQ8 = true
 			if o.Installed {
-				t.Errorf("sherpa offer should not be marked installed by GGUF: %+v", o)
+				t.Errorf("q8_0 offer should not be marked installed by q4_k: %+v", o)
 			}
 		}
 	}
-	if !foundCrisp || !foundSherpa {
-		t.Fatalf("expected both crisp (%v) and sherpa (%v) offers in %+v", foundCrisp, foundSherpa, offers)
+	if !foundQ4 || !foundQ8 {
+		t.Fatalf("expected both q4_k (%v) and q8_0 (%v) offers in %+v", foundQ4, foundQ8, offers)
 	}
 }
 

@@ -63,13 +63,13 @@ func TestParseCrispASRStreamEvent(t *testing.T) {
 		{
 			name: "partial",
 			line: `{"type":"partial","utterance_id":1,"text":"is that they can be","t0":10.2,"t1":13.2}`,
-			want: LiveSubtitle{Utterance: 1, Text: "is that they can be", Final: false},
+			want: LiveSubtitle{Utterance: 1, StartMs: 10200, EndMs: 13200, Text: "is that they can be", Final: false},
 			ok:   true,
 		},
 		{
 			name: "final",
 			line: `{"type":"final","utterance_id":1,"text":"is that they can be tuned.","speaker":"(Speaker 1)","t0":10.2,"t1":17.8}`,
-			want: LiveSubtitle{Utterance: 1, Text: "is that they can be tuned.", Final: true},
+			want: LiveSubtitle{Utterance: 1, StartMs: 10200, EndMs: 17800, Text: "is that they can be tuned.", Final: true},
 			ok:   true,
 		},
 		{
@@ -109,14 +109,14 @@ func TestCrispASRBaseArgs(t *testing.T) {
 		Backend: "sensevoice",
 		GGUF:    "/tmp/sensevoice-small-q4_k.gguf",
 	}
-	got := crispASRBaseArgs(mdl, "ZH", 2)
-	want := []string{"-m", "/tmp/sensevoice-small-q4_k.gguf", "-t", "2", "--backend", "sensevoice", "-l", "zh", "-ng"}
+	got := crispASRBaseArgs(mdl, "ZH", 2, "/tmp/firered-vad.gguf")
+	want := []string{"-m", "/tmp/sensevoice-small-q4_k.gguf", "-t", "2", "--backend", "sensevoice", "-l", "zh", "--vad", "--vad-model", "/tmp/firered-vad.gguf", "-ng"}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("cpu args = %v, want %v", got, want)
+		t.Errorf("cpu+vad args = %v, want %v", got, want)
 	}
 
 	t.Setenv("OTTR_CRISPASR_GPU", "1")
-	gotGPU := crispASRBaseArgs(mdl, "auto", 4)
+	gotGPU := crispASRBaseArgs(mdl, "auto", 4, "")
 	wantGPU := []string{"-m", "/tmp/sensevoice-small-q4_k.gguf", "-t", "4", "--backend", "sensevoice"}
 	if !reflect.DeepEqual(gotGPU, wantGPU) {
 		t.Errorf("gpu args = %v, want %v", gotGPU, wantGPU)

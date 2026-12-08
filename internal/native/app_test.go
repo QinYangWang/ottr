@@ -402,8 +402,7 @@ func TestImportChainRecordsWhatItDid(t *testing.T) {
 			// The test app has no native ASR runtime, so this is the honest
 			// end of the chain rather than a fabricated one. A build without cgo
 			// has no runtime to fail on; one with it names the library.
-			failed := strings.Contains(job.Error, "sherpa-onnx") ||
-				strings.Contains(job.Error, "not available in this build")
+			failed := strings.Contains(job.Error, "crispasr")
 			if job.State != jobs.StateFailed || !failed {
 				t.Errorf("the import job ended as %q: %+v", job.State, job)
 			}
@@ -479,10 +478,8 @@ func TestSettingsChooseAModel(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		for _, f := range []string{"tokens.txt", "model.int8.onnx"} {
-			if err := os.WriteFile(filepath.Join(dir, f), []byte("dummy"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+		if err := os.WriteFile(filepath.Join(dir, "sensevoice-small-q4_k.gguf"), []byte("dummy"), 0o644); err != nil {
+			t.Fatal(err)
 		}
 	}
 	if err := os.MkdirAll(filepath.Join(base, "not-a-model"), 0o755); err != nil {
@@ -506,7 +503,7 @@ func TestSettingsChooseAModel(t *testing.T) {
 	if tt.HasText("not-a-model") {
 		t.Errorf("an unsupported folder is listed: %q", tt.Texts())
 	}
-	if !tt.HasText("FunASR Nano") || !tt.HasText("Qwen3 ASR 0.6B") || !tt.HasText("Download") {
+	if !tt.HasText("SenseVoice Small (CrispASR Q8_0)") || !tt.HasText("Download") {
 		t.Errorf("the models that could be downloaded are missing: %q", tt.Texts())
 	}
 	// Without a choice the first valid model is the one in use; the other is

@@ -3,7 +3,6 @@ package native
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -230,84 +229,4 @@ func TestRenamedSpeakerSurvivesReopening(t *testing.T) {
 	if !tt.HasText("Ana Ruiz") {
 		t.Errorf("the transcript does not show the name: %q", tt.Texts())
 	}
-}
-
-// A library voice renamed from a transcript is renamed in the library too,
-// and the Speakers list, read before the rename, shows the new name.
-func TestTranscriptRenameReachesTheSpeakerLibrary(t *testing.T) {
-	a, id, db := newTestAppDB(t)
-	if _, err := db.Exec(`INSERT INTO speaker (id, name, embedding, created_at) VALUES (7, 'Speaker 7', x'00', datetime('now'))`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`UPDATE segment SET speaker = 7`); err != nil {
-		t.Fatal(err)
-	}
-	tt := ui.NewTester(a.view, 1100, 720)
-	a.loadSpeakers() // as the Speakers page did before the rename
-	waitUntil(t, tt, "the library was not read", func() bool { return len(a.speakerLib) == 1 })
-	a.openDetail(id)
-	waitUntil(t, tt, "the speaker is not shown", func() bool { _, ok := tt.Find("Rename speaker"); return ok })
-	if err := tt.Click("Rename speaker"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Frame()
-	a.editText = "Chen Ligan"
-	tt.Frame()
-	tt.Key(0, ui.KeyEnter)
-	waitUntil(t, tt, "the rename was not applied", func() bool { return a.transcript.SpeakerNames[7] == "Chen Ligan" })
-	a.closeDetail()
-	a.settingsOpen, a.settingsTab = true, tabSpeakers
-	waitUntil(t, tt, "the Speakers page kept the old name", func() bool {
-		return len(a.speakerLib) == 1 && a.speakerLib[0].Name == "Chen Ligan" && !tt.HasText("Speaker 7")
-	})
-}
-
-// A speaker named on a transcript recorded without the speaker models is
-// listed on the Speakers page, marked as having no voiceprint; renaming it
-// there renames it on the transcript, and forgetting it takes it off.
-func TestSpeakersPageListsNamesGivenOnTranscripts(t *testing.T) {
-	a, id := newTestApp(t)
-	tt := ui.NewTester(a.view, 1100, 720)
-	tt.Frame()
-	a.openDetail(id)
-	waitUntil(t, tt, "the speaker is not shown", func() bool { _, ok := tt.Find("Rename speaker"); return ok })
-	if err := tt.Click("Rename speaker"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Frame()
-	a.editText = "Ana Ruiz"
-	tt.Frame()
-	tt.Key(0, ui.KeyEnter)
-	waitUntil(t, tt, "the rename was not applied", func() bool { return a.transcript.SpeakerNames[0] == "Ana Ruiz" })
-
-	a.settingsOpen, a.settingsTab = true, tabSpeakers
-	waitUntil(t, tt, "the Speakers page does not list the name", func() bool {
-		return tt.HasText("Ana Ruiz") && tt.HasText("No voiceprint") && tt.HasText("1 recording · 1m · last heard "+a.date(time.Now()))
-	})
-
-	if err := tt.Click("Rename"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	a.speakerEditText = "Ana R."
-	tt.Frame()
-	if err := tt.Click("Save"); err != nil {
-		t.Fatal(err)
-	}
-	waitUntil(t, tt, "the page kept the old name", func() bool { return tt.HasText("Ana R.") && !tt.HasText("Ana Ruiz") })
-	a.closeSettings()
-	waitUntil(t, tt, "the transcript kept the old name", func() bool { return a.trLoaded && a.transcript.SpeakerNames[0] == "Ana R." })
-
-	a.settingsOpen, a.settingsTab = true, tabSpeakers
-	waitUntil(t, tt, "the page did not open", func() bool { _, ok := tt.Find("Remove"); return ok && tt.HasText("No voiceprint") })
-	if err := tt.Click("Remove"); err != nil {
-		t.Fatal(err)
-	}
-	waitUntil(t, tt, "the name was not forgotten", func() bool { return a.loadedSpeakers && len(a.speakerLib) == 0 })
-	a.closeSettings()
-	waitUntil(t, tt, "the transcript kept the forgotten name", func() bool {
-		return a.trLoaded && a.transcript.SpeakerNames[0] == "" && tt.HasText("Speaker 1")
-	})
 }
