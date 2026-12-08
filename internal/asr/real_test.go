@@ -77,7 +77,7 @@ func TestRealModelTranscribesAWav(t *testing.T) {
 func TestRealModelStreamsSameAsBatch(t *testing.T) {
 	svc, mdl, wav := realASR(t)
 	defer svc.pool.release()
-	streamed, err := recognizeMediaStream(context.Background(), &svc.pool, mdl, wav, 0, svc.VADModel(), nil)
+	streamed, err := recognizeMediaStream(context.Background(), &svc.pool, mdl, "", wav, 0, svc.VADModel(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -43,6 +43,7 @@ const (
 	tabSpeech   = 1
 	tabSpeakers = 2
 	tabAbout    = 3
+	tabLogs     = 4
 )
 
 // settingsSections are the pages Settings offers, in the order they are shown,
@@ -54,7 +55,7 @@ var settingsSections = []struct {
 	{"Speech & translation", "Speech is recognized on this computer, with the model chosen here. Only text is sent to translate and summarize."},
 	{"Speakers", "Voices Ottr has heard. A new name applies to every transcript."},
 	{"About", "The app, its version, and what it is made with."},
-	{"Recording", "What Record captures, and what its live captions do."},
+	{"Logs", "Performance samples, click events and runtime messages."},
 	{"Live Subtitles", "How the subtitle overlay looks and behaves."},
 }
 
@@ -103,6 +104,8 @@ func (a *App) settingsPage(c *ui.Context, t *ui.Theme) {
 							// summarizes the text it makes.
 							a.transcriptionSettings(c, t)
 							a.providerSettings(c, t)
+						case tabLogs:
+							a.logsSettings(c, t)
 						case tabAbout:
 							a.aboutSettings(c, t)
 						case tabSpeakers:
@@ -123,7 +126,11 @@ func (a *App) settingsPage(c *ui.Context, t *ui.Theme) {
 func (a *App) appearanceSettings(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
 	kit.Group(c, t, func() {
-		kit.GroupRow(c, t, true, a.tr("Language"), "", func() {
+		langLabel := a.tr("Language")
+		if a.language == "zh" {
+			langLabel = a.tr("Interface language")
+		}
+		kit.GroupRow(c, t, true, langLabel, "", func() {
 			language := "English"
 			if a.language == "zh" {
 				language = "中文（中国）"
@@ -131,7 +138,7 @@ func (a *App) appearanceSettings(c *ui.Context, t *ui.Theme) {
 			kit.Select(c, t, &language, []kit.SelectOption[string]{
 				{Value: "English", Label: "English"},
 				{Value: "中文（中国）", Label: "中文（中国）"},
-			}, kit.SelectStyle{Name: a.tr("Language"), Width: 220}, func(choice string) {
+			}, kit.SelectStyle{Name: langLabel, Width: 220}, func(choice string) {
 				locale := "en"
 				if choice == "中文（中国）" {
 					locale = "zh"
@@ -159,6 +166,35 @@ func (a *App) appearanceSettings(c *ui.Context, t *ui.Theme) {
 		})
 	})
 	a.storageGroup(c, t)
+	kit.Group(c, t, func() {
+		on := a.perfMonitor
+		kit.GroupRow(c, t, true, a.tr("Performance monitor"),
+			a.tr("Show CPU and memory usage beside the logo in the top bar."), func() {
+				kit.Switch(c, t, &on, a.tr("Show performance monitor"))
+			})
+		if on != a.perfMonitor {
+			a.setPerfMonitor(on)
+		}
+	})
+}
+
+func (a *App) setPerfMonitor(on bool) {
+	a.perfMonitor = on
+	if !on {
+		a.logEvent("perf", "monitor stopped")
+		a.perfCPU, a.perfMem, a.perfAt, a.perfPrevCPU = 0, 0, time.Time{}, nil
+		a.perfLoggedAt, a.perfLoggedCPU, a.perfLoggedMem = time.Time{}, 0, 0
+	} else {
+		a.perfLoggedAt = time.Time{}
+		a.samplePerfNow()
+	}
+	if a.Prefs != nil {
+		val := "off"
+		if on {
+			val = "on"
+		}
+		go a.Prefs.Set(settings.PerfMonitor, val)
+	}
 }
 
 // themeCard is one look to pick, drawn as a small window in it.
@@ -294,7 +330,7 @@ func (a *App) transcriptionSettings(c *ui.Context, t *ui.Theme) {
 					Tooltip(a.tr("Look for models again")).Clicked() {
 					a.loadModels()
 				}
-				change := kit.Button(c, t, kit.Secondary, nil, a.tr("Change…"), false).Label(a.tr("Change the models folder"))
+				change := kit.Button(c, t, kit.Secondary, nil, a.tr("Change"), false).Label(a.tr("Change the models folder"))
 				switch {
 				case a.modelDLID != "":
 					change.Disabled(true).Tooltip(a.tr("Wait for the download to finish."))
@@ -566,6 +602,8 @@ func (a *App) providerSettings(c *ui.Context, t *ui.Theme) {
 		kit.Group(c, t, func() {
 			kit.GroupRow(c, t, true, a.tr("Summarize with"), a.tr("Summaries are written by one of the AI providers."),
 				func() { a.summaryProviderSelect(c, t) })
+			kit.GroupRow(c, t, false, a.tr("Summary language"), a.tr("Source language follows the transcript's language."),
+				func() { a.summaryLanguageSelect(c, t) })
 			kit.GroupRow(c, t, false, a.tr("Translate + summarize imports"),
 				a.tr("Imported files are translated into the tab's language and summarized too, as one job. Off by default: it spends the provider's quota."),
 				func() { kit.Switch(c, t, &a.importChain, a.tr("Translate and summarize imports")) })
@@ -937,6 +975,18 @@ func (a *App) summaryProviderSelect(c *ui.Context, t *ui.Theme) {
 	kit.Select(c, t, &selected, options, kit.SelectStyle{Name: a.tr("Summarize with"), Width: 200}, a.useSummaryProvider)
 }
 
+// summaryLanguageSelect chooses the target language summaries are written in,
+// or Source language to follow the transcript's language.
+func (a *App) summaryLanguageSelect(c *ui.Context, t *ui.Theme) {
+	selected := a.sumCfg.Language
+	options := make([]kit.SelectOption[string], 0, len(langs)+1)
+	options = append(options, kit.SelectOption[string]{Value: "", Label: a.tr("Source language")})
+	for _, l := range langs {
+		options = append(options, kit.SelectOption[string]{Value: l.code, Label: l.name})
+	}
+	kit.Select(c, t, &selected, options, kit.SelectStyle{Name: a.tr("Summary language"), Width: 200}, a.setSummaryLanguage)
+}
+
 // summaryProvider is the AI provider summaries are written with, and whether
 // there is one.
 func (a *App) summaryProvider() (providers.AI, bool) {
@@ -1279,6 +1329,26 @@ func (a *App) useSummaryProvider(id string) {
 	}()
 }
 
+// setSummaryLanguage sets the target language summaries are written in, or ""
+// to follow the transcript's language.
+func (a *App) setSummaryLanguage(code string) {
+	a.sumCfg.Language = code
+	if a.Sum == nil {
+		return
+	}
+	go func() {
+		cfg, err := a.Sum.SetLanguage(code)
+		a.update(func() {
+			if err != nil {
+				a.setError(err)
+				a.loadedTrans = false
+				return
+			}
+			a.sumCfg = cfg
+		})
+	}()
+}
+
 // removeAIProvider takes an AI provider off the list; translation and
 // summaries stop using it.
 func (a *App) removeAIProvider(id string) {
@@ -1519,6 +1589,7 @@ var settingsPanes = []struct {
 }{
 	{"General", settingsGeneral, tabGeneral},
 	{"Speech & translation", settingsTranslate, tabSpeech},
+	{"Logs", settingsLogs, tabLogs},
 	{"About", settingsAbout, tabAbout},
 }
 
@@ -1542,36 +1613,38 @@ func (a *App) settingsSidebar(c *ui.Context, t *ui.Theme) {
 		ui.Row(c).Padding(16, 8, 6, 8).DragWindow().Children(func() {
 			ui.Text(c, a.tr("Settings")).FontSize(20).FontWeight(600).LetterSpacing(-0.3).TextColor(p.Label)
 		})
-		for _, pane := range settingsPanes {
-			on := a.settingsTab == pane.tab
-			row := ui.ButtonBase(c.Key("settings-"+pane.label)).Label(a.tr(pane.label)).Role(ui.RoleTab).Checked(on).
-				FillWidth().Height(32).Padding(0, 8).Gap(10).Radius(kit.RadiusItem).AlignItems(ui.Center).
-				Justify(ui.Start).Cursor(ui.CursorPointer)
-			switch {
-			case on:
-				row.Background(p.Selected)
-			case row.Hovered():
-				row.Background(p.Hover)
-			}
-			row.Children(func() {
-				// As the rail: the outline, the filled shape in blue when open, and
-				// the same 22px as the coloured tiles were.
-				shape, ink := pane.icon.outline, p.Label2
-				if on {
-					shape, ink = pane.icon.filled, p.Accent
+		ui.Column(c).FillWidth().Gap(4).Children(func() {
+			for _, pane := range settingsPanes {
+				on := a.settingsTab == pane.tab
+				row := ui.ButtonBase(c.Key("settings-"+pane.label)).Label(a.tr(pane.label)).Role(ui.RoleTab).Checked(on).
+					FillWidth().Height(32).Padding(0, 8).Gap(10).Radius(kit.RadiusItem).AlignItems(ui.Center).
+					Justify(ui.Start).Cursor(ui.CursorPointer)
+				switch {
+				case on:
+					row.Background(p.Selected)
+				case row.Hovered():
+					row.Background(p.Hover)
 				}
-				ui.Column(c).Size(18, 18).Center().Shrink(0).Children(func() {
-					ui.Icon(c, shape).FontSize(16).TextColor(ink)
+				row.Children(func() {
+					// As the rail: the outline, the filled shape in blue when open, and
+					// the same 22px as the coloured tiles were.
+					shape, ink := pane.icon.outline, p.Label2
+					if on {
+						shape, ink = pane.icon.filled, p.Accent
+					}
+					ui.Column(c).Size(18, 18).Center().Shrink(0).Children(func() {
+						ui.Icon(c, shape).FontSize(16).TextColor(ink)
+					})
+					text := ui.Text(c, a.tr(pane.label)).FontSize(13).TextColor(p.Label).SingleLine()
+					if on {
+						text.FontWeight(600)
+					}
 				})
-				text := ui.Text(c, a.tr(pane.label)).FontSize(13).TextColor(p.Label).SingleLine()
-				if on {
-					text.FontWeight(600)
+				if row.Clicked() {
+					a.settingsTab = pane.tab
 				}
-			})
-			if row.Clicked() {
-				a.settingsTab = pane.tab
 			}
-		}
+		})
 	})
 }
 

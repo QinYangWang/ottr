@@ -708,7 +708,8 @@ func (a *App) startRecording() {
 	cfg := capture.Config{
 		SourceID: a.sourceID, SystemAudio: a.speaker.ID != "", Mic: a.microphone.ID != "",
 		SpeakerID: a.speaker.ID, MicrophoneID: a.microphone.ID,
-		Levels: a.recordingLevels(),
+		SkipLive: !a.captionsOpen || a.liveOff,
+		Levels:   a.recordingLevels(),
 	}
 	go func() {
 		err := a.Rec.Start(cfg)
@@ -723,6 +724,8 @@ func (a *App) startRecording() {
 			st := a.Rec.State()
 			a.recording, a.startedAt = st.Recording, st.StartedAt
 			a.late, a.preview = nil, nil
+			a.liveFollowDetached = false
+			a.liveScroll.Y = 0
 			a.resetLiveTranslation()
 			a.err = ""
 		})
@@ -764,8 +767,13 @@ func (a *App) stopRecording(discard bool) {
 	}()
 }
 
+type importConfig struct {
+	chain  bool
+	trLang string
+}
+
 func (a *App) importFiles() {
-	chain, lang := a.importChain, a.trLang
+	chain, lang, spoken := a.importChain, a.trLang, a.defaultLanguage
 	go func() {
 		imported, err := a.Lib.Import(context.Background())
 		a.update(func() {
@@ -776,12 +784,12 @@ func (a *App) importFiles() {
 			if len(imported) > 0 {
 				a.selectMedia(imported[0].ID)
 			}
-		})
-		for _, m := range imported {
-			if m.HasAudio {
-				a.startImport(m.ID, chain, lang)
+			for _, m := range imported {
+				if m.HasAudio {
+					a.startImportIn(m.ID, chain, lang, spoken)
+				}
 			}
-		}
+		})
 	}()
 }
 
@@ -790,15 +798,31 @@ func (a *App) importFiles() {
 // translation into lang and a summary — all as one job, so one Cancel stops
 // the chain.
 func (a *App) startImport(id int64, chain bool, lang string) {
+	a.startImportIn(id, chain, lang, a.defaultLanguage)
+}
+
+func (a *App) startImportIn(id int64, chain bool, lang, spoken string) {
 	if a.Jobs == nil || a.ASR == nil {
 		return
+	}
+	spoken = langCode(spoken)
+	if a.importJobs == nil {
+		a.importJobs = map[int64]importConfig{}
+	}
+	a.importJobs[id] = importConfig{chain: chain, trLang: lang}
+	if a.mediaLang == nil {
+		a.mediaLang = map[int64]string{}
+	}
+	a.mediaLang[id] = spoken
+	if id == a.sel {
+		a.lang = spoken
 	}
 	_, err := a.Jobs.Run(id, jobs.KindImport, func(ctx context.Context, progress func(float64)) error {
 		share := 1.0
 		if chain {
 			share = 0.6
 		}
-		if err := a.ASR.TranscribeNow(ctx, id, func(p float64) { progress(p * share) }); err != nil {
+		if err := a.ASR.TranscribeNowIn(ctx, id, spoken, func(p float64) { progress(p * share) }); err != nil {
 			return err
 		}
 		if !chain {
@@ -840,6 +864,10 @@ func (a *App) removeMedia(id int64, withFile bool) {
 				a.forget()
 			}
 			delete(a.thumbs, id)
+			delete(a.mediaLang, id)
+			delete(a.mediaLangGen, id)
+			delete(a.retranscribing, id)
+			delete(a.importJobs, id)
 			a.reload()
 		})
 	}()

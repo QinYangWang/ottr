@@ -372,6 +372,9 @@ func TestSummaryTabWithoutAnAIProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitUntil(t, tt, "the tab does not offer an AI provider", func() bool { return tt.HasText("Choose an AI provider") })
+	if tt.HasText("Summaries are written by an AI provider. Choose one in Settings › Speech & translation.") {
+		t.Error("removed AI provider hint is still shown on the Summary tab")
+	}
 	if tt.HasText("Generate") {
 		t.Error("Generate is offered with no AI provider")
 	}
@@ -751,7 +754,7 @@ func TestAboutPage(t *testing.T) {
 	if a.settingsTab != tabAbout {
 		t.Fatalf("About opened tab %d", a.settingsTab)
 	}
-	want := []string{"Ottr", "Development build", "This computer", "Made with", "sherpa-onnx", "Vadivam", "Geist Mono", "Lobe Icons", "Apache-2.0"}
+	want := []string{"Ottr", "Development build", "This computer", "Made with", "sherpa-onnx", "Hugeicons", "Geist Mono", "Lobe Icons", "Apache-2.0"}
 	for _, text := range want {
 		if !tt.HasText(text) {
 			t.Errorf("About does not show %q: %q", text, tt.Texts())

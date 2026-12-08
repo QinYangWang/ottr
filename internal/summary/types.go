@@ -79,12 +79,16 @@ type Settings struct {
 	// Prompt is the instruction the summarizer starts from; {transcript} and
 	// {language} are filled in. Empty means DefaultPrompt.
 	Prompt string `json:"prompt"`
+	// Language is the target language code for summaries, or "" to follow the
+	// transcript's language.
+	Language string `json:"language"`
 }
 
 // Endpoint is an AI provider as a summary's requests need it, with the
 // prompt they start from.
 type Endpoint struct {
 	BaseURL, APIKey, Model, Prompt string
+	Language                       string // target language code, "" to follow transcript
 	Thinking                       string // the provider's level (providers.Thinking*), "" for its default
 }
 

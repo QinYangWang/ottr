@@ -96,6 +96,17 @@ type App struct {
 	theme    string // system | light | dark
 	language string // en | zh
 
+	// Top-bar performance monitor (enabled via Settings › General).
+	Logs          *LogStore
+	perfMonitor   bool
+	perfCPU       float64
+	perfMem       uint64
+	perfAt        time.Time
+	perfPrevCPU   map[int]uint64
+	perfLoggedAt  time.Time
+	perfLoggedCPU float64
+	perfLoggedMem uint64
+
 	// recorderOpen shows the recorder (New Recording, or the live page) instead
 	// of the library, which is the home page.
 	recorderOpen    bool
@@ -148,14 +159,16 @@ type App struct {
 	discard     bool
 
 	// The recording in progress, mirrored from the recorder each frame.
-	recording       bool
-	recordingPaused bool
-	recName         string // the file being written, while it is being written
-	startedAt       time.Time
-	pauseStarted    time.Time
-	pausedTotal     time.Duration
-	liveWarn        string // why live text is behind, when it is
-	late            []liveLine
+	recording          bool
+	recordingPaused    bool
+	recName            string // the file being written, while it is being written
+	startedAt          time.Time
+	pauseStarted       time.Time
+	pausedTotal        time.Duration
+	liveWarn           string // why live text is behind, when it is
+	late               []liveLine
+	liveScroll         ui.ScrollState
+	liveFollowDetached bool
 	// provisional keeps the live lines of the recording that just stopped,
 	// shown dimmed while its full pass runs.
 	provisional   []liveLine
@@ -197,6 +210,10 @@ type App struct {
 	segs             []asr.Segment
 	trLoaded         bool
 	lang             string // the language the transcript says it is in
+	mediaLang        map[int64]string
+	mediaLangGen     map[int64]int
+	retranscribing   map[int64]int
+	importJobs       map[int64]importConfig
 	trLang           string
 	trans            translate.Translation
 	transLang        string
@@ -356,12 +373,13 @@ func (a *App) Begin(win *mygo.Window) {
 		}
 		a.language = a.Prefs.Get(settings.Language)
 		a.defaultLanguage = a.Prefs.Get(settings.TranscriptionLanguage)
+		a.perfMonitor = a.Prefs.Get(settings.PerfMonitor) == "on"
 		a.subtitleFontSize = 14
 		if size, err := strconv.ParseFloat(a.Prefs.Get(settings.SubtitleFontSize), 32); err == nil && size >= 10 && size <= 24 {
 			a.subtitleFontSize = float32(size)
 		}
 	}
-	a.lang = a.defaultLanguage
+	a.lang = langCode(a.defaultLanguage)
 	a.loadSubtitleStyle()
 	a.libraryGridView = true // the library opens as the thumbnail grid
 	a.reload()
@@ -494,7 +512,7 @@ func (a *App) frame(c *ui.Context, t *ui.Theme) {
 	} else if a.videoFull {
 		a.exitFullScreen() // the media it showed is gone
 	}
-	ui.Column(c).Fill().Background(kit.Chrome(t)).Children(func() {
+	ui.Column(c).Fill().Background(kit.Chrome(t)).ObserveInput(a.observeInput).Children(func() {
 		if layout != "narrow" {
 			a.appTopBar(c, t)
 		}
@@ -569,8 +587,8 @@ func (a *App) frame(c *ui.Context, t *ui.Theme) {
 // wordmark is the lowercase name with its blue dot.
 func wordmark(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
-	ui.Row(c).Label("Ottr").Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Text(c, "ottr").FontSize(18).FontWeight(700).LetterSpacing(-0.5).TextColor(p.Label)
+	ui.Row(c).Label("Ottr").Height(22).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Text(c, "ottr").FontSize(18).LineHeight(1).FontWeight(700).LetterSpacing(-0.5).TextColor(p.Label)
 		ui.Box(c).Size(6, 6).Radius(3).Background(p.Accent).Margin(5, 0, 0, 0)
 	})
 }
@@ -753,7 +771,7 @@ func (a *App) jobRunning(kind string) bool {
 // afterJob reads what a job that ended left behind, and says why it failed.
 func (a *App) afterJob(job jobs.Job) {
 	switch job.Kind {
-	case jobs.KindTranscribe:
+	case jobs.KindTranscribe, jobs.KindImport:
 		a.trLoaded = false // the lines may be new ones
 	case jobs.KindTranslate:
 		a.loadTranslation()
@@ -848,6 +866,9 @@ func (a *App) selectMedia(id int64) {
 	}
 	a.forget()
 	a.sel = id
+	if lang, ok := a.mediaLang[id]; ok {
+		a.lang = lang
+	}
 }
 
 // closeDetail goes back to the grid, and drops what was loaded for the media.
@@ -872,14 +893,14 @@ func (a *App) forget() {
 	a.transLang, a.segQuery, a.segSearchOpen, a.segHit = "", "", false, 0
 	a.sumLoading = false
 	a.showTranslation = false
-	a.lang = a.defaultLanguage
+	a.lang = langCode(a.defaultLanguage)
 	a.exportOpen, a.failedOpen, a.trErr = false, false, ""
 }
 
 // pending reports whether something the window shows is still being worked
 // on, so that the window asks for frames until it settles.
 func (a *App) pending() bool {
-	if a.recording || a.busy || a.job.Running() || a.playbackPlaying() {
+	if a.recording || a.busy || a.job.Running() || a.playbackPlaying() || a.retranscribing[a.sel] > 0 {
 		return true
 	}
 	m, ok := a.current()

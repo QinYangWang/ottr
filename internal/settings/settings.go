@@ -39,6 +39,8 @@ const (
 	// are not saved as .srt beside their video; anything else, or nothing,
 	// saves them (SubtitlesOn).
 	SubtitlesWithVideo = "subtitles_with_video"
+	// PerfMonitor is "on" when the top bar shows the app's CPU and memory usage.
+	PerfMonitor = "perf_monitor"
 )
 
 // Service reads and writes settings.

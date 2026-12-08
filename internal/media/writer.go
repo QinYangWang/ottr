@@ -33,18 +33,27 @@ type Writer struct {
 	audio audioEncoder
 	mp4   *MP4
 
-	pcm      []int16 // sound not yet sent to the encoder, a block at most
-	pcmPts   time.Duration
-	pending  []encodedSample // AAC frames that arrived before the file could open
-	videoDur time.Duration   // how long the picture being encoded stays up
-	failed   error
-	keySeen  bool
+	pcm          []int16 // sound not yet sent to the encoder, a block at most
+	pcmPts       time.Duration
+	pending      []encodedSample // AAC frames that arrived before the file could open
+	videoDur     time.Duration   // fallback duration for the final video frame
+	hasPrevVideo bool
+	prevVideo    encodedVideoSample // held one frame so duration comes from consecutive output PTS
+	failed       error
+	keySeen      bool
 }
 
 // encodedSample is one encoded sample waiting for the muxer to exist.
 type encodedSample struct {
 	data []byte
 	pts  time.Duration
+}
+
+type encodedVideoSample struct {
+	data []byte
+	pts  time.Duration
+	dur  time.Duration
+	key  bool
 }
 
 // NewWriter starts a recording at path. It fails when the system has no
@@ -195,18 +204,57 @@ func (w *Writer) videoSample(data []byte, pts time.Duration, key bool) {
 	if !w.keySeen {
 		return
 	}
-	w.failed = w.mp4.Video(data, w.videoDur, key)
-	if w.failed != nil {
+	fallbackDur := w.videoDur
+	if fallbackDur <= 0 && w.cfg.FPS > 0 {
+		fallbackDur = time.Second / time.Duration(w.cfg.FPS)
+	}
+	if !w.hasPrevVideo {
+		w.prevVideo = encodedVideoSample{data: data, pts: pts, dur: fallbackDur, key: key}
+		w.hasPrevVideo = true
 		return
+	}
+	dur := pts - w.prevVideo.pts
+	if dur <= 0 {
+		dur = w.prevVideo.dur
+	}
+	if err := w.writeVideoToMP4(w.prevVideo.data, dur, w.prevVideo.key); err != nil {
+		w.failed = err
+		return
+	}
+	w.prevVideo = encodedVideoSample{data: data, pts: pts, dur: fallbackDur, key: key}
+}
+
+func (w *Writer) writeVideoToMP4(data []byte, dur time.Duration, key bool) error {
+	if err := w.mp4.Video(data, dur, key); err != nil {
+		return err
 	}
 	// Sound can reach the encoder before the first picture does; it belongs to
 	// this fragment all the same.
 	for _, pending := range w.pending {
-		if w.failed = w.mp4.Audio(pending.data, time.Duration(int64(time.Second)*1024/48000)); w.failed != nil {
-			return
+		if err := w.mp4.Audio(pending.data, time.Duration(int64(time.Second)*1024/48000)); err != nil {
+			return err
 		}
 	}
 	w.pending = nil
+	return nil
+}
+
+func (w *Writer) flushPrevVideo() error {
+	w.smu.Lock()
+	defer w.smu.Unlock()
+	if w.failed != nil {
+		return w.failed
+	}
+	if !w.hasPrevVideo {
+		return nil
+	}
+	w.hasPrevVideo = false
+	if err := w.writeVideoToMP4(w.prevVideo.data, w.prevVideo.dur, w.prevVideo.key); err != nil {
+		w.failed = err
+		return err
+	}
+	w.prevVideo = encodedVideoSample{}
+	return nil
 }
 
 func (w *Writer) audioSample(data []byte, pts time.Duration, key bool) {
@@ -251,6 +299,10 @@ func (w *Writer) Close() (Info, error) {
 		return Info{}, w.failed
 	}
 	if err := w.video.drain(w.videoSample); err != nil {
+		w.abortFiles()
+		return Info{}, err
+	}
+	if err := w.flushPrevVideo(); err != nil {
 		w.abortFiles()
 		return Info{}, err
 	}

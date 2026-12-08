@@ -17,7 +17,7 @@ import (
 var credits = []struct{ name, what, license, url, module string }{
 	{"MyGo", "The window and its controls", "MIT", "https://github.com/egoist/mygo", "github.com/egoist/mygo"},
 	{"sherpa-onnx", "Speech recognition on this computer", "Apache-2.0", "https://github.com/k2-fsa/sherpa-onnx", ""},
-	{"Vadivam", "The icons", "MIT", "https://vadivam.praveenjuge.com", ""},
+	{"Hugeicons", "The icons", "MIT", "https://hugeicons.com", ""},
 	{"Geist Mono", "Numbers and timecodes", "OFL-1.1", "https://vercel.com/font", ""},
 	{"Lobe Icons", "The AI providers' marks", "MIT", "https://icons.lobehub.com", ""},
 }

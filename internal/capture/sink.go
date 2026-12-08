@@ -29,28 +29,51 @@ type LiveStarter func(rate, channels int) (LiveWriter, error)
 type liveFeed struct {
 	starter LiveStarter
 
-	mu   sync.Mutex
-	w    LiveWriter
-	rate int
-	ch   int
-	stop bool
+	mu      sync.Mutex
+	w       LiveWriter
+	rate    int
+	ch      int
+	stop    bool
+	enabled atomic.Bool
 
 	busy   atomic.Bool
 	paused atomic.Bool
-	once   sync.Once
 }
 
 func newLiveFeed(starter LiveStarter) *liveFeed {
-	return &liveFeed{starter: starter}
+	f := &liveFeed{starter: starter}
+	f.enabled.Store(true)
+	return f
+}
+
+// setEnabled turns live speech recognition on or off without stopping the
+// recording. Turning it off closes any open live writer immediately so its
+// worker subprocess can exit and return ONNX Runtime memory to the OS; turning
+// it back on reopens the writer on the next audio packet.
+func (f *liveFeed) setEnabled(on bool) {
+	if f == nil {
+		return
+	}
+	f.enabled.Store(on)
+	if on {
+		return
+	}
+	f.mu.Lock()
+	w := f.w
+	f.w = nil
+	f.mu.Unlock()
+	if w != nil {
+		go w.Close()
+	}
 }
 
 // write offers one buffer of interleaved f32le samples.
 func (f *liveFeed) write(pcm []byte, rate, channels int) {
-	if f == nil || f.starter == nil || len(pcm) == 0 || f.paused.Load() {
+	if f == nil || f.starter == nil || !f.enabled.Load() || len(pcm) == 0 || f.paused.Load() {
 		return
 	}
 	f.mu.Lock()
-	if f.stop {
+	if f.stop || !f.enabled.Load() {
 		f.mu.Unlock()
 		return
 	}
@@ -84,19 +107,21 @@ func (f *liveFeed) close() {
 	if f == nil {
 		return
 	}
+	f.enabled.Store(false)
 	f.mu.Lock()
 	w := f.w
+	f.w = nil
 	f.stop = true
 	f.mu.Unlock()
 	if w != nil {
-		f.once.Do(func() { w.Close() })
+		w.Close()
 	}
 }
 
 // writeFloat is write for the float samples the capture hands the mixer, so
 // that the live sink hears exactly what the recording does.
 func (f *liveFeed) writeFloat(pcm []float32, rate, channels int) {
-	if f == nil || f.starter == nil || len(pcm) == 0 || f.paused.Load() {
+	if f == nil || f.starter == nil || !f.enabled.Load() || len(pcm) == 0 || f.paused.Load() {
 		return
 	}
 	raw := make([]byte, len(pcm)*4)

@@ -34,7 +34,7 @@ func (a *App) storageGroup(c *ui.Context, t *ui.Theme) {
 				kit.GroupPathRow(c, t, true, a.tr("Recordings"), a.tr("Recordings already there move with the folder."), func() {
 					a.storagePath(c, t, a.Rec.Dir)
 				}, func() {
-					change := kit.Button(c, t, kit.Secondary, nil, a.tr("Change…"), false).Label(a.tr("Change the recordings folder"))
+					change := kit.Button(c, t, kit.Secondary, nil, a.tr("Change"), false).Label(a.tr("Change the recordings folder"))
 					switch {
 					case a.recording:
 						change.Disabled(true).Tooltip(a.tr("Stop the recording first."))
@@ -58,7 +58,7 @@ func (a *App) storageGroup(c *ui.Context, t *ui.Theme) {
 				kit.GroupPathRow(c, t, false, a.tr("App data"), a.tr("The database moves to the new folder; Ottr restarts to use it."), func() {
 					a.storagePath(c, t, filepath.Dir(a.DataPath))
 				}, func() {
-					move := kit.Button(c, t, kit.Secondary, nil, a.tr("Move…"), false).Label(a.tr("Move the app data"))
+					move := kit.Button(c, t, kit.Secondary, nil, a.tr("Move"), false).Label(a.tr("Move the app data"))
 					switch {
 					case a.dataMovedTo != "":
 						move.Disabled(true).Tooltip(a.tr("Restart Ottr to finish the move."))

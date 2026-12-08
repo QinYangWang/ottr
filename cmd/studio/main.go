@@ -2,6 +2,7 @@
 package main
 
 import (
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -26,8 +27,12 @@ func main() {
 	if asr.MaybeRunWorker() {
 		return
 	}
+	log.SetOutput(io.MultiWriter(os.Stderr, native.DefaultLogs.Writer("app")))
 	if os.Getenv("GOGC") == "" {
 		debug.SetGCPercent(50)
+	}
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(160 << 20)
 	}
 	mygo.App.SetName("Ottr")
 
@@ -71,6 +76,7 @@ func main() {
 		Lib:     lib, Rec: rec, ASR: asrSvc, Trans: trSvc, Sum: sumSvc, Jobs: js, MM: mm,
 		Preview: capture.NewPreviewer(backend), // the picture of a source, before recording
 		Prefs:   prefs,
+		Logs:    native.DefaultLogs,
 	}
 
 	mygo.App.WhenReady(func() {

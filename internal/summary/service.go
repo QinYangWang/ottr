@@ -72,6 +72,9 @@ func (s *Service) loadSettingsLocked() {
 	if prompt, _ := get("llm_prompt"); prompt != "" {
 		s.settings.Prompt = prompt
 	}
+	if lang, ok := get("llm_language"); ok {
+		s.settings.Language = asr.NormalizeLanguage(lang)
+	}
 	if provider, ok := get("llm_provider"); ok {
 		s.settings.Provider = provider
 		return
@@ -128,6 +131,10 @@ func (s *Service) SaveSettings(cfg Settings) error {
 	if _, err := tx.Exec(upsert, "llm_prompt", cfg.Prompt); err != nil {
 		return err
 	}
+	cfg.Language = asr.NormalizeLanguage(cfg.Language)
+	if _, err := tx.Exec(upsert, "llm_language", cfg.Language); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
@@ -158,6 +165,14 @@ func (s *Service) SetPrompt(prompt string) (Settings, error) {
 	return cfg, s.SaveSettings(cfg)
 }
 
+// SetLanguage sets the target language summaries are written in, or "" to
+// follow the transcript's language.
+func (s *Service) SetLanguage(lang string) (Settings, error) {
+	cfg := s.GetSettings()
+	cfg.Language = asr.NormalizeLanguage(lang)
+	return cfg, s.SaveSettings(cfg)
+}
+
 // InUse is the AI provider summaries are written with, and whether there is
 // one: none was chosen, or the one chosen was removed.
 func (s *Service) InUse() (providers.AI, bool) {
@@ -170,7 +185,8 @@ func (s *Service) endpoint() (Endpoint, error) {
 	if !ok {
 		return Endpoint{}, ErrNoProvider
 	}
-	return Endpoint{BaseURL: p.BaseURL, APIKey: p.APIKey, Model: p.Model, Prompt: s.GetSettings().Prompt, Thinking: p.Thinking}, nil
+	cfg := s.GetSettings()
+	return Endpoint{BaseURL: p.BaseURL, APIKey: p.APIKey, Model: p.Model, Prompt: cfg.Prompt, Language: cfg.Language, Thinking: p.Thinking}, nil
 }
 
 // Get retrieves an existing summary for a media item.

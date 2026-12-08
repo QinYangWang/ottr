@@ -68,7 +68,7 @@ func (s *Stream) Destroy() {}
 
 type OfflineRecognizer struct{}
 
-func NewOfflineRecognizer(m models.ASRModel, threads int) (*OfflineRecognizer, error) {
+func NewOfflineRecognizer(m models.ASRModel, language string, threads int) (*OfflineRecognizer, error) {
 	return nil, ErrUnavailable
 }
 
@@ -78,6 +78,7 @@ type OfflineStream struct{}
 
 func (r *OfflineRecognizer) Stream() *OfflineStream               { return nil }
 func (r *OfflineRecognizer) DecodeBatch(streams []*OfflineStream) {}
+func (s *OfflineStream) SetOption(key, value string)              {}
 func (s *OfflineStream) Accept(rate int, samples []float32)       {}
 func (s *OfflineStream) Decode()                                  {}
 func (s *OfflineStream) Result() (string, []string, []float64)    { return "", nil, nil }

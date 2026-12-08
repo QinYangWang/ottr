@@ -32,10 +32,14 @@ func diarizeThreadsFor(cpus int) int {
 	return min(4, max(2, cpus/3))
 }
 
-// recognizerIdle is how long a loaded model is kept for the next job: long
-// enough that a recording and the full pass over it share one load, short enough
-// that an app left open does not keep a gigabyte for nothing.
-const recognizerIdle = 2 * time.Minute
+// recognizerIdle is how long a loaded offline model is kept after a job ends
+// before exiting the worker subprocess so ONNX Runtime memory returns to the OS.
+// liveRecognizerIdle is shorter because live subtitles use a separate 2-thread
+// pool that is not reused by offline transcription.
+const (
+	recognizerIdle     = 20 * time.Second
+	liveRecognizerIdle = 10 * time.Second
+)
 
 // recognizers keeps one loaded recognizer per model directory, so that a
 // recording's live transcript and the full pass over the same file do not load
@@ -45,6 +49,7 @@ const recognizerIdle = 2 * time.Minute
 type recognizers struct {
 	mu          sync.Mutex
 	dir         string
+	lang        string
 	libPath     string
 	worker      *workerClient
 	rec         *native.OfflineRecognizer
@@ -82,19 +87,21 @@ func (p *recognizers) effectiveLibPathLocked() string {
 }
 
 // borrow returns a recognizer for mdl, loading it when none is held for that
-// directory, and a function that gives it back. A different model replaces the
-// one held: a process that switches models is already paying for a load.
-func (p *recognizers) borrow(mdl models.ASRModel) (recognizer, func(), error) {
+// directory and language, and a function that gives it back. A different model
+// or language replaces the one held: a process that switches models is already
+// paying for a load.
+func (p *recognizers) borrow(mdl models.ASRModel, lang string) (recognizer, func(), error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.idle != nil {
 		p.idle.Stop()
 		p.idle = nil
 	}
+	cfgLang := recognizerLanguage(mdl.Kind, lang)
 	if libPath := p.effectiveLibPathLocked(); workerSupported.Load() && libPath != "" {
 		if p.worker != nil && !p.worker.alive() {
 			p.worker.close()
-			p.worker, p.dir = nil, ""
+			p.worker, p.dir, p.lang = nil, "", ""
 		}
 		if p.worker == nil {
 			w, err := startWorker()
@@ -102,32 +109,32 @@ func (p *recognizers) borrow(mdl models.ASRModel) (recognizer, func(), error) {
 				return nil, nil, err
 			}
 			p.worker = w
-			p.dir = ""
+			p.dir, p.lang = "", ""
 		}
-		if p.dir != mdl.Dir {
-			if err := p.worker.loadModel(libPath, mdl, p.numThreads()); err != nil {
+		if p.dir != mdl.Dir || p.lang != cfgLang {
+			if err := p.worker.loadModel(libPath, mdl, cfgLang, p.numThreads()); err != nil {
 				if !p.worker.alive() {
 					p.worker.close()
-					p.worker, p.dir = nil, ""
+					p.worker, p.dir, p.lang = nil, "", ""
 				}
 				return nil, nil, err
 			}
-			p.dir = mdl.Dir
+			p.dir, p.lang = mdl.Dir, cfgLang
 		}
 		p.used++
 		w := p.worker
 		return w, p.giveBack, nil
 	}
-	if p.rec != nil && p.dir != mdl.Dir {
+	if p.rec != nil && (p.dir != mdl.Dir || p.lang != cfgLang) {
 		p.rec.Destroy()
-		p.rec, p.dir = nil, ""
+		p.rec, p.dir, p.lang = nil, "", ""
 	}
 	if p.rec == nil {
-		rec, err := native.NewOfflineRecognizer(mdl, p.numThreads())
+		rec, err := native.NewOfflineRecognizer(mdl, cfgLang, p.numThreads())
 		if err != nil {
 			return nil, nil, err
 		}
-		p.rec, p.dir = rec, mdl.Dir
+		p.rec, p.dir, p.lang = rec, mdl.Dir, cfgLang
 	}
 	p.used++
 	rec := p.rec
@@ -188,7 +195,7 @@ func (p *recognizers) freeIfIdle() {
 		return
 	}
 	w, rec := p.worker, p.rec
-	p.worker, p.rec, p.dir = nil, nil, ""
+	p.worker, p.rec, p.dir, p.lang = nil, nil, "", ""
 	p.mu.Unlock()
 	if w != nil {
 		w.close()
@@ -207,7 +214,7 @@ func (p *recognizers) release() {
 		p.idle = nil
 	}
 	w, rec := p.worker, p.rec
-	p.worker, p.rec, p.dir = nil, nil, ""
+	p.worker, p.rec, p.dir, p.lang = nil, nil, "", ""
 	p.mu.Unlock()
 	if w != nil {
 		w.close()

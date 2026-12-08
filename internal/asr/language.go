@@ -4,11 +4,102 @@ import (
 	"errors"
 	"strings"
 	"unicode"
+
+	"ottr/internal/models"
 )
 
 // DefaultLanguage is what a transcript says when the text offers no evidence:
 // the acronym for an undetermined language.
 const DefaultLanguage = "und"
+
+// NormalizeLanguage trims and lowercases lang, returning "" for auto /
+// undetermined values so callers can tell an explicit language from Auto.
+func NormalizeLanguage(lang string) string {
+	lang = strings.ToLower(strings.TrimSpace(lang))
+	if lang == "" || lang == DefaultLanguage || lang == "auto" {
+		return ""
+	}
+	return lang
+}
+
+// recognizerLanguage turns a BCP-47 language code into the recognizer-level
+// language config value for a model family. Models that take language per
+// stream (Qwen3 ASR) return "" so switching language does not reload them.
+func recognizerLanguage(kind, lang string) string {
+	code := NormalizeLanguage(lang)
+	switch kind {
+	case models.KindSenseVoice:
+		switch code {
+		case "zh", "en", "ja", "ko", "yue":
+			return code
+		default:
+			return "auto"
+		}
+	case models.KindFunASRNano:
+		switch code {
+		case "zh":
+			return "中文"
+		case "en":
+			return "英文"
+		case "ja":
+			return "日文"
+		case "ko":
+			return "韩文"
+		case "yue":
+			return "粤语"
+		default:
+			return ""
+		}
+	default:
+		return ""
+	}
+}
+
+// streamLanguage turns a BCP-47 language code into the per-stream "language"
+// option value for models that take language hints on each stream.
+func streamLanguage(kind, lang string) string {
+	code := NormalizeLanguage(lang)
+	if code == "" || kind != models.KindQwen3ASR {
+		return ""
+	}
+	switch code {
+	case "zh":
+		return "Chinese"
+	case "en":
+		return "English"
+	case "ja":
+		return "Japanese"
+	case "ko":
+		return "Korean"
+	case "es":
+		return "Spanish"
+	case "fr":
+		return "French"
+	case "de":
+		return "German"
+	case "it":
+		return "Italian"
+	case "pt":
+		return "Portuguese"
+	case "ru":
+		return "Russian"
+	case "ar":
+		return "Arabic"
+	case "hi":
+		return "Hindi"
+	case "yue":
+		return "Cantonese"
+	default:
+		return ""
+	}
+}
+
+func savedLanguage(lang string, segments []Segment) string {
+	if code := NormalizeLanguage(lang); code != "" {
+		return code
+	}
+	return DetectLanguage(segments)
+}
 
 // DetectLanguage guesses the spoken language from the text a recognizer
 // produced, by the script it used: kana means Japanese, hangul Korean, Han

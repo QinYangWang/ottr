@@ -6,14 +6,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The icons are Vadivam's (https://vadivam.praveenjuge.com, MIT, vadivam
-// 0.0.82): 24x24 with Lucide's names, the outline set stroked and the solid
-// set filled, both in currentColor, so that ui.Icon paints them in the color of
-// the text around them. The AI providers' marks are Lobe Icons'
+// The icons are Hugeicons Free's Stroke Rounded set (https://hugeicons.com,
+// MIT, @iconify-json/hugeicons 1.2.36): 24x24 outline icons in currentColor
+// and their active twins, so that ui.Icon paints them in the color of the text
+// around them. The AI providers' marks are Lobe Icons'
 // (https://icons.lobehub.com, MIT, @lobehub/icons-static-svg 1.107.0, in
 // icons/lobe). See icons/README.md.
 //
-//go:embed icons/vadivam/outline/*.svg icons/vadivam/solid/*.svg icons/lobe/*.svg
+//go:embed icons/hugeicons/outline/*.svg icons/hugeicons/active/*.svg icons/lobe/*.svg
 var iconFiles embed.FS
 
 func loadIcon(name string) *ui.SVG {
@@ -24,11 +24,12 @@ func loadIcon(name string) *ui.SVG {
 	return ui.MustParseSVG(data)
 }
 
-// outline is one icon of Vadivam's outline set.
-func outline(name string) *ui.SVG { return loadIcon("vadivam/outline/" + name) }
+// outline is one icon of Hugeicons Free's stroke-rounded set.
+func outline(name string) *ui.SVG { return loadIcon("hugeicons/outline/" + name) }
 
-// solid is one icon of Vadivam's solid set, the outline's filled twin.
-func solid(name string) *ui.SVG { return loadIcon("vadivam/solid/" + name) }
+// solid is the active twin of an outline icon (heavier stroke, or filled for
+// play/stop).
+func solid(name string) *ui.SVG { return loadIcon("hugeicons/active/" + name) }
 
 // brandMark is a provider's mark from Lobe Icons: color marks draw in their
 // own brand colors with ui.Image; monochrome marks use currentColor with
@@ -49,109 +50,110 @@ func loadPair(name string) iconPair { return iconPair{outline(name), solid(name)
 
 // The icon rail's entries and the recorder bar's menus, outline and solid.
 var (
-	railRecord    = loadPair("video")
+	railRecord    = loadPair("ai-video")
 	railSubtitles = loadPair("captions")
 	railPractice  = loadPair("graduation-cap")
-	railMic       = loadPair("mic")
+	railMic       = loadPair("ai-concert")
 	railLibrary   = loadPair("library")
 	railSpeakers  = loadPair("users")
-	railSettings  = loadPair("settings")
+	railSettings  = loadPair("settings-01")
 
 	barScreen     = loadPair("monitor")
 	barWindow     = loadPair("app-window")
-	barSpeaker    = loadPair("volume-2")
-	barSpeakerOff = loadPair("volume-x")
-	barMicOff     = loadPair("mic-off")
+	barSpeaker    = loadPair("volume-high")
+	barSpeakerOff = loadPair("volume-off")
+	barMicOff     = loadPair("mic-off-01")
 	barCamera     = loadPair("webcam")
 	barPause      = loadPair("pause")
 	barResume     = loadPair("play")
 
 	// Settings' sections, drawn as the rail draws its entries.
 	settingsGeneral   = loadPair("sliders-horizontal")
-	settingsTranslate = loadPair("languages")
-	settingsAbout     = loadPair("info")
+	settingsTranslate = loadPair("ai-translate")
+	settingsLogs      = loadPair("file-text")
+	settingsAbout     = loadPair("information-circle")
 
 	// The record button's solid play and stop.
 	iconStartSolid = solid("play")
-	iconStopSolid  = solid("square")
+	iconStopSolid  = solid("stop")
 )
 
 var (
 	// monitor: a display, for the screen and each monitor.
 	iconScreen = outline("monitor")
-	// mic and volume-2: the two sounds a recording can take.
-	iconMic     = outline("mic")
-	iconSpeaker = outline("volume-2")
-	// sliders-horizontal and settings: settings.
+	// mic-01 and volume-high: the two sounds a recording can take.
+	iconMic     = outline("mic-01")
+	iconSpeaker = outline("volume-high")
+	// sliders-horizontal and settings-01: settings.
 	iconSliders  = outline("sliders-horizontal")
-	iconSettings = outline("settings")
-	// search and x: searching, and closing.
-	iconSearch = outline("search")
-	iconClose  = outline("x")
-	// circle-x: closing an item page.
-	iconCloseCircle = outline("circle-x")
-	// arrow-left and check: going back, and what is chosen.
-	iconBack  = outline("arrow-left")
-	iconCheck = outline("check")
+	iconSettings = outline("settings-01")
+	// search-01 and cancel-01: searching, and closing.
+	iconSearch = outline("search-01")
+	iconClose  = outline("cancel-01")
+	// cancel-circle: closing an item page.
+	iconCloseCircle = outline("cancel-circle")
+	// arrow-left-02 and tick-02: going back, and what is chosen.
+	iconBack  = outline("arrow-left-02")
+	iconCheck = outline("tick-02")
 	// import: adding a file to the library.
 	iconImport = outline("import")
-	// trash: deleting a media.
-	iconTrash = outline("trash")
-	// download: the export menu of a tab.
-	iconDownload = outline("download")
+	// delete-02: deleting a media.
+	iconTrash = outline("delete-02")
+	// download-04: the export menu of a tab.
+	iconDownload = outline("download-04")
 	// The player in the detail page.
 	iconPlay        = outline("play")
 	iconPause       = outline("pause")
-	iconFullscreen  = outline("maximize")
-	iconExitFull    = outline("minimize")
-	iconVolumeX     = outline("volume-x")
-	iconSkipBack    = outline("rewind")
-	iconSkipForward = outline("fast-forward")
+	iconFullscreen  = outline("maximize-01")
+	iconExitFull    = outline("minimize-01")
+	iconVolumeX     = outline("volume-off")
+	iconSkipBack    = outline("go-backward-10-sec")
+	iconSkipForward = outline("go-forward-10-sec")
 	// Library: its sidebar entry, its layout switch and the list toggle.
 	iconLibrary   = outline("library")
 	iconGrid      = outline("layout-grid")
-	iconList      = outline("list")
-	iconPanelLeft = outline("panel-left")
-	// minus and square: the window's minimize and maximize buttons.
-	iconMinus  = outline("minus")
+	iconList      = outline("list-view")
+	iconPanelLeft = outline("sidebar-left")
+	// minus-sign and square: the window's minimize and maximize buttons.
+	iconMinus  = outline("minus-sign")
 	iconSquare = outline("square")
-	// video: a recording, and starting a new one.
-	iconCircleDot = outline("video")
-	iconVideo     = outline("video")
-	iconMessage   = outline("message-circle")
-	// share: exporting a media.
-	iconShare = outline("share")
-	// languages: translation.
-	iconLanguages = outline("languages")
-	// message-square-text: the spoken language.
-	iconCaptionLang = outline("message-square-text")
+	// ai-video: a recording, and starting a new one.
+	iconCircleDot = outline("ai-video")
+	iconVideo     = outline("ai-video")
+	iconMessage   = outline("message-01")
+	// share-08: exporting a media.
+	iconShare = outline("share-08")
+	// ai-translate: translation.
+	iconLanguages = outline("ai-translate")
+	// ai-voice: the spoken language.
+	iconCaptionLang = outline("ai-voice")
 	// server and users: Settings' provider and speaker sections.
 	iconProvider = outline("server")
 	iconSpeakers = outline("users")
-	// circle-exclamation-point: work that failed.
-	iconAlert = outline("circle-exclamation-point")
-	// copy and refresh-cw: copying a summary, and generating it again; the
-	// turning refresh-cw is also every loading state (spinner).
-	iconCopy    = outline("copy")
-	iconRefresh = outline("refresh-cw")
+	// alert-circle: work that failed.
+	iconAlert = outline("alert-circle")
+	// copy-01 and refresh: copying a summary, and generating it again; the
+	// turning refresh is also every loading state (spinner).
+	iconCopy    = outline("copy-01")
+	iconRefresh = outline("refresh")
 
-	iconArrowUp       = outline("arrow-up")
-	iconArrowDown     = outline("arrow-down")
-	iconWaveform      = outline("audio-lines")
+	iconArrowUp       = outline("arrow-up-02")
+	iconArrowDown     = outline("arrow-down-02")
+	iconWaveform      = outline("ai-transcribe-audio")
 	iconCaptions      = outline("captions")
-	iconFilm          = outline("film")
+	iconFilm          = outline("film-01")
 	iconFolderOpen    = outline("folder-open")
-	iconImage         = outline("image")
-	iconSparkles      = outline("sparkles")
-	iconStop          = outline("square")
-	iconAlertTriangle = outline("triangle-exclamation-point")
+	iconImage         = outline("image-01")
+	iconSparkles      = outline("ai-content-generator-01")
+	iconStop          = outline("stop")
+	iconAlertTriangle = outline("alert-02")
 	iconType          = outline("file-text")
-	iconMoreH         = outline("ellipsis")
-	iconPencil        = outline("pencil")
+	iconMoreH         = outline("more-horizontal")
+	iconPencil        = outline("pencil-edit-01")
 	iconUserX         = outline("user-x")
-	iconKey           = outline("key-round")
+	iconKey           = outline("key-01")
 	iconLock          = outline("lock")
 	iconLockOpen      = outline("lock-open")
 	iconCaptionsOff   = outline("captions-off")
-	iconPlus          = outline("plus")
+	iconPlus          = outline("plus-sign")
 )

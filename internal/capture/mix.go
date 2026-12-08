@@ -1,6 +1,7 @@
 package capture
 
 import (
+	"math"
 	"sync"
 	"time"
 )
@@ -88,7 +89,7 @@ func (s *mixSource) resample(pcm []float32, channels int) {
 	}
 	pos := s.carry
 	for pos < float64(frames-1) {
-		whole := int(pos)
+		whole := int(math.Floor(pos))
 		frac := float32(pos - float64(whole))
 		l0, r0 := frame(whole)
 		l1, r1 := frame(whole + 1)

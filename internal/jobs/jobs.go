@@ -58,6 +58,7 @@ type Service struct {
 	mu     sync.Mutex
 	db     *sql.DB
 	cancel map[int64]context.CancelFunc
+	done   map[int64]chan struct{}
 }
 
 // Open connects the service to the database. Work does not outlive the
@@ -68,6 +69,7 @@ func (s *Service) Open(db *sql.DB) {
 	s.mu.Lock()
 	s.db = db
 	s.cancel = map[int64]context.CancelFunc{}
+	s.done = map[int64]chan struct{}{}
 	s.mu.Unlock()
 
 	if _, err := db.Exec(`UPDATE job SET state = ?, error = 'interrupted', updated_at = ?
@@ -101,11 +103,19 @@ func (s *Service) Run(mediaID int64, kind string, work func(ctx context.Context,
 	}
 
 	ctx, stop := context.WithTimeout(context.Background(), timeLimit)
+	done := make(chan struct{})
 	s.mu.Lock()
 	s.cancel[id] = stop
+	s.done[id] = done
 	s.mu.Unlock()
 
 	go func() {
+		defer func() {
+			s.mu.Lock()
+			delete(s.done, id)
+			s.mu.Unlock()
+			close(done)
+		}()
 		defer stop()
 		err := work(ctx, func(p float64) { s.setProgress(id, p) })
 		// Leave the registry before the row says the job ended, so that a Cancel
@@ -201,6 +211,17 @@ func (s *Service) Cancel(id int64) error {
 	}
 	stop()
 	return nil
+}
+
+// Wait blocks until a running job has finished unwinding, or returns
+// immediately when the job is no longer running.
+func (s *Service) Wait(id int64) {
+	s.mu.Lock()
+	done := s.done[id]
+	s.mu.Unlock()
+	if done != nil {
+		<-done
+	}
 }
 
 // Latest returns the most recent job of a media file, running or ended, so

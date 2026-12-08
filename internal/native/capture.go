@@ -195,6 +195,9 @@ func (a *App) recorderMenus(c *ui.Context, t *ui.Theme) {
 		divider()
 		if a.barButton(c, t, railSubtitles, "Captions", "", a.captionsOpen, "").Clicked() {
 			a.captionsOpen = !a.captionsOpen
+			if a.recording && a.Rec != nil {
+				a.Rec.SetLiveEnabled(a.captionsOpen && !a.liveOff)
+			}
 		}
 	})
 }

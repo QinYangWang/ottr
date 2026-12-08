@@ -51,10 +51,12 @@ int32_t sherpa_online_result(const void *recognizer, const void *stream,
 // model, encoder_adaptor, llm, embedding, tokenizer, conv_frontend,
 // encoder and decoder, with NULL/empty entries for the other families.
 const void *sherpa_offline_create(int32_t kind, const char **p,
-                                  int32_t num_threads);
+                                  const char *language, int32_t num_threads);
 void sherpa_offline_destroy(const void *recognizer);
 const void *sherpa_offline_stream_create(const void *recognizer);
 void sherpa_offline_stream_destroy(const void *stream);
+void sherpa_offline_stream_set_option(const void *stream, const char *key,
+                                      const char *value);
 void sherpa_offline_stream_accept(const void *stream, int32_t rate,
                                   const float *samples, int32_t n);
 void sherpa_offline_stream_decode(const void *recognizer, const void *stream);

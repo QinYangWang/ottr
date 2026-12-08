@@ -214,7 +214,7 @@ func (s *Stream) Destroy() {
 // OfflineRecognizer owns one non-streaming recognizer used for file jobs.
 type OfflineRecognizer struct{ h unsafe.Pointer }
 
-func NewOfflineRecognizer(m models.ASRModel, threads int) (*OfflineRecognizer, error) {
+func NewOfflineRecognizer(m models.ASRModel, language string, threads int) (*OfflineRecognizer, error) {
 	if !loaded {
 		return nil, ErrUnavailable
 	}
@@ -235,7 +235,9 @@ func NewOfflineRecognizer(m models.ASRModel, threads int) (*OfflineRecognizer, e
 		paths[i] = C.CString(value)
 		defer C.free(unsafe.Pointer(paths[i]))
 	}
-	h := C.sherpa_offline_create(C.int32_t(kind), &paths[0], C.int32_t(threads))
+	cLang := C.CString(language)
+	defer C.free(unsafe.Pointer(cLang))
+	h := C.sherpa_offline_create(C.int32_t(kind), &paths[0], cLang, C.int32_t(threads))
 	if h == nil {
 		return nil, ErrNoRecognizer
 	}
@@ -257,6 +259,17 @@ type OfflineStream struct {
 
 func (r *OfflineRecognizer) Stream() *OfflineStream {
 	return &OfflineStream{r: r, h: C.sherpa_offline_stream_create(r.h)}
+}
+
+func (s *OfflineStream) SetOption(key, value string) {
+	if s == nil || s.h == nil || key == "" {
+		return
+	}
+	withCString(key, func(ck *C.char) {
+		withCString(value, func(cv *C.char) {
+			C.sherpa_offline_stream_set_option(s.h, ck, cv)
+		})
+	})
 }
 
 func (s *OfflineStream) Accept(rate int, samples []float32) {

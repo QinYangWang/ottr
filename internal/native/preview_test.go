@@ -248,6 +248,14 @@ func TestPreview(t *testing.T) {
 		a.settingsOpen = true
 		shoot(name, a.view, WideWidth, WideHeight, false)
 	}
+	a.perfMonitor, a.perfCPU, a.perfMem, a.perfAt = true, 2.4, 148<<20, time.Now()
+	a.logEvent("perf", "CPU 2.4% · RAM 148 MB")
+	a.logEvent("click", "left (142,208) view=settings/logs CPU 2.4% · RAM 148 MB")
+	a.logEvent("app", "media: h264 encoder 1920x1080@30fps using hardware D3D11 (async)")
+	a.settingsTab = tabLogs
+	shoot("16b-settings-logs", a.view, WideWidth, WideHeight, false)
+	a.perfMonitor = false
+	a.logs().Clear()
 	a.settingsTab = tabSpeech
 	shoot("14e-settings-translate-whole", a.view, WideWidth, 1500, false)
 	preset, _ := providers.PresetOf("https://openrouter.ai/api/v1")

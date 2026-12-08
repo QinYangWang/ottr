@@ -16,7 +16,7 @@ import (
 
 // recognizer decodes one or more 16 kHz audio pieces in a single batch.
 type recognizer interface {
-	DecodeBatch(rate int, pieces [][]float32) ([]decodeResult, error)
+	DecodeBatch(rate int, language string, pieces [][]float32) ([]decodeResult, error)
 }
 
 // voiceDetector classifies contiguous 512-sample windows as speech or silence.
@@ -153,12 +153,12 @@ func (c *workerClient) loadLib(libPath string) (string, error) {
 	return resp.Version, err
 }
 
-func (c *workerClient) loadModel(libPath string, mdl models.ASRModel, threads int) error {
-	_, _, err := c.call(workerReq{Op: opLoadModel, LibPath: libPath, Model: mdl, Threads: threads}, nil)
+func (c *workerClient) loadModel(libPath string, mdl models.ASRModel, language string, threads int) error {
+	_, _, err := c.call(workerReq{Op: opLoadModel, LibPath: libPath, Model: mdl, Language: language, Threads: threads}, nil)
 	return err
 }
 
-func (c *workerClient) DecodeBatch(rate int, pieces [][]float32) ([]decodeResult, error) {
+func (c *workerClient) DecodeBatch(rate int, language string, pieces [][]float32) ([]decodeResult, error) {
 	if len(pieces) == 0 {
 		return nil, nil
 	}
@@ -172,7 +172,7 @@ func (c *workerClient) DecodeBatch(rate int, pieces [][]float32) ([]decodeResult
 	for _, p := range pieces {
 		flat = append(flat, p...)
 	}
-	resp, _, err := c.call(workerReq{Op: opDecodeBatch, Rate: rate, Lengths: lengths}, flat)
+	resp, _, err := c.call(workerReq{Op: opDecodeBatch, Rate: rate, Language: language, Lengths: lengths}, flat)
 	if err != nil {
 		return nil, err
 	}
@@ -243,7 +243,7 @@ type inProcessRecognizer struct {
 	rec *native.OfflineRecognizer
 }
 
-func (r inProcessRecognizer) DecodeBatch(rate int, pieces [][]float32) ([]decodeResult, error) {
+func (r inProcessRecognizer) DecodeBatch(rate int, language string, pieces [][]float32) ([]decodeResult, error) {
 	lengths := make([]int, len(pieces))
 	total := 0
 	for i, p := range pieces {
@@ -254,7 +254,7 @@ func (r inProcessRecognizer) DecodeBatch(rate int, pieces [][]float32) ([]decode
 	for _, p := range pieces {
 		flat = append(flat, p...)
 	}
-	return decodeNativeBatch(r.rec, rate, lengths, flat)
+	return decodeNativeBatch(r.rec, rate, language, lengths, flat)
 }
 
 type inProcessVAD struct {

@@ -36,6 +36,7 @@ type workerReq struct {
 	Op         string          `json:"op"`
 	LibPath    string          `json:"libPath,omitempty"`
 	Model      models.ASRModel `json:"model,omitempty"`
+	Language   string          `json:"language,omitempty"`
 	Threads    int             `json:"threads,omitempty"`
 	Rate       int             `json:"rate,omitempty"`
 	Lengths    []int           `json:"lengths,omitempty"`
