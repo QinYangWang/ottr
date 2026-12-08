@@ -132,10 +132,14 @@ func writeFiles(t *testing.T, dir string, names ...string) {
 
 func TestGGUFClassification(t *testing.T) {
 	cases := map[string]struct{ kind, backend string }{
-		"sensevoice-small-q4_k.gguf": {KindSenseVoice, "sensevoice"},
-		"funasr-nano-q4_k.gguf":      {KindFunASRNano, "funasr"},
-		"qwen3-asr-0.6b-q4_k.gguf":   {KindQwen3ASR, "qwen3"},
-		"whisper-large-v3-q4_k.gguf": {KindGGUF, ""},
+		"sensevoice-small-q4_k.gguf":         {KindSenseVoice, "sensevoice"},
+		"cohere-transcribe-2-nano-q4_k.gguf": {KindCohereTranscribe2Nano, "cohere_v2"},
+		"cohere-transcribe-2-nano-q8_0.gguf": {KindCohereTranscribe2Nano, "cohere_v2"},
+		"cohere-transcribe-2-q4_k.gguf":      {KindCohereTranscribe2, "cohere_v2"},
+		"cohere-transcribe-2-q8_0.gguf":      {KindCohereTranscribe2, "cohere_v2"},
+		"funasr-nano-q4_k.gguf":              {KindFunASRNano, "funasr"},
+		"qwen3-asr-0.6b-q4_k.gguf":           {KindQwen3ASR, "qwen3"},
+		"whisper-large-v3-q4_k.gguf":         {KindGGUF, ""},
 	}
 	for file, want := range cases {
 		kind, backend := classifyGGUF(file)
