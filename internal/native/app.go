@@ -279,14 +279,6 @@ type App struct {
 	providerModelsBusy bool
 	thinking           effort.Slider // providerForm's thinking level
 
-	// The speaker library: voices heard across recordings, and the row being
-	// renamed.
-	speakerLib      []asr.Speaker
-	speakerQuery    string
-	loadedSpeakers  bool
-	speakerEditKey  string // speakerKey of the row being renamed
-	speakerEditText string
-
 	confirmDel bool
 	delID      int64
 	keepText   bool // keep the transcript as a .txt beside where the video was
@@ -538,9 +530,9 @@ func (a *App) frame(c *ui.Context, t *ui.Theme) {
 					a.railSidebar(c, t)
 					_, detail := a.current()
 					switch {
-					case a.settingsOpen && a.settingsTab != tabSpeakers:
+					case a.settingsOpen:
 						a.settingsSidebar(c, t)
-					case a.recording, a.onboarding, a.settingsOpen, a.subtitlesOpen:
+					case a.recording, a.onboarding, a.subtitlesOpen:
 					case detail && a.sidebarVisible(layout):
 						a.mediaColumn(c, t)
 					}

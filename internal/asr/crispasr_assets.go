@@ -12,9 +12,50 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
+
+// Target is a GOOS/GOARCH pair CrispASR ships prebuilt binaries for.
+type Target struct {
+	OS   string
+	Arch string
+}
+
+// String formats t as "os/arch" (the form -platform takes).
+func (t Target) String() string { return t.OS + "/" + t.Arch }
+
+// Dir is the directory name under resources/ (the form mygo build reads).
+func (t Target) Dir() string { return t.OS + "-" + t.Arch }
+
+// ParseTarget parses "os/arch" or "os-arch" into a Target.
+func ParseTarget(s string) (Target, error) {
+	s = strings.TrimSpace(s)
+	var osName, arch string
+	if i := strings.IndexAny(s, "/-"); i > 0 {
+		osName, arch = s[:i], s[i+1:]
+	}
+	if osName == "" || arch == "" {
+		return Target{}, fmt.Errorf("invalid platform %q (want os/arch)", s)
+	}
+	return Target{OS: osName, Arch: arch}, nil
+}
+
+// Targets lists the platforms CurrentCrispASR ships binaries for, sorted.
+func Targets() []Target {
+	out := make([]Target, 0, len(CurrentCrispASR.Targets))
+	for t := range CurrentCrispASR.Targets {
+		out = append(out, t)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].String() < out[j].String() })
+	return out
+}
+
+type asset struct {
+	name string
+	sha  string
+}
 
 // CrispASRVersion is a pinned CrispASR release whose platform archives this
 // package verifies by SHA-256.
@@ -39,6 +80,15 @@ var crispASRReleases = map[string]map[Target]asset{
 	},
 }
 
+// Pinned FireRed VAD GGUF model (~2.35 MB) used by CrispASR for both live
+// silence finalization (--stream-json --vad) and offline silence skipping.
+const (
+	FireRedVADFile   = "firered-vad.gguf"
+	FireRedVADSHA256 = "72d37db1a5d2a9db386d1452b3f54d13f97bea79710105fc65acd050ea7db600"
+)
+
+var fireRedVADURL = "https://huggingface.co/cstr/firered-vad-GGUF/resolve/main/" + FireRedVADFile
+
 // CrispASRBinaryName returns the executable file name for target OS.
 func CrispASRBinaryName(goos string) string {
 	if goos == "windows" {
@@ -47,7 +97,7 @@ func CrispASRBinaryName(goos string) string {
 	return "crispasr"
 }
 
-// CheckCrispASR reports whether the CrispASR sidecar executable is present in dir.
+// CheckCrispASR reports whether the CrispASR executable is present in dir.
 func CheckCrispASR(v CrispASRVersion, dir string, t Target) error {
 	if _, ok := v.Targets[t]; !ok {
 		return fmt.Errorf("crispasr %s has no build for %s", v.Tag, t)
@@ -55,6 +105,15 @@ func CheckCrispASR(v CrispASRVersion, dir string, t Target) error {
 	bin := CrispASRBinaryName(t.OS)
 	if st, err := os.Stat(filepath.Join(dir, bin)); err != nil || st.IsDir() || st.Size() == 0 {
 		return fmt.Errorf("%s: %s missing from %s", t, bin, dir)
+	}
+	return nil
+}
+
+// CheckFireRedVAD reports whether the pinned FireRed VAD GGUF model is in dir.
+func CheckFireRedVAD(dir string) error {
+	p := filepath.Join(dir, FireRedVADFile)
+	if st, err := os.Stat(p); err != nil || st.IsDir() || st.Size() == 0 {
+		return fmt.Errorf("%s missing from %s", FireRedVADFile, dir)
 	}
 	return nil
 }
@@ -86,6 +145,50 @@ func InstallCrispASR(ctx context.Context, v CrispASRVersion, t Target, dir, cach
 	return nil
 }
 
+// InstallFireRedVAD downloads the pinned FireRed VAD GGUF model, verifies its
+// SHA-256, and places it in dir beside the crispasr binary.
+func InstallFireRedVAD(ctx context.Context, dir, cacheDir string, force bool, logf func(string, ...any)) error {
+	dst := filepath.Join(dir, FireRedVADFile)
+	if !force {
+		if ok, err := checksum(dst, FireRedVADSHA256); err == nil && ok {
+			logf("%s: already installed in %s", FireRedVADFile, dir)
+			return nil
+		}
+	}
+	if cacheDir == "" {
+		base, err := os.UserCacheDir()
+		if err != nil {
+			base = os.TempDir()
+		}
+		cacheDir = filepath.Join(base, "ottr", "crispasr")
+	}
+	cached := filepath.Join(cacheDir, FireRedVADFile)
+	if ok, err := checksum(cached, FireRedVADSHA256); err == nil && ok {
+		logf("cached %s", FireRedVADFile)
+	} else {
+		if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+			return err
+		}
+		logf("downloading %s", fireRedVADURL)
+		if err := downloadChecked(ctx, fireRedVADURL, cached, FireRedVADSHA256); err != nil {
+			return err
+		}
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	f, err := os.Open(cached)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := writeFileAtomic(dst, f, 0o644); err != nil {
+		return err
+	}
+	logf("%s in %s", FireRedVADFile, dir)
+	return nil
+}
+
 var crispASRReleaseBase = "https://github.com/CrispStrobe/CrispASR/releases/download"
 
 func cachedCrispASR(ctx context.Context, tag string, a asset, cacheDir string, logf func(string, ...any)) (string, error) {
@@ -110,6 +213,19 @@ func cachedCrispASR(ctx context.Context, tag string, a asset, cacheDir string, l
 		return "", err
 	}
 	return path, nil
+}
+
+func checksum(path, want string) (bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return false, err
+	}
+	return hex.EncodeToString(h.Sum(nil)) == want, nil
 }
 
 func downloadChecked(ctx context.Context, url, dst, wantSHA string) error {

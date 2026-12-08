@@ -818,7 +818,6 @@ func (a *App) saveSpeakerName(id int, name string) {
 			return
 		}
 		a.update(func() {
-			a.loadedSpeakers = false // the library may show the voice
 			if a.transcript.MediaID != mediaID {
 				return
 			}

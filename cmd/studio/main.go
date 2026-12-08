@@ -24,9 +24,6 @@ import (
 )
 
 func main() {
-	if asr.MaybeRunWorker() {
-		return
-	}
 	log.SetOutput(io.MultiWriter(os.Stderr, native.DefaultLogs.Writer("app")))
 	if os.Getenv("GOGC") == "" {
 		debug.SetGCPercent(50)

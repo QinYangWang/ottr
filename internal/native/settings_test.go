@@ -11,7 +11,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"ottr/internal/asr"
 	"ottr/internal/models"
 	"ottr/internal/providers"
 	"ottr/internal/translate"
@@ -387,50 +386,6 @@ func TestSummaryTabWithoutAnAIProvider(t *testing.T) {
 	}
 }
 
-// The speaker library lists what the app knows and renames a speaker in place.
-func TestSpeakerLibraryPage(t *testing.T) {
-	a, _, db := newTestAppDB(t)
-	if _, err := db.Exec(`INSERT INTO speaker (id, name, embedding, created_at) VALUES (1, ?, x'00', datetime('now'))`, "Ana Ruiz"); err != nil {
-		t.Fatal(err)
-	}
-	a.speakerLib = []asr.Speaker{{
-		ID: 1, Name: "Ana Ruiz", Recordings: 2, DurationMs: 41 * 60000,
-		LastHeard: "2026-11-05T13:55:00Z",
-	}}
-	a.loadedSpeakers = true
-	tt := settingsTester(a, tabSpeakers, WideWidth, 1100)
-	tt.Frame()
-	if tt.HasText("Voices are matched on this computer.") {
-		t.Error("the speaker page still says how voices are matched")
-	}
-	for _, text := range []string{"Speakers", "Ana Ruiz", "2 recordings · 41m · last heard Nov 5"} {
-		if !tt.HasText(text) {
-			t.Fatalf("the speaker page does not show %q: %q", text, tt.Texts())
-		}
-	}
-
-	if err := tt.Click("Rename"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	a.speakerEditText = "Ana R."
-	tt.Frame()
-	if err := tt.Click("Save"); err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for a.speakerLib[0].Name != "Ana R." {
-		tt.Frame()
-		if time.Now().After(deadline) {
-			t.Fatalf("the renamed speaker is %q", a.speakerLib[0].Name)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if saved, err := a.ASR.Speakers(); err != nil || len(saved) != 1 || saved[0].Name != "Ana R." {
-		t.Errorf("the library saved %+v, %v", saved, err)
-	}
-}
-
 // settingsTester draws the main window with one Settings section open.
 func settingsTester(a *App, tab, width, height int) *ui.Tester {
 	a.settingsOpen, a.settingsTab = true, tab
@@ -617,20 +572,9 @@ func redIn(tt *ui.Tester, label string) bool {
 	return false
 }
 
-// The delete buttons of the pages draw their icon red: forgetting a speaker
-// and removing an AI provider.
+// The delete button on Settings draws its icon red when removing an AI provider.
 func TestDeleteButtonsAreRed(t *testing.T) {
-	a, _, db := newTestAppDB(t)
-	if _, err := db.Exec(`INSERT INTO speaker (id, name, embedding, created_at) VALUES (1, 'Ana Ruiz', x'00', datetime('now'))`); err != nil {
-		t.Fatal(err)
-	}
-	speakers := settingsTester(a, tabSpeakers, WideWidth, WideHeight)
-	waitUntil(t, speakers, "the speakers did not load", func() bool { return speakers.HasText("Ana Ruiz") })
-	speakers.Frame()
-	if !redIn(speakers, "Remove") {
-		t.Error("forgetting a speaker is not red")
-	}
-
+	a, _ := newTestApp(t)
 	if _, err := a.Trans.AI().Save(providers.AI{Name: "DeepSeek", BaseURL: "https://api.deepseek.com/v1", APIKey: "k", Model: "deepseek-chat"}); err != nil {
 		t.Fatal(err)
 	}
@@ -754,7 +698,7 @@ func TestAboutPage(t *testing.T) {
 	if a.settingsTab != tabAbout {
 		t.Fatalf("About opened tab %d", a.settingsTab)
 	}
-	want := []string{"Ottr", "Development build", "This computer", "Made with", "sherpa-onnx", "Hugeicons", "Geist Mono", "Lobe Icons", "Apache-2.0"}
+	want := []string{"Ottr", "Development build", "This computer", "Made with", "CrispASR", "Hugeicons", "Geist Mono", "Lobe Icons", "MIT"}
 	for _, text := range want {
 		if !tt.HasText(text) {
 			t.Errorf("About does not show %q: %q", text, tt.Texts())

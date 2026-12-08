@@ -14,10 +14,8 @@ func writeModel(t *testing.T, dir string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"tokens.txt", "model.int8.onnx"} {
-		if err := os.WriteFile(filepath.Join(dir, f), []byte("dummy"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(dir, "sensevoice-small-q4_k.gguf"), []byte("dummy"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -90,11 +88,11 @@ func TestGeneralStorage(t *testing.T) {
 // models folder moves with its models.
 func TestModelDeleteAndFolder(t *testing.T) {
 	a, _ := newTestApp(t)
-	model := filepath.Join(a.MM.ModelsDir(), "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17")
+	model := filepath.Join(a.MM.ModelsDir(), "crispasr-sensevoice-small-q4_k")
 	writeModel(t, model)
 	tt := settingsTester(a, tabSpeech, WideWidth, 1100)
 	waitUntil(t, tt, "the model is not listed", func() bool { return tt.HasText("In use") })
-	if err := tt.Click("Delete SenseVoice Small"); err != nil {
+	if err := tt.Click("Delete SenseVoice Small (CrispASR Q4_K)"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -121,11 +119,11 @@ func TestModelDeleteAndFolder(t *testing.T) {
 	}
 	waitUntil(t, tt, "the moved model is not listed", func() bool { return tt.HasText("In use") })
 
-	if err := tt.Click("Delete SenseVoice Small"); err != nil {
+	if err := tt.Click("Delete SenseVoice Small (CrispASR Q4_K)"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.Click("Delete SenseVoice Small"); err != nil { // the confirm's Delete
+	if err := tt.Click("Delete SenseVoice Small (CrispASR Q4_K)"); err != nil { // the confirm's Delete
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(3 * time.Second)
@@ -139,5 +137,5 @@ func TestModelDeleteAndFolder(t *testing.T) {
 	if _, err := os.Stat(moved); !os.IsNotExist(err) {
 		t.Errorf("the confirmed Delete left the model: %v", err)
 	}
-	waitUntil(t, tt, "the deleted model is still offered as installed", func() bool { _, ok := tt.Find("Delete SenseVoice Small"); return !ok })
+	waitUntil(t, tt, "the deleted model is still offered as installed", func() bool { _, ok := tt.Find("Delete SenseVoice Small (CrispASR Q4_K)"); return !ok })
 }

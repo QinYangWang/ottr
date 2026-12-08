@@ -5,14 +5,12 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"ottr/internal/asr"
 	"ottr/internal/models"
 	"ottr/internal/native/kit"
 	"ottr/internal/native/kit/effort"
@@ -36,14 +34,13 @@ func themeBackground() string {
 	return "#F6F6F6"
 }
 
-// The pages of Settings, by settingsTab: General and Speech & translation are
-// listed beside the page, and About; Speakers is reached from the sidebar.
+// The pages of Settings, by settingsTab: General, Speech & translation,
+// About and Logs.
 const (
-	tabGeneral  = 0
-	tabSpeech   = 1
-	tabSpeakers = 2
-	tabAbout    = 3
-	tabLogs     = 4
+	tabGeneral = 0
+	tabSpeech  = 1
+	tabAbout   = 2
+	tabLogs    = 3
 )
 
 // settingsSections are the pages Settings offers, in the order they are shown,
@@ -53,7 +50,6 @@ var settingsSections = []struct {
 }{
 	{"General", "The window redraws at once, and remembers the choice."},
 	{"Speech & translation", "Speech is recognized on this computer, with the model chosen here. Only text is sent to translate and summarize."},
-	{"Speakers", "Voices Ottr has heard. A new name applies to every transcript."},
 	{"About", "The app, its version, and what it is made with."},
 	{"Logs", "Performance samples, click events and runtime messages."},
 	{"Live Subtitles", "How the subtitle overlay looks and behaves."},
@@ -80,11 +76,6 @@ func (a *App) settingsPage(c *ui.Context, t *ui.Theme) {
 	narrow := layoutOf(width) == "narrow"
 	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Background(p.Window).Children(func() {
 		a.toolbar(c, t, func() {
-			// The title is the page open: a section, or Speakers.
-			if a.settingsTab == tabSpeakers {
-				toolbarTitle(c, t, a.tr("Speakers"))
-				return
-			}
 			toolbarTitle(c, t, a.tr(section.label))
 		}, func() {
 			kit.IconButton(c, t, iconCloseCircle, a.tr("Close"), a.closeSettings)
@@ -95,7 +86,7 @@ func (a *App) settingsPage(c *ui.Context, t *ui.Theme) {
 				// its right edge is the Close icon's, not the button's.
 				ui.Row(c).FillWidth().Padding(docPanelTop, toolbarRightIcon(c), 32, a.titleInset(c)).Children(func() {
 					ui.Column(c).Grow(1).MinWidth(0).Gap(16).Children(func() {
-						if a.settingsTab != tabSpeakers && narrow {
+						if narrow {
 							a.settingsSectionSelect(c, t)
 						}
 						switch a.settingsTab {
@@ -108,8 +99,6 @@ func (a *App) settingsPage(c *ui.Context, t *ui.Theme) {
 							a.logsSettings(c, t)
 						case tabAbout:
 							a.aboutSettings(c, t)
-						case tabSpeakers:
-							a.speakersSettings(c, t)
 						default:
 							a.appearanceSettings(c, t)
 						}
@@ -1363,217 +1352,6 @@ func (a *App) removeAIProvider(id string) {
 				a.providerForm, a.providerFormOpen = providers.AI{}, false
 			}
 			a.loadTransSettings()
-		})
-	}()
-}
-
-// ---------------------------------------------------------------- speakers
-
-// speakersSettings is the library of voices heard across recordings.
-func (a *App) speakersSettings(c *ui.Context, t *ui.Theme) {
-	p := pal(t)
-	if a.ASR == nil {
-		ui.Text(c, a.tr("No speaker library is configured.")).FontSize(13).TextColor(p.Label3)
-		return
-	}
-	if !a.loadedSpeakers {
-		a.loadSpeakers()
-		ui.Text(c, a.tr("Loading…")).FontSize(13).TextColor(p.Label3)
-		return
-	}
-	if len(a.speakerLib) == 0 {
-		kit.Group(c, t, func() {
-			kit.GroupRow(c, t, true, a.tr("Speaker library"),
-				a.tr("No speaker has been heard yet. Transcribe a recording with voices in it."), nil)
-		})
-		return
-	}
-	shown := 0
-	kit.Group(c, t, func() {
-		for _, sp := range a.speakerLib {
-			if !strings.Contains(strings.ToLower(sp.Name), strings.ToLower(strings.TrimSpace(a.speakerQuery))) {
-				continue
-			}
-			a.speakerLibraryRow(c.Key(speakerKey(sp)), t, sp, shown == 0)
-			shown++
-		}
-		if shown == 0 {
-			ui.Text(c, a.tr("Nothing matches that search.")).FontSize(13).TextColor(p.Label3).Padding(14, 16)
-		}
-	})
-}
-
-// speakerKey tells the library's rows apart: a voice by its id, a name given
-// on recordings by the name.
-func speakerKey(sp asr.Speaker) string {
-	if sp.Named {
-		return "name-" + sp.Name
-	}
-	return "voice-" + strconv.Itoa(sp.ID)
-}
-
-// speakerLibraryRow is one speaker: avatar, name, where they were heard, and
-// what the library offers: rename (or name an unnamed voice) and forget. A
-// name given on recordings says it has no voiceprint, so it names only those.
-func (a *App) speakerLibraryRow(c *ui.Context, t *ui.Theme, sp asr.Speaker, first bool) {
-	p := pal(t)
-	row := ui.Row(c).FillWidth().MinHeight(58).Padding(10, 16).Gap(14).AlignItems(ui.Center)
-	if !first {
-		row.BorderWidth(1, 0, 0, 0).BorderColor(p.Separator)
-	}
-	unnamed := !sp.Named && strings.HasPrefix(sp.Name, "Speaker ")
-	row.Children(func() {
-		kit.Avatar(c, speakerNumber(sp.Name, sp.ID), speakerLibraryInitials(sp.Name), 32)
-		if a.speakerEditKey == speakerKey(sp) {
-			input := ui.TextInput(c, &a.speakerEditText).Label(a.tr("Speaker name")).Grow(1).MinWidth(0)
-			if input.Submitted() {
-				a.saveLibrarySpeakerName(sp)
-			}
-			if kit.Button(c, t, kit.Primary, nil, a.tr("Save"), false).Clicked() {
-				a.saveLibrarySpeakerName(sp)
-			}
-			return
-		}
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, sp.Name).FontSize(13).FontWeight(500).TextColor(p.Label).SingleLine()
-				switch {
-				case unnamed:
-					kit.Chip(c, t, kit.ChipNeutral, a.tr("Unnamed"))
-				case sp.Named:
-					kit.Chip(c, t, kit.ChipNeutral, a.tr("No voiceprint")).
-						Tooltip(a.tr("Named on these recordings. Without the speaker models, new recordings can't recognise this voice."))
-				}
-			})
-			ui.Text(c, a.speakerMeta(sp)).FontSize(12).TextColor(p.Label3).SingleLine()
-		})
-		var rename ui.Element
-		if unnamed {
-			rename = kit.Button(c, t, kit.Primary, nil, a.tr("Name it"), false)
-		} else {
-			rename = kit.Button(c, t, kit.Secondary, iconPencil, a.tr("Rename"), false)
-		}
-		if rename.Tooltip(a.tr("Rename this speaker everywhere")).Clicked() {
-			a.speakerEditKey, a.speakerEditText = speakerKey(sp), sp.Name
-			if unnamed {
-				a.speakerEditText = ""
-			}
-		}
-		forget := a.tr("Forget this voice")
-		if sp.Named {
-			forget = a.tr("Forget this name")
-		}
-		kit.DeleteButton(c, t, iconUserX, a.tr("Remove"), func() { a.removeSpeaker(sp) }).Tooltip(forget)
-	})
-}
-
-// speakerMeta says how often and when a speaker was heard.
-func (a *App) speakerMeta(sp asr.Speaker) string {
-	if sp.Recordings == 0 {
-		return a.tr("Not heard on a recording yet")
-	}
-	at := ""
-	if parsed, err := time.Parse(time.RFC3339, sp.LastHeard); err == nil {
-		at = a.date(parsed)
-	}
-	duration := speakerDuration(sp.DurationMs)
-	if sp.Recordings == 1 {
-		return a.trf("1 recording · %s · last heard %s", duration, at)
-	}
-	return a.trf("%d recordings · %s · last heard %s", sp.Recordings, duration, at)
-}
-
-// speakerDuration is a length as a person says it: hours and minutes.
-func speakerDuration(ms int64) string {
-	minutes := int(ms / 60000)
-	if minutes < 60 {
-		return fmt.Sprintf("%dm", minutes)
-	}
-	return fmt.Sprintf("%dh %02dm", minutes/60, minutes%60)
-}
-
-// speakerLibraryInitials is the avatar text: the first letters of a name, or
-// the number an unnamed speaker goes by.
-func speakerLibraryInitials(name string) string {
-	if number, ok := strings.CutPrefix(name, "Speaker "); ok {
-		return "S" + number
-	}
-	parts := strings.Fields(name)
-	var initials strings.Builder
-	for _, part := range parts[:min(2, len(parts))] {
-		for _, r := range part {
-			initials.WriteString(strings.ToUpper(string(r)))
-			break
-		}
-	}
-	return initials.String()
-}
-
-// loadSpeakers reads the library again.
-func (a *App) loadSpeakers() {
-	a.loadedSpeakers = true
-	go func() {
-		list, err := a.ASR.Speakers()
-		a.update(func() {
-			if err != nil {
-				a.setError(err)
-				return
-			}
-			a.speakerLib = list
-		})
-	}()
-}
-
-// saveLibrarySpeakerName renames one speaker everywhere: a voice wherever it
-// was heard, a name given on recordings on each that carries it.
-func (a *App) saveLibrarySpeakerName(sp asr.Speaker) {
-	name := strings.TrimSpace(a.speakerEditText)
-	if name == "" {
-		a.setError(fmt.Errorf("speaker name cannot be empty"))
-		return
-	}
-	go func() {
-		rename := func() error { return a.ASR.RenameSpeaker(sp.ID, name) }
-		if sp.Named {
-			rename = func() error { return a.ASR.RenameNamed(sp.Name, name) }
-		}
-		if err := rename(); err != nil {
-			a.update(func() { a.setError(err) })
-			return
-		}
-		a.update(func() {
-			for i := range a.speakerLib {
-				if speakerKey(a.speakerLib[i]) == speakerKey(sp) {
-					a.speakerLib[i].Name = name
-				}
-			}
-			if sp.Named {
-				a.trLoaded = false // the transcript shown may carry the name
-			} else if a.transcript.SpeakerNames != nil {
-				a.transcript.SpeakerNames[sp.ID] = name
-			}
-			a.speakerEditKey, a.speakerEditText = "", ""
-		})
-	}()
-}
-
-// removeSpeaker forgets a voice, or a name given on recordings; transcripts
-// keep their lines.
-func (a *App) removeSpeaker(sp asr.Speaker) {
-	go func() {
-		remove := func() error { return a.ASR.RemoveSpeaker(sp.ID) }
-		if sp.Named {
-			remove = func() error { return a.ASR.RemoveNamed(sp.Name) }
-		}
-		if err := remove(); err != nil {
-			a.update(func() { a.setError(err) })
-			return
-		}
-		a.update(func() {
-			a.loadedSpeakers = false
-			if sp.Named {
-				a.trLoaded = false
-			}
 		})
 	}()
 }

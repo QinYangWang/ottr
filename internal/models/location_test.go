@@ -25,7 +25,7 @@ func locationDB(t *testing.T) *sql.DB {
 func senseVoice(t *testing.T, base, name string) string {
 	t.Helper()
 	dir := filepath.Join(base, name)
-	writeFiles(t, dir, "tokens.txt", "model.int8.onnx", "test_wavs/0.wav")
+	writeFiles(t, dir, "sensevoice-small-q4_k.gguf", "test_wavs/0.wav")
 	return dir
 }
 

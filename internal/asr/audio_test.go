@@ -98,7 +98,14 @@ func wavSeconds(t *testing.T, path string) float64 {
 	if err != nil || rate != 16000 {
 		t.Fatalf("not a 16 kHz WAV: %d Hz, %v", rate, err)
 	}
-	if silent(samples) {
+	loud := false
+	for _, s := range samples {
+		if s > 0.01 || s < -0.01 {
+			loud = true
+			break
+		}
+	}
+	if !loud {
 		t.Fatal("the extracted sound is silent")
 	}
 	return float64(len(samples)) / 16000
