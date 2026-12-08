@@ -58,8 +58,8 @@ func relSlash(root, p string) string {
 	return filepath.ToSlash(r)
 }
 
-// TestArchNoStaticSherpaLink enforces ADR-0001 and ADR-0003: sherpa-onnx is
-// loaded at runtime via our cgo shim, never linked at build time.
+// TestArchNoStaticSherpaLink enforces ADR-0005: sherpa-onnx is not linked or
+// depended on anywhere in the repo.
 func TestArchNoStaticSherpaLink(t *testing.T) {
 	root := repoRoot(t)
 	re := regexp.MustCompile(`sherpa-onnx-go|#cgo\s+LDFLAGS.*sherpa`)
@@ -86,81 +86,11 @@ func TestArchNoStaticSherpaLink(t *testing.T) {
 	}
 }
 
-// TestArchNativeCgoStubParity enforces that every exported symbol in
-// internal/asr/native/*_cgo.go has a matching stub in *_stub.go so
-// CGO_ENABLED=0 builds stay in lockstep.
-func TestArchNativeCgoStubParity(t *testing.T) {
-	root := repoRoot(t)
-	dir := filepath.Join(root, "internal", "asr", "native")
-	cgoSyms := map[string]bool{}
-	stubSyms := map[string]bool{}
-
-	collect := func(pattern string, dst map[string]bool) {
-		matches, err := filepath.Glob(filepath.Join(dir, pattern))
-		if err != nil {
-			t.Fatal(err)
-		}
-		fset := token.NewFileSet()
-		for _, m := range matches {
-			f, err := parser.ParseFile(fset, m, nil, 0)
-			if err != nil {
-				t.Fatalf("parse %s: %v", m, err)
-			}
-			for _, decl := range f.Decls {
-				switch d := decl.(type) {
-				case *ast.FuncDecl:
-					if !d.Name.IsExported() {
-						continue
-					}
-					key := d.Name.Name
-					if d.Recv != nil && len(d.Recv.List) > 0 {
-						key = recvTypeName(d.Recv.List[0].Type) + "." + key
-					}
-					dst[key] = true
-				case *ast.GenDecl:
-					for _, spec := range d.Specs {
-						if ts, ok := spec.(*ast.TypeSpec); ok && ts.Name.IsExported() {
-							dst["type:"+ts.Name.Name] = true
-						}
-					}
-				}
-			}
-		}
-	}
-
-	collect("*_cgo.go", cgoSyms)
-	collect("*_stub.go", stubSyms)
-
-	for sym := range cgoSyms {
-		if !stubSyms[sym] {
-			t.Errorf("internal/asr/native: exported cgo symbol %q missing in *_stub.go", sym)
-		}
-	}
-	for sym := range stubSyms {
-		if !cgoSyms[sym] {
-			t.Errorf("internal/asr/native: exported stub symbol %q missing in *_cgo.go", sym)
-		}
-	}
-}
-
-func recvTypeName(expr ast.Expr) string {
-	switch e := expr.(type) {
-	case *ast.Ident:
-		return e.Name
-	case *ast.StarExpr:
-		return recvTypeName(e.X)
-	default:
-		return ""
-	}
-}
-
-// TestArchNoExternalMediaExec enforces ADR-0002, ADR-0003 and ADR-0005: no
-// external media program is spawned; os/exec is restricted to the ASR worker
-// self-reexec and the optional CrispASR HTTP sidecar.
+// TestArchNoExternalMediaExec enforces ADR-0002 and ADR-0005: no external
+// media program is spawned; os/exec is restricted to the CrispASR sidecar.
 func TestArchNoExternalMediaExec(t *testing.T) {
 	root := repoRoot(t)
 	allowed := map[string]bool{
-		"internal/asr/worker_client.go":           true,
 		"internal/asr/worker_priority_other.go":   true,
 		"internal/asr/worker_priority_windows.go": true,
 		"internal/asr/crispasr_client.go":         true,
@@ -221,8 +151,9 @@ func TestArchLayerImportBoundaries(t *testing.T) {
 	}
 }
 
-// TestArchCgoConfined enforces that import "C" stays inside the three native
-// boundary packages: internal/asr/native, internal/capture, and internal/media.
+// TestArchCgoConfined enforces that import "C" stays inside the two native
+// media boundary packages: internal/capture and internal/media. ASR uses
+// CrispASR as a zero-cgo sidecar subprocess (ADR-0005).
 func TestArchCgoConfined(t *testing.T) {
 	root := repoRoot(t)
 	fset := token.NewFileSet()
@@ -237,10 +168,9 @@ func TestArchCgoConfined(t *testing.T) {
 			if path != "C" {
 				continue
 			}
-			if !strings.HasPrefix(rel, "internal/asr/native/") &&
-				!strings.HasPrefix(rel, "internal/capture/") &&
+			if !strings.HasPrefix(rel, "internal/capture/") &&
 				!strings.HasPrefix(rel, "internal/media/") {
-				t.Errorf("%s imports \"C\" outside internal/{asr/native,capture,media}", rel)
+				t.Errorf("%s imports \"C\" outside internal/{capture,media}", rel)
 			}
 		}
 	}

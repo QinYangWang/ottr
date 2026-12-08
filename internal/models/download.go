@@ -22,7 +22,7 @@ import (
 type Supported struct {
 	ID       string // the folder under the models directory
 	Kind     string // the family inspectASRDir reports
-	Engine   string // EngineSherpa (default when empty) or EngineCrispASR
+	Engine   string // EngineCrispASR
 	Name     string
 	Detail   string // the languages, as the settings row writes them
 	Size     int64  // the archive or GGUF file size in bytes
@@ -35,16 +35,6 @@ type Supported struct {
 // GGUF file of each: a different release is a change to this table, not a
 // runtime choice.
 var supported = []Supported{
-	{
-		ID:     "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17",
-		Kind:   KindSenseVoice,
-		Engine: EngineSherpa,
-		Name:   "SenseVoice Small",
-		Detail: "zh · en · ja · ko · yue",
-		Size:   163002883,
-		URL:    "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2",
-		SHA256: "7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e",
-	},
 	{
 		ID:       "crispasr-sensevoice-small-q4_k",
 		Kind:     KindSenseVoice,
@@ -67,26 +57,6 @@ var supported = []Supported{
 		SHA256:   "6b84003db9da214c129bcdbb1c471d25b211775a905aecb253dd23aebf18b7f4",
 		FileName: "sensevoice-small-q8_0.gguf",
 	},
-	{
-		ID:     "sherpa-onnx-funasr-nano-int8-2025-12-30",
-		Kind:   KindFunASRNano,
-		Engine: EngineSherpa,
-		Name:   "FunASR Nano",
-		Detail: "zh · en",
-		Size:   841730611,
-		URL:    "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-funasr-nano-int8-2025-12-30.tar.bz2",
-		SHA256: "eb43d7ccc2e86b243f6a03b7df361033dda66db9523d1a92bf6aca2b50c9476b",
-	},
-	{
-		ID:     "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25",
-		Kind:   KindQwen3ASR,
-		Engine: EngineSherpa,
-		Name:   "Qwen3 ASR 0.6B",
-		Detail: "52 languages",
-		Size:   878702423,
-		URL:    "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2",
-		SHA256: "393f8a14e2f5fb96746aaab342997a40641001fbd5bf9592a080a8329178ee96",
-	},
 }
 
 // SupportedModels are the models Ottr can run, downloaded or not.
@@ -108,7 +78,7 @@ func supportedByID(id string) (Supported, bool) {
 
 func normalizeEngine(engine string) string {
 	if engine == "" {
-		return EngineSherpa
+		return EngineCrispASR
 	}
 	return engine
 }

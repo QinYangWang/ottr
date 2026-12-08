@@ -1,21 +1,24 @@
-# ADR-0005: Run CrispASR as a zero-cgo spawn-and-kill sidecar (CLI + `--stream-json`)
+# ADR-0005: Replace sherpa-onnx with CrispASR spawn-and-kill sidecar (CLI + `--stream-json` + FireRed VAD)
 
 **Summary.** In the context of local speech recognition, facing ONNX Runtime's
-~725 MB peak RSS for SenseVoice Small int8, dual-pool memory overhead, and
-`CGO_ENABLED=0` builds having no working ASR engine, we decided to run a pinned
-`crispasr` binary per task with immediate exit on completion — offline via
-single-shot CLI (`-ojf`) and live subtitles via `crispasr --stream --stream-json`
+~725 MB peak RSS for SenseVoice Small int8, dual-pool memory overhead, cgo
+worker complexity, and `CGO_ENABLED=0` builds having no working ASR engine, we
+decided to replace `sherpa-onnx` and the global cross-recording speaker
+voiceprint library with a pinned `crispasr` binary + FireRed VAD
+(`firered-vad.gguf`) run per task with immediate exit on completion — offline
+via single-shot CLI (`-np -sp -ojf`) and live subtitles via
+`crispasr --stream --stream-json --vad --vad-model firered-vad.gguf`
 stdin/stdout pipe — and against a persistent HTTP daemon, dual pools, `purego`
-C-ABI bindings, or cross-recording speaker voiceprint matching on CrispASR, to
-minimize active RSS (52–67% lower), guarantee 0 ms idle residency and 100% OS
-memory reclamation, and unlock full ASR in zero-cgo builds.
+C-ABI bindings, or cross-recording speaker voiceprint matching, to minimize
+active RSS (52–67% lower), guarantee 0 ms idle residency and 100% OS memory
+reclamation, and unlock full ASR in zero-cgo builds.
 
 - **Status**: proposed
 - **Date**: 2026-12-08
 - **Deciders**: QinYangWang (owner)
 - **Owner**: QinYangWang
-- **Applies to**: `internal/asr/crispasr_*.go`, `internal/asr/runtime.go`, `internal/asr/service.go`, `internal/asr/live.go`, `internal/models/**`, `cmd/setup/main.go`
-- **Related**: [ADR-0003](ADR-0003-isolate-sherpa-onnx-in-self-reexec-worker.md)
+- **Applies to**: `internal/asr/**`, `internal/models/**`, `internal/native/**`, `cmd/setup/main.go`
+- **Related**: [ADR-0003](ADR-0003-isolate-sherpa-onnx-in-self-reexec-worker.md) (superseded by this ADR when accepted)
 
 ## Context
 
@@ -27,7 +30,7 @@ Small int8, and `CGO_ENABLED=0` builds cannot transcribe at all.
 
 [CrispASR](https://github.com/CrispStrobe/CrispASR) is a single-binary C++/ggml
 speech runtime that natively runs GGUF quantizations of SenseVoice Small,
-FunASR Nano, and Qwen3 ASR. Because its CPU cold start (`-ng`) is ~60 ms,
+FunASR Nano, and Qwen3 ASR. Because its CPU cold start (`-ng`) is ~38–60 ms,
 keeping a persistent daemon or dual recognizer pools adds complexity and idle
 memory with virtually no latency benefit.
 
@@ -35,17 +38,19 @@ memory with virtually no latency benefit.
 
 - Minimum active memory footprint (>50% lower RSS for SenseVoice Small) and
   immediate 100% OS-level memory reclamation when a job or live recording ends.
-- No dual-pool coexistence for CrispASR; no forced wrapping into `sherpa-onnx`'s
-  recognizer pool or sliding-window `streamer`.
+- CrispASR-only ASR architecture: remove `sherpa-onnx`, the cgo worker, dual
+  recognizer pools, and the global cross-recording speaker voiceprint library.
 - Native streaming subtitles following CrispASR's `docs/streaming.md`
-  (`--stream --stream-json` NDJSON over stdin/stdout pipes).
+  (`--stream --stream-json` NDJSON over stdin/stdout pipes) with FireRed VAD
+  (`--vad --vad-model firered-vad.gguf`) so trailing silence triggers `final`
+  segmentation reliably.
 - Full offline and live-subtitle transcription in `CGO_ENABLED=0` builds with
   zero C compiler or dynamic library ABI maintenance.
-- Pin release archives and GGUF model files by SHA-256 digest; never search
-  `PATH` for arbitrary binaries.
+- Pin release archives, `firered-vad.gguf`, and GGUF model files by SHA-256
+  digest; never search `PATH` for arbitrary binaries.
 
 **Evidence**: measured on macOS 26.6.2 (arm64, CrispASR v0.8.57 vs ADR-0003
-`sherpa-onnx` SenseVoice Small int8 on the same OS/arch, 9 s 16 kHz WAV):
+`sherpa-onnx` SenseVoice Small int8 on the same OS/arch):
 
 | Engine / Quant | Model file | Cold start | Loaded RSS (Phys) | Post-inference RSS (Phys) | 9 s decode |
 | --- | --- | --- | --- | --- | --- |
@@ -55,51 +60,58 @@ memory with virtually no latency benefit.
 | `CrispASR` SenseVoice Q4_K (Metal) | 129 MB | 583 ms | 250.5 MB (207.7 MB) | 341.1 MB (298.4 MB) | 365 ms (VM Metal) |
 | `CrispASR` SenseVoice Q8_0 (Metal) | 240 MB | 583 ms | 353.3 MB (310.6 MB) | 451.2 MB (408.6 MB) | 284 ms (VM Metal) |
 
-2-thread live mode (`-t 2 -ng`) measured 234.7 MB RSS (Q4_K) and 345.4 MB RSS
-(Q8_0).
+Offline thread tuning + FireRed VAD (7.23 s speech WAV, Q4_K CPU `-ng`):
+- Previous `-t 4` without VAD: `327.5 ms`
+- Tuned `-t 7` (`min(8, max(2, cpus-1))`) without VAD: `192.1 ms` (1.70× faster)
+- Tuned `-t 7` with `--vad --vad-model firered-vad.gguf`: `237.2 ms` (1.38× faster on continuous speech, skips silence on long recordings)
+
+Live streaming with FireRed VAD (`--stream --stream-json --vad --vad-model firered-vad.gguf --stream-step 500 --stream-final-on-silence-ms 800`):
+- Cold start + exit: `37.5 ms`
+- Trailing silence emits `{"type":"final",...}` automatically before `Close()`, followed by `{"type":"silence",...}` heartbeats.
 
 ## Decision drivers
 
 - Minimal RAM during active use and 0 ms idle residency (spawn-and-kill).
-- Clean separation from `sherpa-onnx`'s dual pools and sliding-window wrapper.
-- Zero-cgo build compatibility (`CGO_ENABLED=0`) and zero C-struct ABI drift.
-- Explicit scope boundary: no cross-recording speaker voiceprint library on the
-  CrispASR path.
+- Single ASR engine (`crispasr`) with no `sherpa-onnx` runtime/cgo/worker code
+  or dual-pool maintenance.
+- Reliable silence-triggered `final` segmentation in live subtitles via FireRed
+  VAD.
+- Explicit scope boundary: no global cross-recording speaker voiceprint library;
+  per-recording speaker labels (`speaker_label`) remain supported.
 
 ## Considered options
 
 | Option | Pros | Cons | Verdict |
 | --- | --- | --- | --- |
-| Per-task CLI (`-ojf`) + `--stream --stream-json` pipe, spawn-and-kill | Zero cgo; zero ports/HTTP; zero dual pools; ~60 ms CPU cold start; 100% OS RAM reclamation immediately on exit/close; native `partial`/`final` JSON-Lines events | One optional platform binary (9.4 MB Win x64 CPU, 18.4 MB macOS arm64); offline extracts a temp WAV cleaned up on exit | chosen |
-| Persistent `crispasr --server` HTTP sidecar in dual pools | Zero cgo; reuses `recognizer` interface | Keeps idle processes alive (10–20 s); risks dual-pool RAM doubling; duplicates CrispASR's own `--stream-json` sliding/finalization logic | rejected: unnecessary residency and hard-fitting into sherpa's pool |
-| `ebitengine/purego` loading `libcrispasr` in self-reexec worker | Zero cgo; direct `[]float32` pointer | Must mirror `crispasr_session.h` C structs (ABI drift); Windows `libcrispasr` archive is 61.9 MB | rejected: high ABI maintenance cost and larger footprint |
-| Keep `sherpa-onnx` only | No extra binary | ~725 MB active RSS; `CGO_ENABLED=0` has no ASR | rejected: does not solve active RAM or no-cgo |
+| CrispASR-only per-task CLI (`-np -sp -ojf`) + `--stream --stream-json` + FireRed VAD | Zero cgo in ASR; zero ports/HTTP; zero dual pools; ~38–60 ms cold start; 100% OS RAM reclamation immediately on exit/close; reliable silence `final` via FireRed VAD | One platform binary + 2.2 MB VAD GGUF; no cross-recording voiceprint matching | chosen |
+| Dual-engine coexistence (`sherpa-onnx` + `crispasr`) | Keeps global speaker voiceprint library | Maintains cgo worker, dual pools, ONNX download catalog, and two ASR stacks | rejected by owner |
+| Persistent `crispasr --server` HTTP sidecar | Reuses `recognizer` interface | Keeps idle processes alive (10–20 s); risks dual-pool RAM doubling; duplicates `--stream-json` | rejected: unnecessary residency |
+| `ebitengine/purego` loading `libcrispasr` | Direct `[]float32` pointer | Must mirror C structs (ABI drift); larger Windows archive | rejected: ABI maintenance cost |
 
 ## Decision
 
-Add CrispASR as an independent, zero-cgo, spawn-and-kill ASR path in
-`internal/asr` without touching `recognizers` (`internal/asr/pool.go`) or
-`engine.go`. Models with `.gguf` weights are tagged `EngineCrispASR` in
-`internal/models` and dispatched directly from `service.go` and `live.go`:
+Remove `sherpa-onnx`, `internal/asr/native`, the self-reexec worker, recognizer
+pools, and the global cross-recording speaker voiceprint library/UI, and run
+CrispASR exclusively:
 
+- **Setup**: `cmd/setup -engine crispasr` downloads and SHA-256 verifies both
+  the pinned `crispasr` v0.8.57 binary and `firered-vad.gguf` (from
+  `cstr/firered-vad-GGUF`) into `resources/<os>-<arch>/bin/`.
 - **Offline transcription**: `transcribeCrispASR` extracts 16 kHz mono WAV into
-  a temporary directory, runs `crispasr -m <gguf> -t <threads> -ng -sp -ojf -of <out> -f <wav>`
-  under `exec.CommandContext(ctx, ...)`, parses `<out>.json` into `[]Segment`,
-  and cleans up the temp directory. When the job finishes or is cancelled, the
-  subprocess exits immediately so the OS reclaims 100% of ggml memory.
+  a temporary directory, runs `crispasr -m <gguf> -t <threads> --backend <b?> -l <l> [--vad --vad-model <vad>] -ng -np -sp -ojf -of <out> -f <wav>`
+  under `exec.CommandContext(ctx, ...)` with `min(8, max(2, cpus-1))` threads,
+  parses `<out>.json` into `[]Segment`, and cleans up the temp directory. When
+  the job finishes or is cancelled, the subprocess exits immediately.
 - **Live subtitles**: `startCrispASRStream` spawns one dedicated
-  `crispasr --stream --stream-json -m <gguf> -t <liveThreads> -ng --stream-step 500 --stream-final-on-silence-ms 800`
+  `crispasr --stream --stream-json -m <gguf> -t <liveThreads> [--vad --vad-model <vad>] -ng --stream-step 500 --stream-final-on-silence-ms 800`
   subprocess per recording. Capture audio is resampled to 16 kHz mono s16le PCM
   and piped to stdin through a bounded non-blocking queue; NDJSON `partial` and
-  `final` events on stdout map directly to `LiveSubtitle`. `Close()` flushes
-  stdin, waits briefly for the final utterance, and kills the subprocess
-  immediately.
-- **Cross-recording speaker voiceprint matching**: intentionally **not** run on
-  the CrispASR path. CrispASR does not expose a standalone speaker-embedding
-  endpoint; per-recording speaker labels (if produced by a diarizing GGUF
-  backend) are mapped directly from JSON `speaker` fields.
-- **Execution mode**: default to CPU (`-ng`) for ~60 ms startup and ~236–347 MB
-  RSS; allow `OTTR_CRISPASR_GPU=1` to opt into Metal/Vulkan/CUDA acceleration.
+  `final` events map directly to `LiveSubtitle` (`t0`/`t1` seconds -> `StartMs`/`EndMs`).
+- **Speaker labels**: per-recording `speaker_label` renaming is preserved in
+  transcripts; the global cross-recording `Speakers` voiceprint library and
+  Settings -> Speakers page are removed.
+- **Execution mode**: default to CPU (`-ng`) for ~38–60 ms startup and
+  ~236–347 MB RSS; allow `OTTR_CRISPASR_GPU=1` to opt into Metal/Vulkan/CUDA.
 
 ## Consequences
 
@@ -107,23 +119,22 @@ Add CrispASR as an independent, zero-cgo, spawn-and-kill ASR path in
 
 - SenseVoice active RSS drops from ~725 MB to ~236 MB (Q4_K) or ~347 MB (Q8_0),
   with 0 MB retained once a transcription or live recording ends.
-- `CGO_ENABLED=0` builds gain full offline and live-subtitle ASR when `crispasr`
-  and a `.gguf` model are installed.
-- `pool.go`, `engine.go`, and `streamer` stay clean and untouched by CrispASR
-  special cases.
+- `CGO_ENABLED=0` builds have full offline and live-subtitle ASR; `internal/asr`
+  is 100% pure Go with zero cgo.
+- Live subtitles reliably emit `final` on trailing silence via FireRed VAD.
+- Offline transcription runs up to 1.4–1.7× faster with tuned thread count and
+  `-np`.
 
 **Negative — accepted on purpose**
 
-- No cross-recording speaker voiceprint matching on CrispASR models.
+- No cross-recording speaker voiceprint matching or global Speakers library.
 - CrispASR's `sensevoice` backend emits segment-level `[t0, t1]` timestamps
-  without per-token timestamps and uses sliding-window steps in `--stream-json`
-  (native token-level streaming requires a `CAP_STREAMING` GGUF backend such as
-  Nemotron or Qwen3-ASR).
+  without per-token timestamps.
 
 ## Implementation and enforcement
 
-- [`internal/asr/crispasr_client.go`](../../internal/asr/crispasr_client.go) — zero-cgo single-task CLI runner, `--stream --stream-json` live pipe, and JSON/NDJSON parsers.
-- [`internal/asr/crispasr_assets.go`](../../internal/asr/crispasr_assets.go) — pinned `crispasr` release archives and SHA-256 verification.
-- [`internal/models/models.go`](../../internal/models/models.go), [`internal/models/download.go`](../../internal/models/download.go) — `.gguf` detection (`EngineCrispASR`) and pinned SenseVoice Q4_K/Q8_0 downloads.
-- [`internal/arch_test.go`](../../internal/arch_test.go) — `TestArchNoExternalMediaExec` allows `os/exec` in `internal/asr/crispasr_client.go` alongside `worker_client.go`.
-- Mechanical: `GOOS={linux,darwin,windows} CGO_ENABLED=0 go build ./...`; `CGO_ENABLED=1 go test ./...`.
+- [`internal/asr/crispasr_client.go`](../../internal/asr/crispasr_client.go) — zero-cgo single-task CLI runner, `--stream --stream-json` live pipe with `--vad`, and JSON/NDJSON parsers.
+- [`internal/asr/crispasr_assets.go`](../../internal/asr/crispasr_assets.go) — pinned `crispasr` v0.8.57 release archives and `firered-vad.gguf` SHA-256 installer.
+- [`internal/models/models.go`](../../internal/models/models.go), [`internal/models/download.go`](../../internal/models/download.go) — `.gguf`-only detection (`EngineCrispASR`) and pinned SenseVoice Q4_K/Q8_0 downloads.
+- [`internal/arch_test.go`](../../internal/arch_test.go) — `TestArchCgoConfined` forbids cgo in `internal/asr`; `TestArchNoExternalMediaExec` allows `os/exec` only in `internal/asr/crispasr_client.go`.
+- Mechanical: `GOOS={linux,darwin,windows} CGO_ENABLED=0 go build ./...`; `CGO_ENABLED=1 go test ./internal ./internal/asr ./internal/models`.

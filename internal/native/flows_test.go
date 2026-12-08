@@ -350,8 +350,8 @@ func TestTranscribingNamesTheModelChosen(t *testing.T) {
 	a, _ := newTestApp(t)
 	base := a.MM.ModelsDir()
 	files := map[string][]string{
-		"sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17": {"tokens.txt", "model.int8.onnx"},
-		"sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25":              {"conv_frontend.onnx", "encoder.int8.onnx", "decoder.int8.onnx", "tokenizer/vocab.json"},
+		"crispasr-sensevoice-small-q4_k": {"sensevoice-small-q4_k.gguf"},
+		"crispasr-qwen3-asr-0.6b-q4_k":   {"qwen3-asr-0.6b-q4_k.gguf"},
 	}
 	for dir, names := range files {
 		for _, name := range names {
@@ -376,11 +376,11 @@ func TestTranscribingNamesTheModelChosen(t *testing.T) {
 		}
 		t.Fatalf("the stage says %q, want %q", got, want)
 	}
-	if err := a.MM.Select(filepath.Join(base, "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25")); err != nil {
+	if err := a.MM.Select(filepath.Join(base, "crispasr-qwen3-asr-0.6b-q4_k")); err != nil {
 		t.Fatal(err)
 	}
 	stage("Transcribing with Qwen3")
-	a.useModel(models.Offer{Path: filepath.Join(base, "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17")})
+	a.useModel(models.Offer{Path: filepath.Join(base, "crispasr-sensevoice-small-q4_k")})
 	stage("Transcribing with SenseVoice")
 }
 

@@ -5,10 +5,10 @@ Files here are copied into the app by `mygo build` and `mygo dev`: into
 Windows and Linux. At run time `mygo.App.Path(mygo.PathResources)` is that
 directory.
 
-## The ASR library
+## The ASR runtime
 
-Transcription calls sherpa-onnx in process, so its C API library has to be
-**here**, not only in `%APPDATA%\Ottr\bin`: `internal/asr` looks in
+Transcription invokes the pinned `crispasr` binary as a zero-cgo sidecar with
+`firered-vad.gguf` for voice activity detection: `internal/asr` looks in
 `resources/bin` first and falls back to the user's bin folder for a manual
 install.
 
@@ -18,26 +18,20 @@ Put the files in the directory of each platform the app is built for
 ```
 resources/
 ├── windows-amd64/bin/
-│   ├── sherpa-onnx-c-api.dll
-│   ├── onnxruntime.dll
-│   ├── onnxruntime_providers_shared.dll
-│   └── silero_vad.onnx          (every platform: live subtitles' pauses)
+│   ├── crispasr.exe
+│   └── firered-vad.gguf
 ├── darwin-arm64/bin/
-│   ├── libsherpa-onnx-c-api.dylib
-│   ├── libonnxruntime.dylib
-│   └── libonnxruntime_providers_shared.dylib
+│   ├── crispasr
+│   └── firered-vad.gguf
 ├── darwin-amd64/bin/            (same files, Intel builds)
 ├── linux-amd64/bin/
-│   ├── libsherpa-onnx-c-api.so
-│   ├── libonnxruntime.so
-│   └── libonnxruntime_providers_shared.so
+│   ├── crispasr
+│   └── firered-vad.gguf
 └── linux-arm64/bin/             (same files, ARM64 builds)
 ```
 
-Use the release matching the pinned version in
-[Models](../docs/models.md#native-runtime) (v2.0.1), and keep the library and
-its `onnxruntime` together: a mismatched runtime crashes in the C library
-rather than returning an error. `cmd/setup` fetches exactly that pair.
+Run `go run ./cmd/setup -engine crispasr` to download and SHA-256 verify both
+the pinned `crispasr` release binary and `firered-vad.gguf`.
 
 The build signs these files along with the app, so an installed Ottr needs no
 separate ASR install and no `PATH` change. A platform directory with no files

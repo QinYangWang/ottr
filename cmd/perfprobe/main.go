@@ -27,15 +27,11 @@ import (
 	"runtime/pprof"
 	"time"
 
-	"ottr/internal/asr"
 	"ottr/internal/media"
 	"ottr/internal/sysres"
 )
 
 func main() {
-	if asr.MaybeRunWorker() {
-		return
-	}
 	seconds := flag.Int("seconds", 30, "how long the recording phase runs")
 	width := flag.Int("w", 1920, "canvas width")
 	height := flag.Int("h", 1080, "canvas height")
@@ -44,7 +40,7 @@ func main() {
 	audio := flag.Bool("audio", true, "encode a 48 kHz stereo track too")
 	live := flag.Bool("live", false, "load the ASR model and run live recognition, as recording with live subtitles does")
 	modelDir := flag.String("model", "", "the ASR model directory for -live (default: the app's models folder)")
-	binDir := flag.String("bin", "", "the sherpa-onnx library directory for -live (default: resources/<os>-<arch>/bin)")
+	binDir := flag.String("bin", "", "the crispasr binary directory for -live (default: resources/<os>-<arch>/bin)")
 	heapFile := flag.String("heap", "", "write a Go heap profile here at the end")
 	out := flag.String("out", "", "write the recording here and keep it (default: a temporary file, removed)")
 	pace := flag.Bool("pace", true, "write in real time, as a recording does")

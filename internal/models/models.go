@@ -17,7 +17,7 @@ type Info struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Kind      string `json:"kind"`             // the family, sense_voice etc.; "asr" when unknown
-	Engine    string `json:"engine,omitempty"` // EngineSherpa or EngineCrispASR
+	Engine    string `json:"engine,omitempty"` // EngineCrispASR
 	Path      string `json:"path"`
 	SizeBytes int64  `json:"sizeBytes"`
 	Installed bool   `json:"installed"`
@@ -30,30 +30,20 @@ const (
 	KindQwen3ASR   = "qwen3_asr"
 	KindGGUF       = "gguf"
 
-	EngineSherpa   = "sherpa"
 	EngineCrispASR = "crispasr"
 )
 
-// ASRModel holds verified paths to one supported model family.
+// ASRModel holds verified paths to one CrispASR GGUF model.
 type ASRModel struct {
-	Dir            string
-	Kind           string
-	Engine         string // EngineSherpa (default when empty) or EngineCrispASR
-	Backend        string // CrispASR --backend hint (empty lets crispasr auto-detect from GGUF)
-	GGUF           string // path to .gguf model file for EngineCrispASR
-	Tokens         string
-	Model          string
-	EncoderAdaptor string
-	LLM            string
-	Embedding      string
-	Tokenizer      string
-	ConvFrontend   string
-	Encoder        string
-	Decoder        string
-	Size           int64
+	Dir     string
+	Kind    string
+	Engine  string // EngineCrispASR
+	Backend string // CrispASR --backend hint (empty lets crispasr auto-detect from GGUF)
+	GGUF    string // path to .gguf model file
+	Size    int64
 }
 
-// IsCrispASR reports whether this model runs on the CrispASR HTTP sidecar.
+// IsCrispASR reports whether this model runs on CrispASR.
 func (m ASRModel) IsCrispASR() bool {
 	return m.Engine == EngineCrispASR || m.GGUF != ""
 }
@@ -143,21 +133,6 @@ func (m *Manager) BinDir() string {
 	return ""
 }
 
-// DiarizationModels returns the separate speaker segmentation and embedding
-// models, which are not ASR choices and never appear in the model list.
-func (m *Manager) DiarizationModels() (segmentation, embedding string, err error) {
-	m.mu.Lock()
-	dir := m.modelsDir
-	m.mu.Unlock()
-	root := filepath.Join(filepath.Dir(dir), "diarization")
-	segmentation = filepath.Join(root, "pyannote", "model.onnx")
-	embedding = filepath.Join(root, "eres2net.onnx")
-	if !fileNonEmpty(segmentation) || !fileNonEmpty(embedding) {
-		return "", "", errors.New("speaker diarization models are not installed")
-	}
-	return segmentation, embedding, nil
-}
-
 // SetDirs updates the search directories.
 func (m *Manager) SetDirs(modelsDir, binDir string) {
 	m.mu.Lock()
@@ -224,35 +199,10 @@ func (m *Manager) FindASRModel() (*ASRModel, error) {
 	if lastErr != nil {
 		return nil, fmt.Errorf("no valid ASR model found: %w", lastErr)
 	}
-	return nil, fmt.Errorf("no supported ASR model installed; use SenseVoice, FunASR Nano or Qwen3 ASR in %s", dir)
+	return nil, fmt.Errorf("no CrispASR GGUF model installed in %s", dir)
 }
 
 func inspectASRDir(dir string) (*ASRModel, error) {
-	if tokens := filepath.Join(dir, "tokens.txt"); fileNonEmpty(tokens) {
-		if model, err := findOnnx(dir, "model"); err == nil {
-			return &ASRModel{Dir: dir, Kind: KindSenseVoice, Engine: EngineSherpa, Tokens: tokens, Model: model, Size: fileSizes(tokens, model)}, nil
-		}
-	}
-	if tokenizer := findTokenizer(dir); tokenizer != "" {
-		adaptor, adaptorErr := findOnnx(dir, "encoder_adaptor")
-		llm, llmErr := findOnnx(dir, "llm")
-		embedding, embeddingErr := findOnnx(dir, "embedding")
-		if adaptorErr == nil && llmErr == nil && embeddingErr == nil {
-			return &ASRModel{
-				Dir: dir, Kind: KindFunASRNano, Engine: EngineSherpa, EncoderAdaptor: adaptor, LLM: llm, Embedding: embedding,
-				Tokenizer: tokenizer, Size: fileSizes(adaptor, llm, embedding),
-			}, nil
-		}
-		frontend, frontendErr := findOnnx(dir, "conv_frontend")
-		encoder, encoderErr := findOnnx(dir, "encoder")
-		decoder, decoderErr := findOnnx(dir, "decoder")
-		if frontendErr == nil && encoderErr == nil && decoderErr == nil {
-			return &ASRModel{
-				Dir: dir, Kind: KindQwen3ASR, Engine: EngineSherpa, ConvFrontend: frontend, Encoder: encoder, Decoder: decoder,
-				Tokenizer: tokenizer, Size: fileSizes(frontend, encoder, decoder),
-			}, nil
-		}
-	}
 	if gguf, err := findGGUF(dir); err == nil {
 		kind, backend := classifyGGUF(filepath.Base(gguf))
 		return &ASRModel{
@@ -264,7 +214,7 @@ func inspectASRDir(dir string) (*ASRModel, error) {
 			Size:    fileSizes(gguf),
 		}, nil
 	}
-	return nil, errors.New("not a supported SenseVoice, FunASR Nano, Qwen3 ASR or CrispASR GGUF model")
+	return nil, errors.New("not a supported CrispASR GGUF model")
 }
 
 func findGGUF(dir string) (string, error) {
@@ -313,50 +263,6 @@ func fileSizes(paths ...string) int64 {
 		}
 	}
 	return total
-}
-
-// findTokenizer finds the Qwen3 tokenizer folder sherpa-onnx is given:
-// Qwen3-0.6B/ in FunASR Nano's archive, tokenizer/ (vocab.json and
-// merges.txt, no tokenizer.json) in Qwen3 ASR's, or the model folder itself.
-func findTokenizer(dir string) string {
-	candidate := filepath.Join(dir, "Qwen3-0.6B")
-	if st, err := os.Stat(candidate); err == nil && st.IsDir() {
-		return candidate
-	}
-	if sub := filepath.Join(dir, "tokenizer"); fileNonEmpty(filepath.Join(sub, "vocab.json")) {
-		return sub
-	}
-	if fileNonEmpty(filepath.Join(dir, "tokenizer.json")) || fileNonEmpty(filepath.Join(dir, "vocab.json")) {
-		return dir
-	}
-	return ""
-}
-
-func findOnnx(dir, prefix string) (string, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return "", err
-	}
-	// Prefer .int8.onnx for lower memory and faster CPU inference.
-	var int8Match, generalMatch string
-	for _, e := range entries {
-		name := e.Name()
-		if strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ".onnx") {
-			full := filepath.Join(dir, name)
-			if strings.HasSuffix(name, ".int8.onnx") {
-				int8Match = full
-			} else if generalMatch == "" {
-				generalMatch = full
-			}
-		}
-	}
-	if int8Match != "" {
-		return int8Match, nil
-	}
-	if generalMatch != "" {
-		return generalMatch, nil
-	}
-	return "", fmt.Errorf("missing %s ONNX model in %s", prefix, dir)
 }
 
 // displayName is a model as the window names it: the pinned entry its folder

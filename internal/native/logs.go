@@ -134,8 +134,6 @@ func (a *App) currentViewName() string {
 			return "settings/general"
 		case tabSpeech:
 			return "settings/speech"
-		case tabSpeakers:
-			return "settings/speakers"
 		case tabLogs:
 			return "settings/logs"
 		case tabAbout:
