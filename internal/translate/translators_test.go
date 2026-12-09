@@ -587,16 +587,16 @@ func TestLocalTranslationModelsAndPIDTracking(t *testing.T) {
 	if _, ok := trSvc.ActiveLocalModel(); ok {
 		t.Fatal("expected no active local model in empty dir")
 	}
-	// Simulate an installed HY-MT2 Q4_K_M GGUF model.
-	modelDir := filepath.Join(modelsDir, "hy-mt2-1.8b-q4_k_m")
+	// Simulate an installed HY-MT3 Q4_K_M GGUF model.
+	modelDir := filepath.Join(modelsDir, "hy-mt3-1.8b-q4_k_m")
 	if err := os.MkdirAll(modelDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(modelDir, "Hy-MT2-1.8B-Q4_K_M.gguf"), []byte("gguf"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(modelDir, "Hy-MT3-1.8B-Q4_K_M.gguf"), []byte("gguf"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	offer, ok := trSvc.ActiveLocalModel()
-	if !ok || offer.ID != "hy-mt2-1.8b-q4_k_m" {
+	if !ok || offer.ID != "hy-mt3-1.8b-q4_k_m" {
 		t.Fatalf("ActiveLocalModel = %+v, %v", offer, ok)
 	}
 	cfg, err := trSvc.UseLocalModel(offer.ID)
