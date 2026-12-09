@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/playback.png" alt="Ottr 回放详情页、波形时间轴与双语转录">
+  <img src="docs/assets/playback.gif" alt="Ottr 回放详情页、波形时间轴与双语转录">
 </p>
 
 开跨国会议、看外语分享，还是快速记录一段语音备忘？**Ottr** 使用系统级硬件加速录制屏幕或纯音频，在本地完成快速语音转录与实时双语翻译，并将每次记录沉淀为可全文检索的笔记与 AI 纪要——**无 Electron、无 WebView、无 FFmpeg 子进程**。
@@ -41,32 +41,30 @@
 - **AI 结构化纪要与全文检索库**：一键生成概览、核心要点、行动项与时间轴章节；SQLite 全文搜索覆盖标题、转录、说话人与纪要，支持导出 SRT、纯文本与 Markdown。
 - **双语原生界面与自动更新**：原生浅色/深色主题与中英双语界面，内置基于 MyGo Updater 的签名自动更新窗口。
 
-## 界面预览
+## 页面演示
 
 <table>
   <tr>
-    <td><img src="docs/assets/audio-notes.png" alt="纯录音转录与实时总结"></td>
-    <td><img src="docs/assets/summary.png" alt="AI 结构化纪要"></td>
+    <td><img src="docs/assets/recording.gif" alt="屏幕录制与实时双语字幕"></td>
+    <td><img src="docs/assets/audio-notes.gif" alt="纯录音转录与实时总结"></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>录音转录（Voice Note）</b> — 纯音频录制、实时转录与时间戳重点记录</sub></td>
-    <td align="center"><sub><b>AI 纪要</b> — 自动提炼概览、关键要点、行动项与章节</sub></td>
+    <td align="center"><sub><b>屏幕录制</b></sub></td>
+    <td align="center"><sub><b>录音笔记</b></sub></td>
   </tr>
   <tr>
-    <td><img src="docs/assets/live-subtitles.png" alt="实时双语字幕预览与样式设置"></td>
-    <td><img src="docs/assets/recording.png" alt="录屏实时字幕与独立弹出窗口"></td>
+    <td><img src="docs/assets/live-subtitles.gif" alt="实时双语字幕"></td>
+    <td><img src="docs/assets/library.gif" alt="可检索媒体库"></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>实时字幕</b> — 桌面双语悬浮字幕与样式自定义</sub></td>
-    <td align="center"><sub><b>屏幕录制</b> — 实时双语字幕与可弹出独立悬浮窗</sub></td>
+    <td align="center"><sub><b>实时字幕</b></sub></td>
+    <td align="center"><sub><b>媒体库</b></sub></td>
   </tr>
   <tr>
-    <td><img src="docs/assets/library.png" alt="可检索媒体库"></td>
-    <td><img src="docs/assets/onboarding.png" alt="4 步初始化引导"></td>
+    <td colspan="2" align="center"><img src="docs/assets/onboarding.gif" alt="首次启动引导"></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>媒体库</b> — SQLite 全文搜索、列表/网格视图与多格式导出</sub></td>
-    <td align="center"><sub><b>首次启动引导</b> — 系统权限、语音模型与翻译模型一站式配置</sub></td>
+    <td colspan="2" align="center"><sub><b>首次启动引导</b></sub></td>
   </tr>
 </table>
 

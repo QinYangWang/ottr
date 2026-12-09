@@ -28,7 +28,7 @@ jobs:
         run: |
           mkdir -p _site/assets
           cp -r site/* _site/
-          cp docs/assets/*.png _site/assets/
+          cp docs/assets/*.png docs/assets/*.gif _site/assets/
           cp internal/native/icon.png _site/assets/icon.png
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5
