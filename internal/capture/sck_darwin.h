@@ -26,4 +26,10 @@ void *ottr_sck_open(const char *id, int cursor, int max_fps,
 
 void ottr_sck_close(void *stream);
 
+/* ottr_sck_snapshot grabs a single downscaled RGBA thumbnail via
+ * SCScreenshotManager (macOS 14+) without opening an SCStream. Caller frees
+ * *out_rgba with free(). */
+int ottr_sck_snapshot(const char *id, int max_w,
+	uint8_t **out_rgba, int *out_w, int *out_h);
+
 #endif

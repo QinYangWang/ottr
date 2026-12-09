@@ -3,7 +3,7 @@
 package capture
 
 /*
-#cgo LDFLAGS: -ld3d11 -ldxgi -lruntimeobject -lole32 -luuid -ldwmapi
+#cgo LDFLAGS: -ld3d11 -ldxgi -lruntimeobject -lole32 -luuid -ldwmapi -lgdi32
 #include <stdlib.h>
 #include "wgc.h"
 
@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"runtime/cgo"
 	"sync"
 	"time"
@@ -60,6 +61,23 @@ func (b *windowsBackend) Sources(ctx context.Context) ([]Source, error) {
 
 func (b *windowsBackend) Open(ctx context.Context, cfg StreamConfig) (Stream, error) {
 	return b.openShared(ctx, cfg, 0, nil)
+}
+
+// Snapshot grabs a single scaled thumbnail via lightweight Win32 GDI without
+// spinning up a D3D11 device or WGC capture session.
+func (b *windowsBackend) Snapshot(sourceID string, maxWidth int) (*image.RGBA, error) {
+	id := C.CString(sourceID)
+	defer C.free(unsafe.Pointer(id))
+	var ptr *C.uint8_t
+	var w, h C.int
+	if rc := C.ottr_wgc_snapshot(id, C.int(maxWidth), &ptr, &w, &h); rc != 0 || ptr == nil || w <= 0 || h <= 0 {
+		return nil, ErrNoFrame
+	}
+	defer C.free(unsafe.Pointer(ptr))
+	iw, ih := int(w), int(h)
+	img := image.NewRGBA(image.Rect(0, 0, iw, ih))
+	copy(img.Pix, unsafe.Slice((*byte)(unsafe.Pointer(ptr)), iw*ih*4))
+	return img, nil
 }
 
 // OpenWithGPUDevice opens WGC on the hardware H.264 encoder's ID3D11Device so

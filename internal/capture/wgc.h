@@ -41,4 +41,10 @@ int ottr_wgc_alive(const char *id);
 /* ottr_wgc_close stops the stream; when it returns no callback runs again. */
 void ottr_wgc_close(void *stream);
 
+/* ottr_wgc_snapshot captures a single downscaled RGBA thumbnail via lightweight
+ * Win32 GDI (PrintWindow / StretchBlt) without creating a D3D11 device or WGC
+ * session. Caller frees *out_rgba with free(). */
+int ottr_wgc_snapshot(const char *id, int max_w,
+	uint8_t **out_rgba, int *out_w, int *out_h);
+
 #endif

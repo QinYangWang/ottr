@@ -54,6 +54,13 @@ type Backend interface {
 	Close() error
 }
 
+// Snapshotter is an optional Backend capability that grabs a single scaled
+// thumbnail of a display or window using lightweight OS snapshot APIs (GDI /
+// SCScreenshotManager) without creating a video capture stream or GPU device.
+type Snapshotter interface {
+	Snapshot(sourceID string, maxWidth int) (*image.RGBA, error)
+}
+
 // The ways capture fails, for the window to explain. Errors keep their cause
 // and wrap one of these.
 var (
