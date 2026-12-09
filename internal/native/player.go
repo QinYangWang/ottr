@@ -283,7 +283,11 @@ func (a *App) playerSurface(c *ui.Context, t *ui.Theme, m library.Media, full bo
 			ratio = float32(m.Width) / float32(m.Height)
 		}
 		_, winH := c.Size()
-		maxH := max(winH-TitleBarHeight-kit.ToolbarHeight-40, 240)
+		reserve := float32(40)
+		if m.DurationMs > 0 && m.Source != "screenshot" {
+			reserve = 176 // leave room for the unified waveform + subtitle timeline below
+		}
+		maxH := max(winH-TitleBarHeight-kit.ToolbarHeight-reserve, 220)
 		stage.FillWidth().AspectRatio(ratio).MaxHeight(maxH).Radius(kit.RadiusCard)
 	}
 	controls := m.Source != "screenshot" && (stage.Hovered() || a.playback.seeking)
@@ -327,6 +331,9 @@ func (a *App) playerSurface(c *ui.Context, t *ui.Theme, m library.Media, full bo
 				a.togglePlayback(m)
 			}
 		}
+		if full && len(a.segs) > 0 {
+			a.fullScreenSubtitleOverlay(c, m, controls)
+		}
 		if controls {
 			ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).Padding(36, 12, 8, 12).Gap(2).
 				Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.7), 180).Children(func() {
@@ -334,6 +341,46 @@ func (a *App) playerSurface(c *ui.Context, t *ui.Theme, m library.Media, full bo
 				a.playbackControls(c, t, m, stage.Bounds().W)
 			})
 		}
+	})
+}
+
+// fullScreenSubtitleOverlay renders the active subtitle line cleanly above the
+// bottom transport bar in fullscreen playback so it never collides with controls.
+func (a *App) fullScreenSubtitleOverlay(c *ui.Context, m library.Media, controlsVisible bool) {
+	activeID := a.activeSegment(m)
+	if activeID == 0 {
+		return
+	}
+	var text, translated string
+	for _, seg := range a.segs {
+		if seg.ID == activeID {
+			text = seg.Text
+			break
+		}
+	}
+	if text == "" {
+		return
+	}
+	if a.showTranslation {
+		for _, seg := range a.trans.Segments {
+			if seg.SegmentID == activeID {
+				translated = seg.TranslatedText
+				break
+			}
+		}
+	}
+	bottom := float32(28)
+	if controlsVisible {
+		bottom = 92
+	}
+	ui.Row(c).Absolute().Left(24).Right(24).Bottom(bottom).Justify(ui.Center).Children(func() {
+		ui.Column(c).MaxWidth(820).Padding(10, 18).Gap(4).Radius(kit.RadiusCard).
+			Background(ui.RGBA(0, 0, 0, 0.68)).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, text).FontSize(18).FontWeight(500).TextColor(onMedia())
+			if translated != "" {
+				ui.Text(c, translated).FontSize(15).TextColor(ui.Hex("#FFD60A"))
+			}
+		})
 	})
 }
 

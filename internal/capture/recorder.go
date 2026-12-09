@@ -36,6 +36,7 @@ type AudioDevice struct {
 // Config selects what to record.
 type Config struct {
 	SourceID     string `json:"sourceId"`
+	AudioOnly    bool   `json:"audioOnly,omitempty"`
 	SystemAudio  bool   `json:"systemAudio"`
 	Mic          bool   `json:"mic"`
 	SpeakerID    string `json:"speakerId,omitempty"`
@@ -125,7 +126,7 @@ type session struct {
 	file     string
 	started  time.Time
 	poster   []byte
-	writer   *media.Writer
+	writer   recordingWriter
 	pump     *framePump
 	mix      *pcmMixer
 	audio    []*audioStream
@@ -214,6 +215,9 @@ func (r *Recorder) Start(cfg Config) error {
 	defer r.mu.Unlock()
 	if r.current != nil {
 		return errors.New("a recording is already in progress")
+	}
+	if cfg.AudioOnly {
+		return r.startAudioOnlyLocked(cfg)
 	}
 	if r.Backend == nil {
 		return errors.New("no capture backend is configured")
@@ -465,7 +469,9 @@ func (r *Recorder) Stop() (library.Media, error) {
 		sess.stopGPU()
 	}
 	sess.cancel()
-	sess.pump.close()
+	if sess.pump != nil {
+		sess.pump.close()
+	}
 	sess.mix.flush()
 	if cause := sess.cause(); cause != nil {
 		_ = sess.writer.Abort()

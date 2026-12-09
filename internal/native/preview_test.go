@@ -305,6 +305,23 @@ func TestPreview(t *testing.T) {
 	shoot("27-live-popout", func(c *ui.Context) { a.livePopoutFrame(c, a.applyTheme(c)) }, livePopoutWidth, livePopoutHeight, false)
 	a.recording, a.livePoppedOut, a.late = false, false, nil
 
+	// Pure audio-only recording & live transcription split view (light & dark).
+	a.closeDetail()
+	a.audioNotesOpen, a.recording, a.audioRecording = true, true, true
+	a.audioTitle = "新录音 2"
+	a.startedAt = time.Now().Add(-89 * time.Second)
+	a.late = []liveLine{
+		{at: 55000, utterance: 1, text: "然后像这个内容整理，跟大家一起再回忆一下，详细的在会议上面没有跟他们讲，这个我们内部可以把这个会过一下。", final: true},
+		{at: 74000, utterance: 2, text: "第一个就是咱们今天这次只做 push 协议，所以在里面的方案里加一个 request id。", final: true},
+		{at: 86000, utterance: 3, text: "还有负荷认证和负荷检验这个作用，所以先确认一下边界", final: false},
+	}
+	a.audioNotes = []audioKeyNote{
+		{atMs: 55000, text: "内部先对齐会议细节与后续改动范围"},
+		{atMs: 74000, text: "本次只做 push 协议，补齐 request id 字段"},
+	}
+	shoot("28-audio-notes", func(c *ui.Context) { a.frame(c, a.applyTheme(c)) }, WideWidth, WideHeight, false)
+	a.audioNotesOpen, a.recording, a.audioRecording, a.late, a.audioNotes, a.audioTitle = false, false, false, nil, nil, ""
+
 	// The first run: nothing in the library.
 	empty, _ := newTestApp(t)
 	for _, m := range empty.media {
