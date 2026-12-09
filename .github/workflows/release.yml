@@ -64,6 +64,7 @@ jobs:
 
   build:
     needs: resolve
+    if: always() && !cancelled() && needs.resolve.result == 'success'
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     permissions:
@@ -162,6 +163,7 @@ jobs:
 
   msix:
     needs: resolve
+    if: always() && !cancelled() && needs.resolve.result == 'success'
     uses: ./.github/workflows/msix.yml
     with:
       tag: ${{ needs.resolve.outputs.tag }}
@@ -169,7 +171,7 @@ jobs:
 
   publish:
     needs: [resolve, build, msix]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.msix.result == 'success' }}
+    if: ${{ always() && !cancelled() && needs.build.result == 'success' && needs.msix.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -191,7 +193,7 @@ jobs:
 
   store:
     needs: [msix, publish]
-    if: ${{ !cancelled() && needs.msix.result == 'success' }}
+    if: ${{ always() && !cancelled() && needs.msix.result == 'success' && needs.publish.result == 'success' }}
     runs-on: windows-latest
     permissions:
       contents: read
