@@ -86,11 +86,13 @@ func main() {
 		if err != nil {
 			log.Fatalf("user data dir: %v", err)
 		}
+		cacheDir, _ := mygo.App.Path(mygo.PathCache)
+		videosDir, _ := mygo.App.Path(mygo.PathVideos)
 		if err := native.DefaultLogs.SetDir(filepath.Join(dir, "logs")); err != nil {
 			log.Printf("logs dir: %v", err)
 		}
-		mm.SetDirs(filepath.Join(dir, "models"), filepath.Join(dir, "bin"))
-		trSvc.SetDirs(filepath.Join(dir, "translate-models"), filepath.Join(dir, "bin"))
+		mm.SetDirs(defaultModelsDir(runtime.GOOS, dir, cacheDir, "models"), filepath.Join(dir, "bin"))
+		trSvc.SetDirs(defaultModelsDir(runtime.GOOS, dir, cacheDir, "translate-models"), filepath.Join(dir, "bin"))
 		// The database is in dir unless it was moved (Settings ▸ General);
 		// the start on a moved one deletes the file it was moved from.
 		dbPath := storage.DatabasePath(dir)
@@ -108,7 +110,7 @@ func main() {
 		js.Open(db)
 		mm.Open(db)
 		prefs.Open(db)
-		rec.Dir = filepath.Join(dir, "recordings")
+		rec.Dir = defaultRecordingsDir(dir, videosDir)
 		if chosen := prefs.Get(settings.RecordingsDir); chosen != "" {
 			rec.Dir = chosen
 		}
