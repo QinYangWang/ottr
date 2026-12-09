@@ -273,10 +273,12 @@ type App struct {
 
 	// The first-run guide: the window asks for a model until one is installed
 	// or the user says later.
-	onboarding      bool
-	onboardLater    bool
-	onboardStep     int
-	onboardSampleOn bool
+	onboarding       bool
+	onboardLater     bool
+	onboardStep      int
+	onboardTransMode string // "", "offline", or "online" in onboarding step 3
+	onboardASCII     asciiArtState
+	subtitleASCII    asciiArtState
 
 	// Translate settings, read when Settings or the Translation dropdown opens
 	// them: the translator (transCfg), the AI providers and the one summaries
