@@ -27,10 +27,10 @@ jobs:
   msix:
     runs-on: windows-latest
     env:
-      MSIX_NAME: ${{ vars.MSIX_PACKAGE_NAME || 'Ottr.Desktop' }}
-      MSIX_DISPLAY_NAME: Ottr
-      MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER || 'CN=Ottr' }}
-      MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME || 'Ottr' }}
+      MSIX_NAME: ${{ secrets.MSIX_PACKAGE_NAME || vars.MSIX_PACKAGE_NAME || 'Ottr.Desktop' }}
+      MSIX_DISPLAY_NAME: ${{ secrets.MSIX_DISPLAY_NAME || vars.MSIX_DISPLAY_NAME || 'Ottr' }}
+      MSIX_PUBLISHER: ${{ secrets.MSIX_PUBLISHER || vars.MSIX_PUBLISHER || 'CN=Ottr' }}
+      MSIX_PUBLISHER_DISPLAY_NAME: ${{ secrets.MSIX_PUBLISHER_DISPLAY_NAME || vars.MSIX_PUBLISHER_DISPLAY_NAME || 'Ottr' }}
     steps:
       - uses: actions/checkout@v4
         with:
