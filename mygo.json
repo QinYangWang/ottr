@@ -4,6 +4,10 @@
   "version": "0.0.1",
   "main": "./cmd/studio",
   "icon": "internal/native/icon.png",
+  "updates": {
+    "github": "QinYangWang/ottr",
+    "publicKey": "vlb9ncRJh60iKnnNwnOzdy7jkY0B2ZKx/NOPrsSaGKo="
+  },
   "macos": {
     "minimumSystemVersion": "13.0",
     "infoPlist": {
