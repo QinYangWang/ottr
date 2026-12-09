@@ -476,7 +476,10 @@ func (a *App) subtitlePreview(c *ui.Context, t *ui.Theme) {
 		lines = []subtitlePair{{"月にはね、うさぎがいるんだって。", a.tr("They say there's a rabbit living on the moon.")}}
 	}
 	preview := ui.Column(c).Label(a.tr("Overlay preview")).FillWidth().MinHeight(200).Shrink(0).
-		Radius(kit.RadiusPanel).Clip().Gradient(ui.Hex("#1B2340"), ui.Hex("#3A2E48"), 180).
+		Radius(kit.RadiusPanel).Clip().
+		Draw(func(p *ui.Painter, r ui.Rect) {
+			a.subtitleASCII.drawOttrASCII(p, r, kit.RadiusPanel, asciiModeSubtitles, t.Dark)
+		}).
 		Justify(ui.End).AlignItems(ui.Center).Padding(46, 16, 24, 16)
 	hovered := preview.Hovered()
 	preview.Children(func() {
