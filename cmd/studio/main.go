@@ -10,6 +10,7 @@ import (
 	"runtime/debug"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 
 	"ottr/internal/asr"
 	"ottr/internal/capture"
@@ -33,6 +34,7 @@ func main() {
 		debug.SetMemoryLimit(160 << 20)
 	}
 	mygo.App.SetName("Ottr")
+	mygo.Use(updater.Plugin)
 
 	lib := &library.Service{}
 	prefs := &settings.Service{}
@@ -73,9 +75,10 @@ func main() {
 		Listen:  listen,
 		Monitor: capture.MonitorAudio,
 		Lib:     lib, Rec: rec, ASR: asrSvc, Trans: trSvc, Sum: sumSvc, Jobs: js, MM: mm,
-		Preview: capture.NewPreviewer(backend), // the picture of a source, before recording
-		Prefs:   prefs,
-		Logs:    native.DefaultLogs,
+		Preview:      capture.NewPreviewer(backend), // the picture of a source, before recording
+		Prefs:        prefs,
+		Logs:         native.DefaultLogs,
+		CheckUpdates: updater.CheckForUpdates,
 	}
 
 	mygo.App.WhenReady(func() {

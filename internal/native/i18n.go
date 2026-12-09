@@ -755,4 +755,7 @@ var zhCN = map[string]string{
 	"Audio is saved cleanly to your Library when stopped":    "停止后音频自动保存到媒体库",
 	"Generate a full AI summary anytime from the saved note": "保存后可随时一键生成完整 AI 纪要",
 	"Jot a key point…": "记录重点…",
+	"Software updates": "软件更新",
+	"Checks GitHub Releases for signed updates automatically.": "自动从 GitHub Releases 检查已签名的更新。",
+	"Check for Updates": "检查更新",
 }

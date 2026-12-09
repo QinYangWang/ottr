@@ -1,0 +1,110 @@
+<p align="center">
+  <img src="internal/native/icon.png" width="84" height="84" alt="Ottr 图标">
+</p>
+
+<h1 align="center">Ottr</h1>
+
+<p align="center">
+  本地优先的原生录屏与录音桌面应用：实时双语字幕、离线语音转录、AI 结构化纪要与可检索媒体库。
+</p>
+
+<p align="center">
+  <a href="https://github.com/QinYangWang/ottr/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/QinYangWang/ottr?include_prereleases&amp;label=release&amp;color=0a84ff&amp;labelColor=161b26"></a>
+  <img alt="支持 macOS 与 Windows" src="https://img.shields.io/badge/platform-macOS_%7C_Windows-f4f6fa?labelColor=161b26">
+  <img alt="Go 1.27" src="https://img.shields.io/badge/Go-1.27-f4f6fa?logo=go&amp;logoColor=white&amp;labelColor=161b26">
+  <a href="https://github.com/egoist/mygo"><img alt="MyGo 0.11.1" src="https://img.shields.io/badge/MyGo-0.11.1-f4f6fa?labelColor=161b26"></a>
+</p>
+
+<p align="center">
+  <a href="https://qinyangwang.github.io/ottr/">官网</a> ·
+  <a href="#下载安装">下载安装</a> ·
+  <a href="README.md">English</a> ·
+  <a href="CHANGELOG.md">更新日志</a>
+</p>
+
+<p align="center">
+  基于 <a href="https://github.com/egoist/mygo">MyGo</a> 构建 ·
+  语音识别支持 <a href="https://github.com/QwenAudio/SenseVoice">SenseVoice</a>、<a href="https://github.com/FunAudioLLM/FunASR">FunASR Nano</a> 与 <a href="https://github.com/QwenLM/Qwen3-ASR">Qwen3-ASR</a> ·
+  翻译支持 <a href="https://github.com/bilibili/Index-Translate">Index-Translate</a> 与各类 OpenAI 兼容模型
+</p>
+
+<p align="center">
+  <img src="docs/assets/playback.png" alt="Ottr 回放详情页、波形时间轴与双语转录">
+</p>
+
+开跨国会议、看外语分享，还是快速记录一段语音备忘？**Ottr** 使用系统级硬件加速录制屏幕或纯音频，在本地完成快速语音转录与实时双语翻译，并将每次记录沉淀为可全文检索的笔记与 AI 纪要——**无 Electron、无 WebView、无 FFmpeg 子进程**。
+
+- **硬件加速录屏与会议捕获**：Windows 端采用 WGC + Direct3D 11 零拷贝 H.264 Media Foundation 编码；macOS 端采用 ScreenCaptureKit + VideoToolbox 硬件编码。支持动态刷新新打开的会议窗口（Teams、Zoom、Slack、飞书/Lark、企业微信、钉钉），并可将录制字幕一键弹出为置顶、不被录制的独立悬浮窗。
+- **纯录音转录工作区（Voice Note）**：无需录屏，打开即录纯 WAV 音频。左侧实时流式转录与波形控制，右侧实时总结与带时间戳重点速记，停止后自动归档至媒体库。
+- **极速本地语音识别**：通过隔离的自启动 `sherpa-onnx` 子进程运行 SenseVoice、FunASR Nano 与 Qwen3-ASR，内置 Silero VAD、GPU 自动探测与空闲自动退出机制，释放内存零残留。
+- **实时双语字幕浮窗**：桌面悬浮字幕支持自定义字号、配色与防误触锁定；默认接入免费 `Index-Translate` 翻译，也支持本地 `llama-server` 模型或任意 OpenAI 兼容接口（OpenAI、Gemini、DeepSeek、OpenRouter、Kimi、智谱 GLM、通义千问、xAI、Mistral、Groq、Ollama 等）。
+- **AI 结构化纪要与全文检索库**：一键生成概览、核心要点、行动项与时间轴章节；SQLite 全文搜索覆盖标题、转录、说话人与纪要，支持导出 SRT、纯文本与 Markdown。
+- **双语原生界面与自动更新**：原生浅色/深色主题与中英双语界面，内置基于 MyGo Updater 的签名自动更新窗口。
+
+## 界面预览
+
+<table>
+  <tr>
+    <td><img src="docs/assets/audio-notes.png" alt="纯录音转录与实时总结"></td>
+    <td><img src="docs/assets/summary.png" alt="AI 结构化纪要"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>录音转录（Voice Note）</b> — 纯音频录制、实时转录与时间戳重点记录</sub></td>
+    <td align="center"><sub><b>AI 纪要</b> — 自动提炼概览、关键要点、行动项与章节</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/live-subtitles.png" alt="实时双语字幕预览与样式设置"></td>
+    <td><img src="docs/assets/recording.png" alt="录屏实时字幕与独立弹出窗口"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>实时字幕</b> — 桌面双语悬浮字幕与样式自定义</sub></td>
+    <td align="center"><sub><b>屏幕录制</b> — 实时双语字幕与可弹出独立悬浮窗</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/library.png" alt="可检索媒体库"></td>
+    <td><img src="docs/assets/onboarding.png" alt="4 步初始化引导"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>媒体库</b> — SQLite 全文搜索、列表/网格视图与多格式导出</sub></td>
+    <td align="center"><sub><b>首次启动引导</b> — 系统权限、语音模型与翻译模型一站式配置</sub></td>
+  </tr>
+</table>
+
+## 下载安装
+
+`v0.0.1` 支持 **macOS** 与 **Windows**，并内置自动更新。
+
+| 平台 | 系统要求 | 安装包 |
+| --- | --- | --- |
+| **macOS** | macOS 13.0 及以上（Apple Silicon） | `.dmg` / `.tar.gz` |
+| **Windows** | Windows 10/11（x64） | NSIS `.exe` 安装程序 |
+
+前往 [GitHub Releases](https://github.com/QinYangWang/ottr/releases/latest) 下载对应平台安装包：
+
+- **macOS**：打开 `.dmg` 并将 **Ottr** 拖入 Applications。若尚未配置 Apple 公证签名，首次打开请在「系统设置 › 隐私与安全性」点击 **仍要打开**。
+- **Windows**：运行 `.exe` 安装程序。若 SmartScreen 弹出提示，点击 **更多信息 › 仍要运行**。
+
+## 隐私说明
+
+- **默认本地优先**：录屏、录音、转录文本与 SQLite 数据库全部保存在你的本机设备。
+- **离线或云端由你决定**：使用本地语音与离线翻译模型时，音视频与文本不会离开电脑；配置在线 AI 服务商时，数据仅发送至你指定的服务商。
+- **零遥测统计**：不包含任何埋点或第三方分析 SDK。
+
+## 本地开发与构建
+
+需要 Go（`go.mod` 指定 Go 1.27.3）及 C 编译器（用于 cgo 构建）：
+
+```bash
+# 1. 下载对应平台的 sherpa-onnx 运行时
+go run ./cmd/setup -platform windows/amd64   # 或 darwin/arm64
+
+# 2. 直接运行
+CGO_ENABLED=1 go run ./cmd/studio
+
+# 3. 校验（vet、单测、架构约束与跨平台编译）
+go vet ./... && CGO_ENABLED=1 go test ./...
+bash scripts/verify.sh
+
+# 4. 生成确定性浅色模式预览截图
+OTTR_PREVIEW_LIGHT=1 OTTR_PREVIEW=./previews go test ./internal/native -run TestPreview
+```
