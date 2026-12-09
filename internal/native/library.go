@@ -999,6 +999,9 @@ func (a *App) refreshSources(force bool) {
 			} else {
 				a.source = a.sourceName()
 			}
+			if a.sourcePickerOpen {
+				a.loadSourceThumbs()
+			}
 		})
 	}()
 }

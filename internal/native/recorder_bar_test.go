@@ -102,32 +102,38 @@ func TestRecorderBarMenusChoose(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if menu := strings.Join(tt.Menu(), "|"); !strings.Contains(menu, "Display 2") || strings.Contains(menu, "Beta") {
-		t.Fatalf("the screen menu offers %q", tt.Menu())
+	if !a.sourcePickerOpen || a.sourcePickerMode != "screen" {
+		t.Fatalf("clicking Screen did not open screen picker modal")
 	}
-	if err := tt.ChooseMenuItem("Display 2"); err != nil {
+	if !tt.HasText("Display 2") || tt.HasText("Beta") {
+		t.Fatalf("the screen picker offers %q", tt.Texts())
+	}
+	if err := tt.Click("Display 2"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if a.sourceID != "display:1" {
-		t.Errorf("the screen menu chose %q", a.sourceID)
+	if a.sourceID != "display:1" || a.sourcePickerOpen {
+		t.Errorf("the screen picker chose %q (open=%v)", a.sourceID, a.sourcePickerOpen)
 	}
 
 	if err := tt.Click("Window"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if menu := strings.Join(tt.Menu(), "|"); !strings.Contains(menu, "Alpha — Editor") || strings.Contains(menu, "Display 2") {
-		t.Fatalf("the window menu offers %q", tt.Menu())
+	if !a.sourcePickerOpen || a.sourcePickerMode != "window" {
+		t.Fatalf("clicking Window did not open window picker modal")
 	}
-	if err := tt.ChooseMenuItem("Beta"); err != nil {
+	if !tt.HasText("Select windows") || !tt.HasText("Alpha — Editor") || tt.HasText("Display 1") {
+		t.Fatalf("the window picker offers %q", tt.Texts())
+	}
+	if err := tt.Click("Beta"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if a.sourceID != "window:Beta" || a.sourceMode() != "window" {
-		t.Errorf("the window menu chose %q", a.sourceID)
+	if a.sourceID != "window:Beta" || a.sourceMode() != "window" || a.sourcePickerOpen {
+		t.Errorf("the window picker chose %q (open=%v)", a.sourceID, a.sourcePickerOpen)
 	}
 
 	choose(t, tt, "System audio device", "Speakers 2")
@@ -444,10 +450,11 @@ func TestWindowMenuRefreshesNewMeetingWindows(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	if !a.hasSource("window:teams-call") {
-		t.Fatalf("expected Teams meeting window after opening Window menu, got %+v", a.sources)
+		t.Fatalf("expected Teams meeting window after opening Window picker, got %+v", a.sources)
 	}
-	if menu := strings.Join(tt.Menu(), "|"); !strings.Contains(menu, "Microsoft Teams — Weekly Sync") {
-		t.Fatalf("Window menu did not show newly opened Teams meeting: %q", tt.Menu())
+	tt.Frame()
+	if !tt.HasText("Microsoft Teams — Weekly Sync") {
+		t.Fatalf("Window picker did not show newly opened Teams meeting: %q", tt.Texts())
 	}
 }
 
