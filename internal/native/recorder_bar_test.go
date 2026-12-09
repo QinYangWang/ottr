@@ -450,3 +450,52 @@ func TestWindowMenuRefreshesNewMeetingWindows(t *testing.T) {
 		t.Fatalf("Window menu did not show newly opened Teams meeting: %q", tt.Menu())
 	}
 }
+
+// While recording, the live transcript header shows a Pop out button on the
+// right; clicking it opens the standalone pop-out view with recording progress
+// and Pause/Stop/Dock back controls at the top.
+func TestLiveSubtitlePopoutWindow(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.recorderOpen = true
+	a.captionsOpen = true
+	a.recording = true
+	a.startedAt = time.Now().Add(-65 * time.Second)
+	a.late = []liveLine{
+		{at: 1000, utterance: 1, text: "Hello from the standup", final: true},
+	}
+
+	// Render the recording subtitle panel and click Pop out.
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.liveTranscript(c, a.applyTheme(c))
+	}, 420, 520)
+	tt.Frame()
+	if err := tt.Click("Pop out"); err != nil {
+		t.Fatalf("expected Pop out button on recording subtitle header: %v", err)
+	}
+	tt.Frame()
+	if !a.livePoppedOut {
+		t.Fatal("clicking Pop out did not set livePoppedOut")
+	}
+
+	// Render the standalone pop-out window view and verify top recording
+	// progress, controls, and live captions.
+	pop := ui.NewTester(func(c *ui.Context) {
+		a.livePopoutFrame(c, a.applyTheme(c))
+	}, livePopoutWidth, livePopoutHeight)
+	pop.Frame()
+	for _, want := range []string{"Recording", "00:01:", "Stop", "Hidden from recording", "Hello from the standup"} {
+		if !strings.Contains(strings.Join(pop.Texts(), " "), want) {
+			t.Fatalf("pop-out window missing %q: %q", want, pop.Texts())
+		}
+	}
+	if _, ok := pop.Find("Pause"); !ok {
+		t.Fatal("pop-out window missing Pause control")
+	}
+	if err := pop.Click("Dock back"); err != nil {
+		t.Fatalf("Dock back button not clickable: %v", err)
+	}
+	pop.Frame()
+	if a.livePoppedOut {
+		t.Fatal("clicking Dock back did not clear livePoppedOut")
+	}
+}

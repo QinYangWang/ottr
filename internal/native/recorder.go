@@ -19,8 +19,30 @@ import (
 const liveBottomEpsilon float32 = 8
 
 // liveTranscript is the live text: the spoken language and the translation
-// as icon menus on the left of its header, then the lines.
+// as icon menus on the left of its header, a pop-out button on the right
+// while recording, then the lines.
 func (a *App) liveTranscript(c *ui.Context, t *ui.Theme) {
+	p := pal(t)
+	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
+		ui.Row(c).FillWidth().Padding(8, 10).Gap(4).AlignItems(ui.Center).
+			BorderWidth(0, 0, 1, 0).BorderColor(p.Separator).Children(func() {
+			a.liveLanguageMenu(c, t)
+			if a.canTranslateLive() {
+				a.liveTargetMenu(c, t)
+			}
+			ui.Spacer(c)
+			if a.recording && !a.livePoppedOut {
+				kit.IconButton(c.Key("popout-subtitles"), t, iconFullscreen, a.tr("Pop out"), a.openLivePopout).
+					Tooltip(a.tr("Pop out subtitles into a floating window excluded from recording"))
+			}
+		})
+		a.liveTranscriptLines(c, t)
+	})
+}
+
+// liveTranscriptLines renders the scrolling live captions and its Jump to
+// latest pill, shared by the embedded recording pane and the popped-out window.
+func (a *App) liveTranscriptLines(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
 	if a.liveScroll.MaxY > 0 {
 		atBottom := a.liveScroll.Y >= a.liveScroll.MaxY-liveBottomEpsilon
@@ -38,60 +60,51 @@ func (a *App) liveTranscript(c *ui.Context, t *ui.Theme) {
 		a.liveScroll.Y = math.MaxFloat32
 	}
 
-	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Row(c).FillWidth().Padding(8, 10).Gap(4).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.Separator).Children(func() {
-			a.liveLanguageMenu(c, t)
-			if a.canTranslateLive() {
-				a.liveTargetMenu(c, t)
-			}
-		})
-		ui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			ui.Scroll(c).TrackScroll(&a.liveScroll).Grow(1).MinHeight(0).Children(func() {
-				ui.Column(c).Padding(10, 16, 16, 16).Gap(14).Children(func() {
-					shown := 0
-					for _, line := range a.late {
-						if !a.liveMatches(line.text) {
-							continue
-						}
-						shown++
-						a.liveLineRow(c.Key(line.utterance), t, line, a.liveTrans[line.utterance].translated)
+	ui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		ui.Scroll(c).TrackScroll(&a.liveScroll).Grow(1).MinHeight(0).Children(func() {
+			ui.Column(c).Padding(10, 16, 16, 16).Gap(14).Children(func() {
+				shown := 0
+				for _, line := range a.late {
+					if !a.liveMatches(line.text) {
+						continue
 					}
-					switch {
-					case len(a.late) == 0 && a.liveOff:
-						ui.Text(c, a.tr("Live captions are off.")).FontSize(13).TextColor(p.Label3)
-					case len(a.late) == 0 && a.recording:
-						ui.Text(c, a.tr("Listening for audio…")).FontSize(13).TextColor(p.Label3)
-					case len(a.late) > 0 && shown == 0:
-						ui.Text(c, a.tr("Nothing matches that search.")).FontSize(13).TextColor(p.Label3)
-					}
-					if a.liveWarn != "" {
-						ui.Text(c, a.liveWarn).FontSize(12).TextColor(p.Label3)
-					}
-					if a.liveTransErr != "" {
-						ui.Text(c, a.liveTransErr).FontSize(12).TextColor(p.Label3)
-					}
-				})
+					shown++
+					a.liveLineRow(c.Key(line.utterance), t, line, a.liveTrans[line.utterance].translated)
+				}
+				switch {
+				case len(a.late) == 0 && a.liveOff:
+					ui.Text(c, a.tr("Live captions are off.")).FontSize(13).TextColor(p.Label3)
+				case len(a.late) == 0 && a.recording:
+					ui.Text(c, a.tr("Listening for audio…")).FontSize(13).TextColor(p.Label3)
+				case len(a.late) > 0 && shown == 0:
+					ui.Text(c, a.tr("Nothing matches that search.")).FontSize(13).TextColor(p.Label3)
+				}
+				if a.liveWarn != "" {
+					ui.Text(c, a.liveWarn).FontSize(12).TextColor(p.Label3)
+				}
+				if a.liveTransErr != "" {
+					ui.Text(c, a.liveTransErr).FontSize(12).TextColor(p.Label3)
+				}
 			})
-			if a.liveFollowDetached && a.liveScroll.MaxY > 0 {
-				btn := ui.ButtonBase(c).Label(a.tr("Jump to latest")).
-					Absolute().Bottom(12).Right(14).
-					Height(28).Padding(0, 10).Gap(5).Radius(9999).AlignItems(ui.Center).
-					Background(p.Cell).Border(1, p.Separator2).Cursor(ui.CursorPointer)
-				if btn.Hovered() {
-					btn.Background(p.Hover)
-				}
-				popoverShadow(btn, t)
-				btn.Children(func() {
-					ui.Icon(c, iconArrowDown).FontSize(13).TextColor(p.Accent)
-					ui.Text(c, a.tr("Latest")).FontSize(12).FontWeight(500).TextColor(p.Label).SingleLine()
-				})
-				if btn.Clicked() {
-					a.liveFollowDetached = false
-					a.liveScroll.Y = math.MaxFloat32
-				}
-			}
 		})
+		if a.liveFollowDetached && a.liveScroll.MaxY > 0 {
+			btn := ui.ButtonBase(c).Label(a.tr("Jump to latest")).
+				Absolute().Bottom(12).Right(14).
+				Height(28).Padding(0, 10).Gap(5).Radius(9999).AlignItems(ui.Center).
+				Background(p.Cell).Border(1, p.Separator2).Cursor(ui.CursorPointer)
+			if btn.Hovered() {
+				btn.Background(p.Hover)
+			}
+			popoverShadow(btn, t)
+			btn.Children(func() {
+				ui.Icon(c, iconArrowDown).FontSize(13).TextColor(p.Accent)
+				ui.Text(c, a.tr("Latest")).FontSize(12).FontWeight(500).TextColor(p.Label).SingleLine()
+			})
+			if btn.Clicked() {
+				a.liveFollowDetached = false
+				a.liveScroll.Y = math.MaxFloat32
+			}
+		}
 	})
 }
 

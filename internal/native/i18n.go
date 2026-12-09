@@ -742,4 +742,10 @@ var zhCN = map[string]string{
 	"Pick any display or meeting window from the recorder bar to capture with live subtitles.": "在录制栏选择任意屏幕或会议窗口，即可边录边生成实时字幕。",
 	"Float bilingual subtitles": "悬浮双语字幕",
 	"Open Live Subtitles anytime to overlay translated captions over videos or meetings.": "随时打开实时字幕，让双语字幕悬浮在视频或会议窗口上方。",
+	"Pop out":        "弹出",
+	"Live subtitles": "实时字幕",
+	"Pop out subtitles into a floating window excluded from recording": "将字幕弹出为独立悬浮窗口（不会被录制）",
+	"Dock back":             "收回主窗口",
+	"Dock back into Ottr":   "收回 Ottr 主窗口",
+	"Hidden from recording": "不会被录制",
 }
