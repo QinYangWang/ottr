@@ -2,7 +2,6 @@ package native
 
 import (
 	"context"
-	"sync"
 
 	"github.com/egoist/mygo/ui"
 
@@ -23,7 +22,7 @@ func (a *App) openSourcePicker(mode string) {
 	a.sourcePickerMode = mode
 	a.sourcePickerOpen = true
 	a.refreshSources(false)
-	a.loadSourceThumbs()
+	a.loadSourceThumbs(false)
 }
 
 func (a *App) closeSourcePicker() {
@@ -38,6 +37,7 @@ func (a *App) stopSourceThumbs() {
 	}
 	a.sourceThumbGen++
 	a.sourceThumbLoading = nil
+	a.sourceThumbs = nil
 }
 
 func (a *App) pickerSources(mode string) []capture.Source {
@@ -51,10 +51,11 @@ func (a *App) pickerSources(mode string) []capture.Source {
 	return displays
 }
 
-// loadSourceThumbs captures a single thumbnail snapshot for each source in the
-// active picker tab, reusing the live preview bitmap for the currently active
-// source immediately so there is no blank flash.
-func (a *App) loadSourceThumbs() {
+// loadSourceThumbs captures a single 320px thumbnail snapshot sequentially for
+// each source in the active picker tab (one OS capture session at a time to
+// keep GPU/staging memory flat), reusing the live preview bitmap for the active
+// source and skipping sources already captured unless force is true.
+func (a *App) loadSourceThumbs(force bool) {
 	if a.sourceThumbCancel != nil {
 		a.sourceThumbCancel()
 		a.sourceThumbCancel = nil
@@ -62,7 +63,7 @@ func (a *App) loadSourceThumbs() {
 	a.sourceThumbGen++
 	gen := a.sourceThumbGen
 
-	if a.sourceThumbs == nil {
+	if force || a.sourceThumbs == nil {
 		a.sourceThumbs = make(map[string]*ui.Bitmap)
 	}
 	if a.sourceID != "" && a.preview != nil {
@@ -75,9 +76,18 @@ func (a *App) loadSourceThumbs() {
 		return
 	}
 
-	a.sourceThumbLoading = make(map[string]bool, len(sources))
+	var pending []capture.Source
+	a.sourceThumbLoading = make(map[string]bool)
 	for _, src := range sources {
+		if !force && a.sourceThumbs[src.ID] != nil {
+			continue
+		}
 		a.sourceThumbLoading[src.ID] = true
+		pending = append(pending, src)
+	}
+	if len(pending) == 0 {
+		a.sourceThumbLoading = nil
+		return
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -86,32 +96,24 @@ func (a *App) loadSourceThumbs() {
 
 	go func() {
 		defer cancel()
-		sem := make(chan struct{}, 3)
-		var wg sync.WaitGroup
-		for _, src := range sources {
-			src := src
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				select {
-				case sem <- struct{}{}:
-					defer func() { <-sem }()
-				case <-ctx.Done():
+		for _, src := range pending {
+			if ctx.Err() != nil {
+				return
+			}
+			img, err := previewer.CaptureSnapshot(ctx, src.ID, 320)
+			a.update(func() {
+				if gen != a.sourceThumbGen || !a.sourcePickerOpen {
 					return
 				}
-				img, err := previewer.CaptureSnapshot(ctx, src.ID, 480)
-				a.update(func() {
-					if gen != a.sourceThumbGen {
-						return
+				delete(a.sourceThumbLoading, src.ID)
+				if err == nil && img != nil {
+					if a.sourceThumbs == nil {
+						a.sourceThumbs = make(map[string]*ui.Bitmap)
 					}
-					delete(a.sourceThumbLoading, src.ID)
-					if err == nil && img != nil {
-						a.sourceThumbs[src.ID] = ui.NewBitmap(img)
-					}
-				})
-			}()
+					a.sourceThumbs[src.ID] = ui.NewBitmap(img)
+				}
+			})
 		}
-		wg.Wait()
 	}()
 }
 
@@ -119,7 +121,7 @@ func (a *App) loadSourceThumbs() {
 // thumbnails of available screens and windows.
 func (a *App) sourcePickerDialog(c *ui.Context, t *ui.Theme) {
 	if !a.sourcePickerOpen {
-		if a.sourceThumbCancel != nil {
+		if a.sourceThumbCancel != nil || len(a.sourceThumbs) > 0 {
 			a.stopSourceThumbs()
 		}
 		return
@@ -160,7 +162,7 @@ func (a *App) sourcePickerDialog(c *ui.Context, t *ui.Theme) {
 				refreshBtn := kit.Button(c.Key("source-picker-refresh"), t, kit.Secondary, iconRefresh, a.tr("Refresh"), false)
 				if refreshBtn.Clicked() {
 					a.refreshSources(true)
-					a.loadSourceThumbs()
+					a.loadSourceThumbs(true)
 				}
 				closeBtn := kit.ButtonShell(c.Key("source-picker-close"), a.tr("Close")).Size(28, 28).Background(p.Fill).TextColor(p.Label2)
 				closeBtn.Children(func() { ui.Icon(c, iconClose).FontSize(13) })
@@ -189,7 +191,7 @@ func (a *App) sourcePickerDialog(c *ui.Context, t *ui.Theme) {
 		}
 
 		ui.Scroll(c).FillWidth().MaxHeight(460).ScrollbarStyle(kit.PopupScrollbar).Children(func() {
-			ui.Column(c).FillWidth().Gap(12).Padding(2, 2, 4, 2).Children(func() {
+			ui.Column(c).FillWidth().Gap(12).Padding(2, 16, 4, 2).Children(func() {
 				for rowStart := 0; rowStart < len(sources); rowStart += cols {
 					ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Stretch).Children(func() {
 						for col := 0; col < cols; col++ {
@@ -231,7 +233,7 @@ func (a *App) sourcePickerTab(c *ui.Context, t *ui.Theme, mode string, icon *ui.
 	if b.Clicked() && !active {
 		a.sourcePickerMode = mode
 		a.refreshSources(false)
-		a.loadSourceThumbs()
+		a.loadSourceThumbs(false)
 	}
 }
 
