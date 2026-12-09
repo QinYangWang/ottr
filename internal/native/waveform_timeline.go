@@ -92,9 +92,9 @@ func (a *App) waveformTimeline(c *ui.Context, t *ui.Theme, m library.Media) {
 	barPlayed := p.Accent.Alpha(0.85)
 	playhead := p.Accent
 
-	ui.Column(c).Label(a.tr("Timeline")).FillWidth().Shrink(0).
+	ui.Column(c).Label(a.tr("Timeline")).FillWidth().Grow(1).MinHeight(120).
 		Radius(kit.RadiusCard).Border(1, p.Separator).Background(p.Cell).
-		Padding(10, 12, 10, 12).Gap(8).Children(func() {
+		Padding(12, 14, 12, 14).Gap(10).Children(func() {
 		// Compact header row: "Timeline" on left, scrub hint on right.
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 			ui.Text(c, a.tr("Timeline")).FontSize(11).FontWeight(600).TextColor(p.Label2)
@@ -102,9 +102,11 @@ func (a *App) waveformTimeline(c *ui.Context, t *ui.Theme, m library.Media) {
 			ui.Text(c, a.tr("Select a subtitle or scrub the waveform")).FontSize(11).TextColor(p.Label3)
 		})
 
-		// Waveform scrub track integrated inside the card.
+		// Waveform scrub track integrated inside the card, stretching to fill
+		// available vertical space so the timeline bottom aligns with the
+		// right-hand transcript card.
 		scrub := ui.ButtonBase(c.Key("wave-scrub")).Label(a.tr("Scrub waveform")).FillWidth().
-			Height(42).Radius(kit.RadiusSM).Background(p.Fill).Cursor(ui.CursorPointer)
+			Grow(1).MinHeight(64).Radius(kit.RadiusSM).Background(p.Fill).Cursor(ui.CursorPointer)
 		scrub.Draw(func(pt *ui.Painter, r ui.Rect) {
 			padX := float32(8)
 			innerW := r.W - padX*2
