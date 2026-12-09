@@ -293,6 +293,16 @@ func TestPreview(t *testing.T) {
 	shoot("25d-first-run-translate-dark", a.view, WideWidth, WideHeight, true)
 	a.onboarding, a.onboardStep, a.modelList = false, 0, nil
 
+	// Popped-out recording subtitle window with top progress & controls.
+	a.recording, a.livePoppedOut = true, true
+	a.startedAt = time.Now().Add(-125 * time.Second)
+	a.late = []liveLine{
+		{at: 2000, utterance: 1, text: "Let's review the onboarding redesign.", final: true},
+		{at: 6000, utterance: 2, text: "And verify Teams window capture.", final: false},
+	}
+	shoot("27-live-popout", func(c *ui.Context) { a.livePopoutFrame(c, a.applyTheme(c)) }, livePopoutWidth, livePopoutHeight, false)
+	a.recording, a.livePoppedOut, a.late = false, false, nil
+
 	// The first run: nothing in the library.
 	empty, _ := newTestApp(t)
 	for _, m := range empty.media {

@@ -66,6 +66,8 @@ type App struct {
 	subLocked       bool
 	overlay         *mygo.Window
 	ov              overlayState // the overlay: where its lines are, and the pointer over them
+	livePopout      *mygo.Window
+	livePoppedOut   bool
 	// The overlay's text, saved in Prefs: its size, and the original's and
 	// the translation's colours as #RRGGBB, with their hex fields as typed.
 	// subStyleReady says they hold the saved values or the defaults.
@@ -529,6 +531,9 @@ func (a *App) view(c *ui.Context) {
 	if a.overlay != nil {
 		a.overlay.Invalidate() // the overlay shows the lines this frame drew
 	}
+	if a.livePopout != nil {
+		a.livePopout.Invalidate()
+	}
 }
 
 // frame lays out QQ's desktop shell: a full-width title strip in the frame's
@@ -644,6 +649,9 @@ func (a *App) update(fn func()) {
 			if a.overlay != nil {
 				a.overlay.Invalidate()
 			}
+			if a.livePopout != nil {
+				a.livePopout.Invalidate()
+			}
 		})
 		return
 	}
@@ -681,6 +689,7 @@ func (a *App) mirror(c *ui.Context) {
 		// Stopped by something other than this window's Stop button.
 		a.recording, a.late, a.preview = false, nil, nil
 		a.recName = ""
+		a.closeLivePopout(true)
 		a.resetLiveTranslation()
 		a.reload()
 		a.showLatest()

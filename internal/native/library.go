@@ -1069,6 +1069,7 @@ func (a *App) stopRecording(discard bool) {
 			a.busy = false
 			lines := a.late
 			a.recording, a.late, a.preview = false, nil, nil
+			a.closeLivePopout(true)
 			a.stopAudioMonitors() // the monitors take the histories back
 			if err != nil {
 				a.setError(err)
