@@ -437,6 +437,7 @@ func (a *App) navRow(c *ui.Context, t *ui.Theme, icon *ui.SVG, label, count stri
 // recording.
 func (a *App) showRecorder() {
 	a.subtitlesOpen = false
+	a.audioNotesOpen = false
 	a.closeSettings()
 	a.closeDetail()
 	a.recorderOpen = true
@@ -627,13 +628,16 @@ func (a *App) railSidebar(c *ui.Context, t *ui.Theme) {
 		if a.railButton(c, t, railSubtitles, "Live Subtitles", false, free && a.subtitlesOpen) {
 			a.showSubtitles()
 		}
+		if a.railButton(c, t, railMic, "Voice Note", false, free && (a.audioNotesOpen || (a.recording && a.audioRecording))) {
+			a.showAudioNotes()
+		}
 		a.railButton(c, t, railPractice, "Practice", true, false)
 		a.railButton(c, t, railMic, "Virtual Mic", true, false)
 		ui.Box(c).Width(24).Height(1).Margin(4, 0).Background(p.Separator2)
 		if a.railButton(c, t, railLibrary, "All Media", false, a.libraryLit(a.filter)) {
 			a.closeSettings()
 			a.closeDetail()
-			a.subtitlesOpen, a.recorderOpen = false, false
+			a.subtitlesOpen, a.recorderOpen, a.audioNotesOpen = false, false, false
 			a.filter = filterAll
 			a.reload()
 		}
@@ -768,10 +772,10 @@ func (a *App) shortDate(at time.Time) string {
 // recording opened from the recorder lit Record.
 func (a *App) recordLit() bool {
 	_, detail := a.current()
-	return !a.settingsOpen && !a.subtitlesOpen && a.recorderOpen && !detail
+	return !a.settingsOpen && !a.subtitlesOpen && !a.audioNotesOpen && a.recorderOpen && !detail
 }
 
 func (a *App) libraryLit(filter string) bool {
 	_, detail := a.current()
-	return !a.settingsOpen && !a.subtitlesOpen && (detail || !a.recorderOpen) && a.filter == filter
+	return !a.settingsOpen && !a.subtitlesOpen && !a.audioNotesOpen && (detail || !a.recorderOpen) && a.filter == filter
 }

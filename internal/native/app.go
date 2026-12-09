@@ -55,9 +55,14 @@ type App struct {
 
 	// Live Subtitles: the page is open, it listens (subStop ends it), the
 	// overlay window shows the lines, and its two options.
-	subtitlesOpen bool
-	subtitling    bool
-	subStop       func()
+	subtitlesOpen  bool
+	audioNotesOpen bool
+	audioRecording bool
+	audioTitle     string
+	audioNoteDraft string
+	audioNotes     []audioKeyNote
+	subtitling     bool
+	subStop        func()
 	// subGen counts Live Subtitles sessions: what a stopped one still sends
 	// (closing its listener decodes the last of its audio) is dropped.
 	subGen          int64
@@ -594,6 +599,8 @@ func (a *App) frame(c *ui.Context, t *ui.Theme) {
 				pane.Children(func() {
 					m, detail := a.current()
 					switch {
+					case a.recording && a.audioRecording:
+						a.audioNotesPage(c, t)
 					case a.recording:
 						a.recorderPage(c, t)
 					case a.settingsOpen:
@@ -602,6 +609,8 @@ func (a *App) frame(c *ui.Context, t *ui.Theme) {
 						a.sessionPage(c, t, m)
 					case a.subtitlesOpen:
 						a.subtitlesPage(c, t)
+					case a.audioNotesOpen:
+						a.audioNotesPage(c, t)
 					case !a.recorderOpen:
 						a.libraryPage(c, t)
 					default:
