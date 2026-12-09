@@ -67,7 +67,7 @@ jobs:
       - name: Fetch pinned sherpa-onnx runtime
         run: go run ./cmd/setup -platform ${{ matrix.platform }}
 
-      - name: Import macOS signing certificate and notary credentials (optional)
+      - name: Configure macOS Developer ID signing and notarization
         if: runner.os == 'macOS' && env.MACOS_CERTIFICATE != ''
         env:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
@@ -87,11 +87,36 @@ jobs:
           rm "$RUNNER_TEMP/certificate.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
           security list-keychains -d user -s "$keychain" login.keychain
+
+          identity="$(security find-identity -v -p codesigning "$keychain" | grep 'Developer ID Application:' | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          if [ -z "$identity" ]; then
+            echo "No Developer ID Application signing identity found in imported certificate" >&2
+            exit 1
+          fi
+          echo "Found signing identity: $identity"
+
+          notarize_enabled="0"
           if [ -n "$APPLE_ID" ] && [ -n "$APPLE_TEAM_ID" ] && [ -n "$APPLE_APP_PASSWORD" ]; then
             xcrun notarytool store-credentials notary --keychain "$keychain" \
               --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
-            echo "NOTARY_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+            notarize_enabled="1"
           fi
+
+          SIGN_IDENTITY="$identity" NOTARY_KEYCHAIN="$keychain" NOTARIZE_ENABLED="$notarize_enabled" python3 - <<'PY'
+          import json, os
+          with open("mygo.json", "r", encoding="utf-8") as f:
+              cfg = json.load(f)
+          macos = cfg.setdefault("macos", {})
+          macos["signingIdentity"] = os.environ["SIGN_IDENTITY"]
+          if os.environ.get("NOTARIZE_ENABLED") == "1":
+              macos["notarize"] = {
+                  "keychainProfile": "notary",
+                  "keychain": os.environ["NOTARY_KEYCHAIN"],
+              }
+          with open("mygo.json", "w", encoding="utf-8") as f:
+              json.dump(cfg, f, indent=2)
+              f.write("\n")
+          PY
 
       - name: Build and upload release + updater artifacts
         env:
