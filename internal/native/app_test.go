@@ -896,34 +896,90 @@ func TestRecordingSwitchLabelsInChinese(t *testing.T) {
 	}
 }
 
-// A launch without a model asks for one, in a page of its own: the three
-// models with their download, and Later, which records without a transcript
-// rather than asking again every frame.
+// A launch without a model opens the full-area multi-step onboarding guide:
+// Later dismisses it for the session, and stepping through reaches speech
+// recognition, translation, try-it, and ready without showing the sidebar.
 func TestOnboardingAsksForAModelOnce(t *testing.T) {
 	a, _ := newTestApp(t)
-	a.onboarding, a.modelLoaded = true, true
+	a.onboarding, a.modelLoaded, a.loadedTrans, a.localTransLoaded = true, true, true, true
 	a.modelList = []models.Offer{{
 		ID: "sensevoice", Name: "SenseVoice", Detail: "Fast, four languages", DownloadSize: 240 << 20,
 	}}
 	tt := ui.NewTester(func(c *ui.Context) { a.frame(c, a.applyTheme(c)) }, WideWidth, WideHeight)
 	tt.Frame()
-	for _, want := range []string{"Set up transcription", "SenseVoice", "Download", "Later"} {
+	for _, want := range []string{"Welcome to Ottr", "Spoken language", "Translate into", "Continue", "Later"} {
 		if !tt.HasText(want) {
-			t.Fatalf("the first-run page has no %q: %q", want, tt.Texts())
+			t.Fatalf("the onboarding welcome step has no %q: %q", want, tt.Texts())
 		}
 	}
-	if tt.HasText("All media") {
-		t.Error("the library is drawn behind the first-run page")
+	if tt.HasText("All media") || tt.HasText("Library") {
+		t.Error("the library or sidebar is drawn behind the full-area onboarding guide")
 	}
+
+	// Step through Audio -> Speech recognition -> Translation -> Try it -> Ready.
+	if err := tt.Click("Continue"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Allow Ottr to hear your computer") {
+		t.Fatalf("expected audio step, got %q", tt.Texts())
+	}
+
+	if err := tt.Click("Continue"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{"Speech recognition", "SenseVoice", "Download"} {
+		if !tt.HasText(want) {
+			t.Fatalf("the ASR step has no %q: %q", want, tt.Texts())
+		}
+	}
+
+	if err := tt.Click("Continue"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Translation") || !tt.HasText("Index-Translate") {
+		t.Fatalf("expected translation step, got %q", tt.Texts())
+	}
+
+	if err := tt.Click("Continue"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Try it out") || !tt.HasText("Play sample") {
+		t.Fatalf("expected try-it step, got %q", tt.Texts())
+	}
+
+	if err := tt.Click("Skip"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("You're all set") || !tt.HasText("Get started") {
+		t.Fatalf("expected ready step, got %q", tt.Texts())
+	}
+
+	// Dismissing with Get started closes onboarding for the session.
+	if err := tt.Click("Get started"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.onboarding || !a.onboardLater {
+		t.Errorf("Get started left onboarding=%v later=%v", a.onboarding, a.onboardLater)
+	}
+	if tt.HasText("You're all set") {
+		t.Errorf("the onboarding guide is still drawn: %q", tt.Texts())
+	}
+
+	// Reset to step 0 and verify Later also dismisses immediately.
+	a.onboarding, a.onboardLater, a.onboardStep = true, false, 0
+	tt.Frame()
 	if err := tt.Click("Later"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if a.onboarding || !a.onboardLater {
 		t.Errorf("Later left onboarding=%v later=%v", a.onboarding, a.onboardLater)
-	}
-	if tt.HasText("Set up transcription") {
-		t.Errorf("the first-run page is still drawn: %q", tt.Texts())
 	}
 }
 

@@ -277,15 +277,21 @@ func TestPreview(t *testing.T) {
 	shoot("01b-library-no-sidebar", a.view, WideWidth, WideHeight, false)
 	a.sidebarToggled = false
 
-	// First run, with no model installed: the page that asks for one.
-	a.onboarding, a.modelLoaded = true, true
+	// First run, with no model installed: the full-area multi-step guide in
+	// both light (black frosted backdrop) and dark (white frosted backdrop).
+	a.onboarding, a.modelLoaded, a.onboardStep = true, true, onboardStepWelcome
 	a.modelList = []models.Offer{
 		{ID: "sensevoice", Name: "SenseVoice", Detail: "Fast, four languages", DownloadSize: 160 << 20},
 		{ID: "funasr_nano", Name: "FunASR Nano", Detail: "Small, accurate in Chinese", DownloadSize: 240 << 20},
 		{ID: "qwen3_asr", Name: "Qwen3 ASR 0.6B", Detail: "Large, the most accurate", DownloadSize: 900 << 20},
 	}
 	shoot("25-first-run", a.view, WideWidth, WideHeight, false)
-	a.onboarding, a.modelList = false, nil
+	shoot("25b-first-run-dark", a.view, WideWidth, WideHeight, true)
+	a.onboardStep = onboardStepASR
+	shoot("25c-first-run-asr", a.view, WideWidth, WideHeight, false)
+	a.onboardStep = onboardStepTranslate
+	shoot("25d-first-run-translate-dark", a.view, WideWidth, WideHeight, true)
+	a.onboarding, a.onboardStep, a.modelList = false, 0, nil
 
 	// The first run: nothing in the library.
 	empty, _ := newTestApp(t)

@@ -456,9 +456,6 @@ func (a *App) loadModels() {
 		}
 		a.update(func() {
 			a.modelList, a.modelInUse, a.modelLoading = list, inUse, false
-			if inUse != "" {
-				a.onboarding = false
-			}
 		})
 	}()
 }

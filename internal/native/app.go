@@ -150,17 +150,19 @@ type App struct {
 	editFocused bool
 
 	// The recording pane.
-	sources     []capture.Source
-	sourceID    string
-	source      string // the label of sourceID
-	speakers    []capture.AudioDevice
-	microphones []capture.AudioDevice
-	speaker     capture.AudioDevice // zero ID records no system audio
-	microphone  capture.AudioDevice // zero ID records no microphone
-	speakerWave audioMonitor
-	micWave     audioMonitor
-	busy        bool
-	previewErr  string
+	sources            []capture.Source
+	sourcesRefreshing  bool
+	sourcesRefreshedAt time.Time
+	sourceID           string
+	source             string // the label of sourceID
+	speakers           []capture.AudioDevice
+	microphones        []capture.AudioDevice
+	speaker            capture.AudioDevice // zero ID records no system audio
+	microphone         capture.AudioDevice // zero ID records no microphone
+	speakerWave        audioMonitor
+	micWave            audioMonitor
+	busy               bool
+	previewErr         string
 
 	// What importing does beyond probing: transcription always, translation
 	// into trLang and a summary only when asked for.
@@ -269,8 +271,10 @@ type App struct {
 
 	// The first-run guide: the window asks for a model until one is installed
 	// or the user says later.
-	onboarding   bool
-	onboardLater bool
+	onboarding      bool
+	onboardLater    bool
+	onboardStep     int
+	onboardSampleOn bool
 
 	// Translate settings, read when Settings or the Translation dropdown opens
 	// them: the translator (transCfg), the AI providers and the one summaries
@@ -386,7 +390,13 @@ func (a *App) Begin(win *mygo.Window) {
 				a.syncAudioMonitors()
 			})
 		}
-		resume := func() { a.update(func() {}) }
+		resume := func() {
+			a.update(func() {
+				if !a.recording {
+					a.refreshSources(true)
+				}
+			})
+		}
 		win.OnMinimize(pause)
 		win.OnHide(pause)
 		win.OnShow(resume)
@@ -560,6 +570,10 @@ func (a *App) frame(c *ui.Context, t *ui.Theme) {
 		}
 		inset.Children(func() {
 			lower(func() {
+				if a.onboarding && !a.recording {
+					a.onboardingPage(c, t)
+					return
+				}
 				if layout != "narrow" {
 					a.railSidebar(c, t)
 					if a.settingsOpen {
@@ -575,8 +589,6 @@ func (a *App) frame(c *ui.Context, t *ui.Theme) {
 					switch {
 					case a.recording:
 						a.recorderPage(c, t)
-					case a.onboarding:
-						a.onboardingPage(c, t)
 					case a.settingsOpen:
 						a.settingsPage(c, t)
 					case detail && !a.recording:
