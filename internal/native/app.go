@@ -345,6 +345,14 @@ type App struct {
 	failedJob  jobs.Job
 	failedOpen bool
 
+	// Visual source-picker modal (displays & windows with live thumbnails).
+	sourcePickerOpen   bool
+	sourcePickerMode   string
+	sourceThumbs       map[string]*ui.Bitmap
+	sourceThumbLoading map[string]bool
+	sourceThumbCancel  context.CancelFunc
+	sourceThumbGen     int64
+
 	// trErr is why the transcription that follows a recording did not start.
 	trErr string
 	// details is what the card under the recorder says.
@@ -1023,6 +1031,7 @@ func (a *App) dialogs(c *ui.Context, t *ui.Theme) {
 	a.exportDialog(c, t)
 	a.failedDialog(c, t)
 	a.providerDialog(c, t)
+	a.sourcePickerDialog(c, t)
 }
 
 func (a *App) banner(c *ui.Context, t *ui.Theme) {

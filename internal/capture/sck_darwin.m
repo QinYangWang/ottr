@@ -148,8 +148,8 @@ API_AVAILABLE(macos(12.3))
 	if (pbcb) {
 		/* Zero-copy GPU/IOSurface handoff directly to VideoToolbox. */
 		pbcb(ctx, (void *)img, w, h, pts_ns);
-		/* Throttle CPU preview readback to <= 5 FPS. */
-		if (!fcb || (last_preview_ns != 0 && (pts_ns - last_preview_ns) < 200000000LL)) {
+		/* Throttle CPU preview readback to <= 10 FPS. */
+		if (!fcb || (last_preview_ns != 0 && (pts_ns - last_preview_ns) < 100000000LL)) {
 			pthread_mutex_unlock(&lock);
 			return;
 		}
