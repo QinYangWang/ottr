@@ -572,8 +572,6 @@ func (a *App) cardStatusBadges(c *ui.Context, t *ui.Theme, m library.Media) {
 // and transcript/summary processing controls.
 func (a *App) libraryInspector(c *ui.Context, t *ui.Theme, m library.Media) {
 	p := pal(t)
-	a.ensureRowFacts(m)
-	facts := a.rowFacts[m.ID]
 
 	ui.Column(c).Width(libraryInspectorWidth).Shrink(0).FillHeight().MinHeight(0).
 		Background(p.Window).BorderWidth(0, 0, 0, 1).BorderColor(p.Separator).Children(func() {
@@ -609,12 +607,9 @@ func (a *App) libraryInspector(c *ui.Context, t *ui.Theme, m library.Media) {
 					a.openDetail(m.ID)
 				}
 
-				// Title & transcript excerpt.
+				// Title.
 				ui.Column(c).FillWidth().Gap(4).Children(func() {
 					ui.Text(c, m.Name).FontSize(15).FontWeight(600).TextColor(p.Label).Selectable()
-					if facts.line != "" {
-						ui.Text(c, facts.line).FontSize(12).LineHeight(1.45).TextColor(p.Label2)
-					}
 				})
 
 				// Quick action strip matching the reference: square bordered icons on left, red Delete on right.
