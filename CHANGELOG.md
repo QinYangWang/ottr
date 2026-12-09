@@ -2,6 +2,13 @@
 
 All notable changes to Ottr are documented in this file.
 
+## [0.0.2](https://github.com/QinYangWang/ottr/compare/v0.0.1...v0.0.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **release,brand:** trigger all platform builds on dispatch/tags and use full-bleed square icon ([7bf14b9](https://github.com/QinYangWang/ottr/commit/7bf14b9823d988b501ef2e51ab4851bac333bcf9))
+
 ## [0.0.1] - 2026-12-09
 
 ### Highlights
