@@ -16,7 +16,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -25,6 +24,7 @@ import (
 
 	"ottr/internal/library"
 	"ottr/internal/media"
+	"ottr/internal/sysres"
 )
 
 // AudioDevice is an active speaker or microphone endpoint.
@@ -478,7 +478,7 @@ func (r *Recorder) Stop() (library.Media, error) {
 		return library.Media{}, cause
 	}
 	info, err := sess.writer.Close()
-	go debug.FreeOSMemory()
+	sysres.ScheduleReclaim(400 * time.Millisecond)
 	if err != nil {
 		os.Remove(sess.file)
 		return library.Media{}, err
@@ -560,7 +560,7 @@ func (s *session) cleanup() {
 	s.sink.close()
 	// Return the 4K WGC BGRA ring and canvas buffers to the OS promptly once
 	// the recording ends instead of waiting for Go's background scavenger.
-	go debug.FreeOSMemory()
+	sysres.ScheduleReclaim(400 * time.Millisecond)
 }
 
 func stopAudio(streams []*audioStream) {

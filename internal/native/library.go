@@ -1069,8 +1069,12 @@ func (a *App) stopRecording(discard bool) {
 			a.busy = false
 			lines := a.late
 			a.recording, a.audioRecording, a.late, a.preview = false, false, nil, nil
+			a.previewImg, a.previewW, a.previewH = nil, 0, 0
 			a.closeLivePopout(true)
 			a.stopAudioMonitors() // the monitors take the histories back
+			if a.Trans != nil && !a.subtitling {
+				go a.Trans.Close()
+			}
 			if err != nil {
 				a.setError(err)
 				a.reload()
