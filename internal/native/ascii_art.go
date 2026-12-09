@@ -65,14 +65,14 @@ func (s *asciiArtState) drawOttrASCII(p *ui.Painter, r ui.Rect, radius float32, 
 	p.AnimationFrameRate(20)
 
 	// Target crisp cell size in DIPs.
-	dipCellW := float32(9.0)
-	dipCellH := float32(13.0)
+	dipCellW := float32(7.0)
+	dipCellH := float32(10.0)
 	if mode == asciiModeSubtitles {
 		dipCellW = 8.5
 		dipCellH = 12.0
 	}
-	cols := clampInt(int(r.W/dipCellW), 16, 96)
-	rows := clampInt(int(r.H/dipCellH), 10, 64)
+	cols := clampInt(int(r.W/dipCellW), 24, 96)
+	rows := clampInt(int(r.H/dipCellH), 16, 76)
 
 	now := p.Now()
 	if now.IsZero() {
@@ -117,6 +117,14 @@ func (s *asciiArtState) render(cols, rows int, t float64, mode asciiMode, dark b
 		s.pix[i+1] = bgG
 		s.pix[i+2] = bgB
 		s.pix[i+3] = 255
+	}
+
+	if mode == asciiModeOnboarding {
+		s.renderOtterASCII(cols, rows, w, h, t)
+		s.cols = cols
+		s.rows = rows
+		s.bmp = ui.NewBitmap(&image.RGBA{Pix: s.pix, Stride: w * 4, Rect: image.Rect(0, 0, w, h)})
+		return
 	}
 
 	// Two drifting ripple centers (acoustic wave + water-ripple motif for Ottr).
@@ -283,4 +291,275 @@ func clampByte(v float64) uint8 {
 		return 255
 	}
 	return uint8(v)
+}
+
+// renderOtterASCII draws an animated, shaded ASCII portrait of a sea otter
+// floating in rippling water while cradling a glowing cyan Ottr sound orb.
+func (s *asciiArtState) renderOtterASCII(cols, rows, w, h int, t float64) {
+	fw, fh := float64(w), float64(h)
+	scale := math.Min(fw, fh)
+	if scale <= 0 {
+		return
+	}
+
+	// Gentle floating bob and occasional eye blink (~every 5.2s).
+	bobY := 0.014 * math.Sin(t*1.35)
+	blinkCycle := math.Mod(t, 5.2)
+	eyeScaleY := 1.0
+	if blinkCycle > 4.95 && blinkCycle < 5.15 {
+		eyeScaleY = 0.22
+	}
+	orbPulse := 0.5 + 0.5*math.Sin(t*2.4)
+
+	for row := 0; row < rows; row++ {
+		ny := (float64(row) + 0.5) / float64(rows)
+		for col := 0; col < cols; col++ {
+			nx := (float64(col) + 0.5) / float64(cols)
+
+			// Aspect-corrected coordinates centered on the otter.
+			px := (nx - 0.50) * (fw / scale)
+			py := (ny - 0.52) * (fh / scale)
+			oy := py - bobY
+			ax := math.Abs(px)
+
+			// Water surface line lapping gently around the otter's lower chest.
+			waterLine := 0.26 + 0.018*math.Sin(px*6.5-t*1.4) + 0.010*math.Cos(px*11.0+t*0.9)
+
+			// --- Otter anatomical SDFs (negative = inside) ---
+			headD := ellipseDist(px, oy+0.165, 0.285, 0.248)
+			earD := circleDist(ax-0.250, oy+0.285, 0.068)
+			innerEarD := circleDist(ax-0.250, oy+0.285, 0.034)
+			bodyD := ellipseDist(px, oy-0.20, 0.365, 0.315)
+			// Blend head and body smoothly at the neck.
+			torsoD := smin(headD, bodyD, 0.075)
+			otterD := math.Min(torsoD, earD)
+
+			// Cute cheeks, muzzle, and cream chest bib.
+			muzzleD := ellipseDist(px, oy+0.065, 0.195, 0.115)
+			cheekD := circleDist(ax-0.115, oy+0.055, 0.095)
+			faceMaskD := smin(muzzleD, cheekD, 0.04)
+			bellyD := ellipseDist(px, oy-0.17, 0.205, 0.195)
+
+			// Eyes, nose, mouth, whiskers, paws, and glowing Ottr orb.
+			eyeD := ellipseDist(ax-0.112, oy+0.190, 0.044, 0.046*eyeScaleY)
+			eyeGlintD := circleDist(ax-0.098, oy+0.205, 0.016)
+			noseD := ellipseDist(px, oy+0.095, 0.058, 0.038)
+			// Cute 'w' smile below the nose.
+			mouthL := math.Abs(circleDist(ax-0.042, oy+0.042, 0.038)) - 0.009
+			mouthIn := oy > -0.050 && oy < -0.005 && ax < 0.082
+
+			// Paws curled on chest holding the Ottr orb.
+			pawD := ellipseDist(ax-0.148, oy-0.155, 0.082, 0.062)
+			orbD := circleDist(px, oy-0.160, 0.076)
+
+			// Whiskers: 3 subtle fanning lines on each side of the muzzle.
+			whisker := false
+			if ax > 0.16 && ax < 0.37 && oy > -0.11 && oy < 0.04 {
+				for _, slope := range [3]float64{-0.16, 0.02, 0.20} {
+					wy := -0.055 + (ax-0.16)*slope
+					if math.Abs(oy-wy) < 0.011 {
+						whisker = true
+						break
+					}
+				}
+			}
+
+			var ch byte
+			var cr, cg, cb uint8
+
+			// Submerge bottom of torso smoothly under the animated waterline.
+			inOtter := otterD < 0 && oy < waterLine+0.035
+
+			switch {
+			case orbD < 0:
+				// Glowing cyan Ottr sound orb held between the otter's paws.
+				rad := clamp01(1.0 - (orbD / -0.076))
+				ch = pickRamp(0.72 + 0.28*(1.0-rad)*orbPulse)
+				if rad < 0.42 {
+					ch = '@'
+				}
+				cr = clampByte(75 + 170*(1.0-rad) + 20*orbPulse)
+				cg = clampByte(205 + 50*(1.0-rad))
+				cb = 255
+
+			case pawD < 0 && oy < waterLine+0.02:
+				// Cute little paws with rich espresso-brown fur contrasting the cream chest.
+				shade := clamp01(0.50 - (oy-0.155)*2.4 - (ax-0.148)*1.5)
+				ch = pickRamp(0.45 + 0.40*shade)
+				cr, cg, cb = otterFurColor(0.16 + 0.28*shade)
+
+			case inOtter && eyeD < 0:
+				// Glossy dark eyes with bright white glint.
+				if eyeGlintD < 0 && eyeScaleY > 0.5 {
+					ch = '@'
+					cr, cg, cb = 248, 250, 255
+				} else {
+					ch = '#'
+					cr, cg, cb = 22, 20, 28
+				}
+
+			case inOtter && noseD < 0:
+				// Classic rounded-triangle dark otter nose with slight sheen on top.
+				if oy < -0.105 && ax < 0.025 {
+					ch = '='
+					cr, cg, cb = 92, 72, 64
+				} else {
+					ch = '@'
+					cr, cg, cb = 26, 18, 18
+				}
+
+			case inOtter && mouthIn && mouthL < 0:
+				ch = '~'
+				cr, cg, cb = 52, 34, 26
+
+			case whisker:
+				ch = '-'
+				cr, cg, cb = 238, 224, 200
+
+			case inOtter:
+				// Natural 3D-like fur shading with directional top-left studio light.
+				light := clamp01(0.60 - px*0.42 - (oy+0.12)*0.48)
+				furTex := 0.08 * math.Sin(px*34.0+oy*18.0)
+				isCream := faceMaskD < 0 || (bellyD < 0 && oy > -0.02)
+				isInnerEar := innerEarD < 0
+
+				var tone float64
+				if isInnerEar {
+					tone = 0.16 + 0.18*light
+				} else if isCream {
+					tone = 0.70 + 0.26*light + furTex
+				} else {
+					tone = 0.34 + 0.34*light + furTex
+				}
+				// Soft edge darkening along the silhouette so the otter pops cleanly.
+				edge := clamp01(-otterD / 0.06)
+				tone = clamp01(tone * (0.68 + 0.32*edge))
+
+				// Soft ambient cyan bounce light from the orb onto chest & chin.
+				orbDist := math.Hypot(px, oy-0.165)
+				orbBounce := math.Exp(-orbDist*orbDist*28.0) * (0.45 + 0.35*orbPulse)
+
+				ch = pickRamp(0.32 + 0.62*tone)
+				cr, cg, cb = otterFurColor(tone)
+				if orbBounce > 0.05 {
+					cr = clampByte(float64(cr)*(1-orbBounce*0.4) + 56*orbBounce)
+					cg = clampByte(float64(cg)*(1-orbBounce*0.2) + 210*orbBounce)
+					cb = clampByte(float64(cb)*(1-orbBounce*0.1) + 255*orbBounce)
+				}
+
+			default:
+				// Background: animated rippling water below & serene starry acoustic night above.
+				if py >= waterLine-0.06 {
+					// Concentric water ripples radiating around the floating otter.
+					rd := math.Hypot(px*0.85, (py-0.25)*2.1)
+					rip := 0.5 + 0.5*math.Sin(rd*18.0-t*2.1)
+					flow := 0.5 + 0.5*math.Sin(px*8.0+py*5.0-t*1.2)
+					depth := smoothstep(waterLine-0.06, 0.72, py)
+					energy := clamp01((0.30 + 0.45*rip + 0.25*flow) * (0.55 + 0.45*depth))
+
+					// Soft edge vignette.
+					ex, ey := (nx-0.5)*2.0, (ny-0.5)*2.0
+					vig := math.Max(1.0-0.30*(ex*ex+ey*ey), 0.35)
+					energy *= vig
+
+					if energy < 0.14 {
+						continue
+					}
+					if rip > 0.76 && depth < 0.65 {
+						ch = '~'
+					} else {
+						ch = pickRamp(energy * 0.62)
+					}
+					// Deep ocean teal -> luminous cyan water crests.
+					cr = clampByte(18 + 46*energy)
+					cg = clampByte(88 + 122*energy)
+					cb = clampByte(138 + 108*energy)
+				} else {
+					// Calm night sky with subtle acoustic halo & gentle drifting sparkles.
+					haloD := math.Hypot(px, oy+0.08)
+					halo := math.Exp(-haloD*haloD*3.2) * (0.45 + 0.20*math.Sin(haloD*10.0-t*1.1))
+					twinkle := 0.5 + 0.5*math.Sin(float64(col)*12.9898+float64(row)*78.233+t*0.9)
+					energy := clamp01(halo*0.55 + math.Pow(twinkle, 9.0)*0.45)
+					if energy < 0.13 {
+						continue
+					}
+					ch = pickRamp(energy * 0.48)
+					cr = clampByte(42 + 88*energy)
+					cg = clampByte(72 + 125*energy)
+					cb = clampByte(132 + 110*energy)
+				}
+			}
+
+			if ch == ' ' || ch == 0 {
+				continue
+			}
+			glyph := asciiGlyphs[ch]
+			baseX := col * asciiCellW
+			baseY := row * asciiCellH
+			for gy := 0; gy < asciiGlyphH; gy++ {
+				bits := glyph[gy]
+				if bits == 0 {
+					continue
+				}
+				pyPix := baseY + gy + 1
+				rowOff := pyPix * w * 4
+				for gx := 0; gx < asciiGlyphW; gx++ {
+					if bits&(1<<(asciiGlyphW-1-gx)) == 0 {
+						continue
+					}
+					off := rowOff + (baseX+gx+1)*4
+					s.pix[off] = cr
+					s.pix[off+1] = cg
+					s.pix[off+2] = cb
+					s.pix[off+3] = 255
+				}
+			}
+		}
+	}
+}
+
+func circleDist(x, y, r float64) float64 {
+	return math.Hypot(x, y) - r
+}
+
+func ellipseDist(x, y, rx, ry float64) float64 {
+	return (math.Hypot(x/rx, y/ry) - 1.0) * math.Min(rx, ry)
+}
+
+func smin(a, b, k float64) float64 {
+	h := clamp01(0.5 + 0.5*(b-a)/k)
+	return b*(1-h) + a*h - k*h*(1-h)
+}
+
+func pickRamp(v float64) byte {
+	idx := int(math.Round(clamp01(v) * float64(len(asciiRamp)-1)))
+	if idx < 0 {
+		return ' '
+	}
+	if idx >= len(asciiRamp) {
+		idx = len(asciiRamp) - 1
+	}
+	return asciiRamp[idx]
+}
+
+// otterFurColor maps normalized fur brightness [0,1] from deep chestnut shadow
+// through warm caramel fur to soft cream cheeks & belly.
+func otterFurColor(v float64) (uint8, uint8, uint8) {
+	type rgb struct{ r, g, b float64 }
+	stops := [4]rgb{
+		{74, 48, 34},    // deep espresso brown
+		{142, 94, 58},   // warm chestnut otter fur
+		{204, 152, 102}, // golden honey midtone
+		{245, 226, 196}, // soft cream cheeks & muzzle
+	}
+	pos := clamp01(v) * float64(len(stops)-1)
+	i := int(pos)
+	if i >= len(stops)-1 {
+		i = len(stops) - 2
+	}
+	f := pos - float64(i)
+	a, b := stops[i], stops[i+1]
+	return clampByte(a.r + (b.r-a.r)*f),
+		clampByte(a.g + (b.g-a.g)*f),
+		clampByte(a.b + (b.b-a.b)*f)
 }
