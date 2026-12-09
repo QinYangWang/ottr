@@ -481,6 +481,41 @@ func TestOpenAICompatibleHTMLResponsesReportClearErrors(t *testing.T) {
 	}
 }
 
+func TestDecodeChatCompletionToleratesProxyQuirks(t *testing.T) {
+	// UTF-8 BOM + content-part array.
+	bomArray := append([]byte{0xef, 0xbb, 0xbf}, []byte(`{"choices":[{"message":{"content":[{"type":"text","text":"1. 你好"}]}}]}`)...)
+	got, err := decodeChatCompletion(bomArray)
+	if err != nil || got != "1. 你好" {
+		t.Fatalf("BOM + content array = (%q, %v), want (%q, nil)", got, err, "1. 你好")
+	}
+
+	// SSE streaming response even when non-streaming was requested.
+	sse := "data: {\"choices\":[{\"delta\":{\"content\":\"1. 你\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"好\"}}]}\n\ndata: [DONE]\n"
+	got, err = decodeChatCompletion([]byte(sse))
+	if err != nil || got != "1. 你好" {
+		t.Fatalf("SSE stream = (%q, %v), want (%q, nil)", got, err, "1. 你好")
+	}
+
+	// Trailing non-JSON text after valid JSON object.
+	trailing := `{"choices":[{"message":{"content":"1. 世界"}}]} trailing-log`
+	got, err = decodeChatCompletion([]byte(trailing))
+	if err != nil || got != "1. 世界" {
+		t.Fatalf("trailing text = (%q, %v), want (%q, nil)", got, err, "1. 世界")
+	}
+
+	// String error payload (instead of {"error":{"message":...}}).
+	_, err = decodeChatCompletion([]byte(`{"error":"quota exceeded"}`))
+	if err == nil || err.Error() != "quota exceeded" {
+		t.Fatalf("string error = %v, want %q", err, "quota exceeded")
+	}
+
+	// Top-level detail error payload.
+	_, err = decodeChatCompletion([]byte(`{"detail":"invalid api key"}`))
+	if err == nil || err.Error() != "invalid api key" {
+		t.Fatalf("detail error = %v, want %q", err, "invalid api key")
+	}
+}
+
 func TestOpenAICompatibleTranslatesChunksConcurrently(t *testing.T) {
 	var active, peak atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
