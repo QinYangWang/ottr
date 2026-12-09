@@ -1,53 +1,67 @@
-# Builds and uploads signed macOS and Windows installers + MyGo auto-update
-# manifests to a draft GitHub Release whenever a v* tag is pushed.
-# Reference: https://mygo.run/zh/docs/github-actions and https://mygo.run/zh/docs/updates
+# Automated release pipeline inspired by godwit-email/godwit:
+# 1. Push to master/main -> release-please maintains a Release PR updating
+#    mygo.json and CHANGELOG.md; merging it creates a tag + draft Release.
+# 2. Tag/manual trigger -> builds & signs macOS (Developer ID + notarize) and
+#    Windows (NSIS + updater manifests), plus Windows MSIX for Microsoft Store.
+# 3. Once all artifacts upload -> publishes the Release and optionally submits
+#    the MSIX bundle to Microsoft Store via Partner Center OIDC.
 name: Release
 
 on:
   push:
+    branches: [master, main]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build and upload (e.g. v0.0.1)"
+        description: "Release tag to build and publish (e.g. v0.0.1)"
         required: true
         default: "v0.0.1"
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
-  draft-release:
+  release-please:
+    if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     outputs:
-      tag: ${{ steps.resolve.outputs.tag }}
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Resolve tag and verify mygo.json version
-        id: resolve
-        shell: bash
-        run: |
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          VER="$(python3 -c 'import json; print(json.load(open("mygo.json"))["version"])')"
-          if [ "$TAG" != "v$VER" ]; then
-            echo "Tag $TAG does not match mygo.json version v$VER" >&2
-            exit 1
-          fi
-      - name: Create draft release
+      - id: release
+        uses: googleapis/release-please-action@v4
+
+  resolve:
+    needs: release-please
+    if: >-
+      !cancelled() && (
+        needs.release-please.outputs.created == 'true' ||
+        startsWith(github.ref, 'refs/tags/v') ||
+        inputs.tag != ''
+      )
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - id: tag
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.resolve.outputs.tag }}
+          TAG: ${{ inputs.tag || needs.release-please.outputs.tag || github.ref_name }}
         run: |
-          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
               --draft --verify-tag --title "$TAG" --generate-notes
           fi
 
   build:
-    needs: draft-release
+    needs: resolve
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -60,11 +74,13 @@ jobs:
             platform: windows/amd64
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.resolve.outputs.tag }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
 
-      - name: Fetch pinned sherpa-onnx runtime
+      - name: Fetch pinned runtime assets
         run: go run ./cmd/setup -platform ${{ matrix.platform }}
 
       - name: Configure macOS Developer ID signing and notarization
@@ -124,3 +140,78 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: go tool mygo build -platform "${{ matrix.platform }}" -upload
+
+  msix:
+    needs: resolve
+    uses: ./.github/workflows/msix.yml
+    with:
+      tag: ${{ needs.resolve.outputs.tag }}
+
+  publish:
+    needs: [resolve, build, msix]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.msix.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: msix
+      - name: Attach MSIX and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          shopt -s nullglob
+          msix_files=(*.msix*)
+          if [ "${#msix_files[@]}" -gt 0 ]; then
+            gh release upload "$TAG" "${msix_files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          fi
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+
+  store:
+    needs: [msix, publish]
+    if: ${{ !cancelled() && needs.msix.result == 'success' }}
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      STORE_PRODUCT_ID: ${{ vars.STORE_PRODUCT_ID }}
+      TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
+      SELLER_ID: ${{ secrets.SELLER_ID }}
+      CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+    steps:
+      - id: creds
+        shell: pwsh
+        run: |
+          if ($env:STORE_PRODUCT_ID -and $env:TENANT_ID -and $env:SELLER_ID -and $env:CLIENT_ID) {
+            "ready=true" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Host "::warning::Microsoft Store Partner Center credentials/vars not set: MSIX built and attached to GitHub Release, skipping automatic Store submission."
+          }
+      - if: steps.creds.outputs.ready == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: msix
+      - if: steps.creds.outputs.ready == 'true'
+        uses: microsoft/microsoft-store-apppublisher@v1.4
+        with:
+          version: v0.4.3
+      - name: Get Microsoft Store client assertion (OIDC)
+        if: steps.creds.outputs.ready == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const token = await core.getIDToken('api://AzureADTokenExchange');
+            core.setSecret(token);
+            core.exportVariable('MSSTORE_CLIENT_ASSERTION', token);
+      - if: steps.creds.outputs.ready == 'true'
+        shell: pwsh
+        run: |
+          msstore reconfigure --tenantId $env:TENANT_ID --sellerId $env:SELLER_ID --clientId $env:CLIENT_ID --clientAssertion
+          if ($LASTEXITCODE -ne 0) { throw 'Microsoft Store OIDC authentication failed' }
+          $pkg = (Get-ChildItem *.msix* | Select-Object -First 1).FullName
+          Compress-Archive $pkg -DestinationPath Ottr.zip
+          Rename-Item Ottr.zip Ottr.msixupload
+          msstore publish "$PWD\Ottr.msixupload" -id $env:STORE_PRODUCT_ID
