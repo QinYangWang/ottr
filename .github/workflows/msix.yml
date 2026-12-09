@@ -1,0 +1,85 @@
+name: MSIX
+
+# Packages Ottr's Windows build as an MSIX for Microsoft Store distribution.
+# Microsoft Store re-signs the package on submission; the throwaway dev cert
+# here only lets winapp sign the local/CI package.
+# Set repository variables MSIX_PACKAGE_NAME, MSIX_PUBLISHER, and
+# MSIX_PUBLISHER_DISPLAY_NAME from Partner Center (Product management > App identity)
+# before submitting to Microsoft Store.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "Release tag to build; empty builds the caller's ref"
+        type: string
+        default: ""
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional release tag to build (e.g. v0.0.2)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  msix:
+    runs-on: windows-latest
+    env:
+      MSIX_NAME: ${{ vars.MSIX_PACKAGE_NAME || 'Ottr.Desktop' }}
+      MSIX_DISPLAY_NAME: Ottr
+      MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER || 'CN=Ottr' }}
+      MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME || 'Ottr' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: microsoft/setup-WinAppCli@v0.3
+
+      - name: Fetch pinned runtime assets
+        run: go run ./cmd/setup -platform windows/amd64
+
+      - name: Build Windows executable
+        env:
+          CGO_ENABLED: "1"
+        run: go tool mygo build -platform windows/amd64
+
+      - name: Pack MSIX
+        shell: pwsh
+        run: |
+          $cfg = Get-Content mygo.json -Raw | ConvertFrom-Json
+          $version = "$($cfg.version).0"
+          $logo = (Resolve-Path internal\native\icon.png).Path
+          $dir = "msix-in-amd64"
+          New-Item -ItemType Directory $dir -Force | Out-Null
+          Copy-Item "dist\windows-amd64\*" $dir -Recurse
+          Remove-Item "$dir\*setup*.exe" -ErrorAction SilentlyContinue
+          Remove-Item "$dir\*Setup*.exe" -ErrorAction SilentlyContinue
+          $exe = (Get-ChildItem "$dir\*.exe" | Select-Object -First 1).Name
+          if (-not $exe) { throw "No Windows executable found in $dir" }
+          Push-Location $dir
+          winapp manifest generate --executable $exe `
+            --package-name $env:MSIX_NAME `
+            --publisher-name $env:MSIX_PUBLISHER `
+            --version $version `
+            --description "Local-first screen recorder with offline transcription and live subtitles" `
+            --logo-path $logo | Out-Host
+          $manifest = Get-Item *.appxmanifest
+          (Get-Content $manifest -Raw) `
+            -replace '(<PublisherDisplayName>)[^<]*', "`${1}$env:MSIX_PUBLISHER_DISPLAY_NAME" `
+            -replace '(<DisplayName>)[^<]*', "`${1}$env:MSIX_DISPLAY_NAME" `
+            -replace '(<uap:VisualElements\s+DisplayName=")[^"]*', "`${1}$env:MSIX_DISPLAY_NAME" |
+            Set-Content $manifest.FullName -NoNewline
+          Pop-Location
+          winapp cert generate --publisher $env:MSIX_PUBLISHER
+          winapp pack $dir --cert devcert.pfx
+          Get-ChildItem *.msix*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msix
+          path: "*.msix*"
