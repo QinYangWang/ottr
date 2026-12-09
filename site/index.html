@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ottr · Local-first screen &amp; audio recorder with live transcription</title>
+  <meta name="description" content="Ottr is a local-first native desktop screen and audio recorder with live bilingual subtitles, offline transcription, AI summaries, and a searchable library. For macOS and Windows.">
+  <link rel="icon" href="assets/icon.png" type="image/png">
+  <style>
+    :root {
+      --bg: #faf9f6;
+      --surface: #ffffff;
+      --surface-subtle: #f3f2ee;
+      --ink: #14161a;
+      --ink-2: #525866;
+      --ink-3: #868d9b;
+      --border: rgba(20, 22, 26, 0.09);
+      --border-strong: rgba(20, 22, 26, 0.16);
+      --accent: #0a84ff;
+      --accent-soft: rgba(10, 132, 255, 0.10);
+      --amber: #d97706;
+      --radius-lg: 18px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+      --shadow-window: 0 24px 64px -18px rgba(15, 23, 42, 0.16), 0 4px 16px -4px rgba(15, 23, 42, 0.06);
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+      --font-serif: "Newsreader", "Iowan Old Style", "Georgia", "Songti SC", serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; -webkit-font-smoothing: antialiased; }
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      line-height: 1.6;
+      font-size: 15px;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    .container {
+      width: 100%;
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(250, 249, 246, 0.86);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      position: relative;
+      font-weight: 600;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+    }
+    .brand img {
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+    }
+    .brand-tip {
+      position: absolute;
+      left: 0;
+      top: calc(100% + 10px);
+      width: 280px;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.08);
+      font-size: 12.5px;
+      font-weight: 400;
+      color: var(--ink-2);
+      line-height: 1.5;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-4px);
+      transition: opacity 0.16s ease, transform 0.16s ease;
+    }
+    .brand-tip strong { display: block; color: var(--ink); font-weight: 600; margin-bottom: 2px; }
+    .brand-tip em { display: block; font-family: var(--font-serif); color: var(--ink-3); margin-bottom: 6px; }
+    .brand:hover .brand-tip { opacity: 1; transform: translateY(0); }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 14px;
+      color: var(--ink-2);
+    }
+    .nav-links a:hover, .lang-btn:hover { color: var(--ink); }
+    .lang-btn {
+      background: transparent;
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      padding: 4px 11px;
+      font: inherit;
+      font-size: 13px;
+      color: var(--ink-2);
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .lang-btn:hover { background: var(--surface); }
+
+    /* Hero */
+    .hero {
+      padding: 68px 0 44px;
+      text-align: center;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 14px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--ink-2);
+      margin-bottom: 24px;
+    }
+    .pill .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--amber);
+    }
+    .pill.live .dot { background: var(--accent); }
+    .pill a {
+      color: var(--accent);
+      font-weight: 500;
+    }
+    .pill a:hover { text-decoration: underline; }
+    .pill-sep { opacity: 0.45; }
+    .hidden { display: none !important; }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-weight: 500;
+      font-size: clamp(36px, 5.4vw, 58px);
+      line-height: 1.09;
+      letter-spacing: -0.025em;
+      max-width: 780px;
+      margin: 0 auto 20px;
+      color: var(--ink);
+    }
+    .hero-sub {
+      max-width: 600px;
+      margin: 0 auto 30px;
+      font-size: 17px;
+      line-height: 1.62;
+      color: var(--ink-2);
+    }
+    .cta-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 22px;
+      border-radius: 10px;
+      background: var(--ink);
+      color: #ffffff;
+      font-weight: 500;
+      font-size: 15px;
+      transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+    .btn-primary:hover { opacity: 0.9; transform: translateY(-1px); }
+    .btn-primary.disabled {
+      background: var(--surface-subtle);
+      color: var(--ink-2);
+      border: 1px solid var(--border-strong);
+      cursor: default;
+      pointer-events: none;
+      transform: none;
+    }
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 20px;
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border-strong);
+      font-weight: 500;
+      font-size: 15px;
+      transition: background 0.15s ease;
+    }
+    .btn-secondary:hover { background: var(--surface-subtle); }
+    .cta-meta {
+      font-size: 13px;
+      color: var(--ink-3);
+    }
+
+    /* Interactive Showcase */
+    .showcase {
+      padding: 12px 0 64px;
+    }
+    .tabs {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 18px;
+    }
+    .tab {
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 999px;
+      padding: 6px 14px;
+      font: inherit;
+      font-size: 13.5px;
+      color: var(--ink-2);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tab:hover { color: var(--ink); background: rgba(20, 22, 26, 0.04); }
+    .tab.active {
+      background: var(--surface);
+      color: var(--ink);
+      border-color: var(--border-strong);
+      font-weight: 500;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    }
+    .window-frame {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      box-shadow: var(--shadow-window);
+    }
+    .window-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    .showcase-caption {
+      text-align: center;
+      margin-top: 14px;
+      font-size: 13.5px;
+      color: var(--ink-2);
+    }
+
+    /* Sections */
+    section.block {
+      padding: 56px 0;
+      border-top: 1px solid var(--border);
+    }
+    .section-head {
+      max-width: 640px;
+      margin-bottom: 32px;
+    }
+    .eyebrow {
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 8px;
+    }
+    h2 {
+      font-family: var(--font-serif);
+      font-weight: 500;
+      font-size: clamp(26px, 3.4vw, 36px);
+      line-height: 1.18;
+      letter-spacing: -0.02em;
+      margin-bottom: 10px;
+    }
+    .section-desc { color: var(--ink-2); font-size: 15.5px; }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 22px;
+    }
+    .card h3 {
+      font-size: 15.5px;
+      font-weight: 600;
+      margin-bottom: 8px;
+      letter-spacing: -0.01em;
+    }
+    .card p {
+      font-size: 14px;
+      color: var(--ink-2);
+      line-height: 1.58;
+    }
+
+    /* Metrics strip */
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 24px;
+    }
+    .metric {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 18px 20px;
+    }
+    .metric-val {
+      font-family: var(--font-mono);
+      font-size: 24px;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+      margin-bottom: 4px;
+    }
+    .metric-label {
+      font-size: 13px;
+      color: var(--ink-2);
+    }
+
+    /* Download cards */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .dl-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .dl-card h3 { font-size: 18px; font-weight: 600; }
+    .dl-meta { font-size: 13.5px; color: var(--ink-2); }
+    .dl-note {
+      font-size: 12.5px;
+      color: var(--ink-3);
+      background: var(--surface-subtle);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      line-height: 1.5;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 36px 0 48px;
+      font-size: 13.5px;
+      color: var(--ink-3);
+    }
+    .footer-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .footer-links { display: flex; gap: 18px; flex-wrap: wrap; }
+    .footer-links a:hover { color: var(--ink); }
+
+    @media (max-width: 860px) {
+      .grid-3 { grid-template-columns: 1fr; }
+      .grid-2 { grid-template-columns: 1fr; }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="./">
+        <img src="assets/icon.png" alt="Ottr">
+        <span>Ottr</span>
+        <span class="brand-tip">
+          <strong>Ottr</strong>
+          <em>Enhydra lutris</em>
+          <span data-i18n="brandTip">Named for the sea otter — light on system resources, keeping every recording and transcript close at hand.</span>
+        </span>
+      </a>
+      <div class="nav-links">
+        <a href="#features" data-i18n="navFeatures">Features</a>
+        <a href="#download" data-i18n="navDownload">Download</a>
+        <a href="privacy.html" data-i18n="navPrivacy">Privacy</a>
+        <a href="https://github.com/QinYangWang/ottr" target="_blank" rel="noopener">GitHub</a>
+        <button class="lang-btn" id="langToggle" type="button">简体中文</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <div class="pill" id="releasePill">
+          <span class="dot"></span>
+          <span id="pillText">Coming soon</span>
+          <span class="pill-sep hidden" id="pillSep">·</span>
+          <a class="hidden" id="pillLink" href="https://github.com/QinYangWang/ottr/releases" target="_blank" rel="noopener">What's new</a>
+        </div>
+        <h1 data-i18n="heroTitle">A local-first native recorder that listens, transcribes, and summarizes.</h1>
+        <p class="hero-sub" data-i18n="heroSub">
+          Record your screen or pure audio with hardware acceleration, get real-time bilingual subtitles and offline speech recognition, and search every meeting in one lightweight native app. For macOS and Windows.
+        </p>
+        <div class="cta-row">
+          <a class="btn-primary disabled" id="primaryDownload" href="#download" aria-disabled="true">
+            <span id="primaryDownloadLabel">Coming soon</span>
+          </a>
+          <a class="btn-secondary" id="secondaryCta" href="https://github.com/QinYangWang/ottr" target="_blank" rel="noopener" data-i18n="dlSecondary">View on GitHub</a>
+        </div>
+        <div class="cta-meta" data-i18n="heroMeta">
+          No Electron · No WebView · No FFmpeg subprocesses · Built in Go with MyGo
+        </div>
+      </div>
+    </section>
+
+    <section class="showcase">
+      <div class="container">
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-shot="playback" data-i18n="tabPlayback" type="button">Playback &amp; Timeline</button>
+          <button class="tab" data-shot="audio" data-i18n="tabAudio" type="button">Voice Note</button>
+          <button class="tab" data-shot="summary" data-i18n="tabSummary" type="button">AI Summary</button>
+          <button class="tab" data-shot="subtitles" data-i18n="tabSubtitles" type="button">Live Subtitles</button>
+          <button class="tab" data-shot="library" data-i18n="tabLibrary" type="button">Media Library</button>
+          <button class="tab" data-shot="onboarding" data-i18n="tabOnboarding" type="button">Onboarding</button>
+        </div>
+        <div class="window-frame">
+          <img id="showcaseImg" src="assets/playback.png" alt="Ottr playback with waveform timeline and bilingual transcript">
+        </div>
+        <p class="showcase-caption" id="showcaseCaption" data-i18n="capPlayback">
+          Unified waveform timeline, speaker-aligned transcript, inline bilingual translation, and fullscreen subtitle overlay.
+        </p>
+      </div>
+    </section>
+
+    <section class="block" id="features">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow" data-i18n="featEyebrow">Built for clarity and speed</div>
+          <h2 data-i18n="featTitle">Everything stays native, fast, and under your control.</h2>
+          <p class="section-desc" data-i18n="featDesc">
+            Ottr combines native OS media pipelines with an isolated local speech worker so recording stays smooth and idle memory stays tiny.
+          </p>
+        </div>
+
+        <div class="grid-3">
+          <div class="card">
+            <h3 data-i18n="f1Title">Hardware Screen &amp; Meeting Capture</h3>
+            <p data-i18n="f1Desc">WGC + D3D11 zero-copy H.264 on Windows; ScreenCaptureKit + VideoToolbox on macOS. Auto-refreshes meeting windows and pops live subtitles into a floating, recording-excluded window.</p>
+          </div>
+          <div class="card">
+            <h3 data-i18n="f2Title">Audio-Only Voice Note Workspace</h3>
+            <p data-i18n="f2Desc">Skip screen capture when you only need audio. Record pure WAV while watching real-time transcription on the left and jotting timestamped key points on the right.</p>
+          </div>
+          <div class="card">
+            <h3 data-i18n="f3Title">Isolated Offline Speech Recognition</h3>
+            <p data-i18n="f3Desc">Runs SenseVoice, FunASR Nano, and Qwen3-ASR in an isolated sherpa-onnx worker with Silero VAD, speaker diarization, and automatic idle exit to return RAM to the OS.</p>
+          </div>
+          <div class="card">
+            <h3 data-i18n="f4Title">Live Bilingual Subtitles</h3>
+            <p data-i18n="f4Desc">Floating desktop overlay with customizable font size, colors, and click-through lock. Works out of the box with free Index-Translate, local llama-server, or your own OpenAI-compatible API.</p>
+          </div>
+          <div class="card">
+            <h3 data-i18n="f5Title">Structured AI Summaries</h3>
+            <p data-i18n="f5Desc">Turn long recordings into overviews, key points, action items, and timestamped chapters with one click. Copy Markdown or regenerate anytime.</p>
+          </div>
+          <div class="card">
+            <h3 data-i18n="f6Title">Searchable Library &amp; Auto-Updates</h3>
+            <p data-i18n="f6Desc">Full-text SQLite search across transcripts, speakers, and summaries. Export SRT, plain text, or Markdown, and stay current with signed Sparkle-style updates.</p>
+          </div>
+        </div>
+
+        <div class="metrics">
+          <div class="metric">
+            <div class="metric-val">~41 MB</div>
+            <div class="metric-label" data-i18n="m1">Idle footprint on macOS</div>
+          </div>
+          <div class="metric">
+            <div class="metric-val">~67 MB</div>
+            <div class="metric-label" data-i18n="m2">Idle working set on Windows</div>
+          </div>
+          <div class="metric">
+            <div class="metric-val">~119×</div>
+            <div class="metric-label" data-i18n="m3">Real-time offline transcription</div>
+          </div>
+          <div class="metric">
+            <div class="metric-val">0</div>
+            <div class="metric-label" data-i18n="m4">Electron, WebView, or FFmpeg binaries</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="download">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow" id="dlEyebrow">Download</div>
+          <h2 id="dlTitle" data-i18n="dlTitle">Available for macOS and Windows.</h2>
+          <p class="section-desc" id="dlDesc" data-i18n="dlDescSoon">
+            The first public release is coming soon. Follow the GitHub repository to be notified as soon as installers are published.
+          </p>
+        </div>
+
+        <div class="grid-2">
+          <div class="dl-card">
+            <h3>macOS</h3>
+            <p class="dl-meta" data-i18n="macMeta">macOS 13.0 or later · Apple Silicon (.dmg)</p>
+            <div>
+              <a class="btn-primary disabled" id="macDownloadBtn" href="https://github.com/QinYangWang/ottr/releases" target="_blank" rel="noopener" aria-disabled="true">Coming soon</a>
+            </div>
+            <p class="dl-note" data-i18n="macNote">Open the .dmg and drag Ottr to Applications. For builds without Apple notarization, allow once in System Settings › Privacy &amp; Security › Open Anyway.</p>
+          </div>
+          <div class="dl-card">
+            <h3>Windows</h3>
+            <p class="dl-meta" data-i18n="winMeta">Windows 10 / 11 · x64 NSIS Installer (.exe)</p>
+            <div>
+              <a class="btn-primary disabled" id="winDownloadBtn" href="https://github.com/QinYangWang/ottr/releases" target="_blank" rel="noopener" aria-disabled="true">Coming soon</a>
+            </div>
+            <p class="dl-note" data-i18n="winNote">Run the setup installer. If Windows SmartScreen warns on an unsigned build, click More info › Run anyway.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>Ottr · <span data-i18n="footerTag">Local-first native screen &amp; audio recorder built with MyGo.</span></div>
+      <div class="footer-links">
+        <a href="privacy.html" data-i18n="footerPrivacy">Privacy Policy</a>
+        <a href="https://github.com/QinYangWang/ottr" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/QinYangWang/ottr/releases" target="_blank" rel="noopener" data-i18n="footerReleases">Releases</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const REPO = "QinYangWang/ottr";
+    const copy = {
+      en: {
+        langToggle: "简体中文",
+        brandTip: "Named for the sea otter — light on system resources, keeping every recording and transcript close at hand.",
+        navFeatures: "Features",
+        navDownload: "Download",
+        navPrivacy: "Privacy",
+        comingSoon: "Coming soon",
+        pillOutSuffix: " is out",
+        pillLink: "What's new",
+        heroTitle: "A local-first native recorder that listens, transcribes, and summarizes.",
+        heroSub: "Record your screen or pure audio with hardware acceleration, get real-time bilingual subtitles and offline speech recognition, and search every meeting in one lightweight native app. For macOS and Windows.",
+        dlPrimaryMac: "Download for macOS",
+        dlPrimaryWin: "Download for Windows",
+        dlSecondary: "View on GitHub",
+        dlSecondaryLive: "macOS & Windows installers",
+        heroMeta: "No Electron · No WebView · No FFmpeg subprocesses · Built in Go with MyGo",
+        tabPlayback: "Playback & Timeline",
+        tabAudio: "Voice Note",
+        tabSummary: "AI Summary",
+        tabSubtitles: "Live Subtitles",
+        tabLibrary: "Media Library",
+        tabOnboarding: "Onboarding",
+        capPlayback: "Unified waveform timeline, speaker-aligned transcript, inline bilingual translation, and fullscreen subtitle overlay.",
+        capAudio: "Audio-only Voice Note workspace with live transcription on the left and timestamped key-point notes on the right.",
+        capSummary: "One-click structured AI summary with overview, key points, action items, and timestamped chapters.",
+        capSubtitles: "Floating live bilingual subtitle overlay with customizable typography, colors, and click-through lock.",
+        capLibrary: "Searchable SQLite media library with full-text transcript search, list/grid views, and SRT/Markdown export.",
+        capOnboarding: "4-step first-run onboarding for system permissions, local ASR models, and translation providers.",
+        featEyebrow: "Built for clarity and speed",
+        featTitle: "Everything stays native, fast, and under your control.",
+        featDesc: "Ottr combines native OS media pipelines with an isolated local speech worker so recording stays smooth and idle memory stays tiny.",
+        f1Title: "Hardware Screen & Meeting Capture",
+        f1Desc: "WGC + D3D11 zero-copy H.264 on Windows; ScreenCaptureKit + VideoToolbox on macOS. Auto-refreshes meeting windows and pops live subtitles into a floating, recording-excluded window.",
+        f2Title: "Audio-Only Voice Note Workspace",
+        f2Desc: "Skip screen capture when you only need audio. Record pure WAV while watching real-time transcription on the left and jotting timestamped key points on the right.",
+        f3Title: "Isolated Offline Speech Recognition",
+        f3Desc: "Runs SenseVoice, FunASR Nano, and Qwen3-ASR in an isolated sherpa-onnx worker with Silero VAD, speaker diarization, and automatic idle exit to return RAM to the OS.",
+        f4Title: "Live Bilingual Subtitles",
+        f4Desc: "Floating desktop overlay with customizable font size, colors, and click-through lock. Works out of the box with free Index-Translate, local llama-server, or your own OpenAI-compatible API.",
+        f5Title: "Structured AI Summaries",
+        f5Desc: "Turn long recordings into overviews, key points, action items, and timestamped chapters with one click. Copy Markdown or regenerate anytime.",
+        f6Title: "Searchable Library & Auto-Updates",
+        f6Desc: "Full-text SQLite search across transcripts, speakers, and summaries. Export SRT, plain text, or Markdown, and stay current with signed Sparkle-style updates.",
+        m1: "Idle footprint on macOS",
+        m2: "Idle working set on Windows",
+        m3: "Real-time offline transcription",
+        m4: "Electron, WebView, or FFmpeg binaries",
+        dlEyebrowSoon: "Download · Coming soon",
+        dlEyebrowLivePrefix: "Download ",
+        dlTitle: "Available for macOS and Windows.",
+        dlDescSoon: "The first public release is coming soon. Follow the GitHub repository to be notified as soon as installers are published.",
+        dlDescLive: "Signed releases include built-in incremental auto-updates so you only need to install once.",
+        macMeta: "macOS 13.0 or later · Apple Silicon (.dmg)",
+        macBtn: "Download for macOS",
+        macNote: "Open the .dmg and drag Ottr to Applications. For builds without Apple notarization, allow once in System Settings › Privacy & Security › Open Anyway.",
+        winMeta: "Windows 10 / 11 · x64 NSIS Installer (.exe)",
+        winBtn: "Download for Windows",
+        winNote: "Run the setup installer. If Windows SmartScreen warns on an unsigned build, click More info › Run anyway.",
+        footerTag: "Local-first native screen & audio recorder built with MyGo.",
+        footerPrivacy: "Privacy Policy",
+        footerReleases: "Releases"
+      },
+      zh: {
+        langToggle: "English",
+        brandTip: "灵感源自海獭——轻盈不占资源，把每段录音与转录稳稳留在你身边。",
+        navFeatures: "核心功能",
+        navDownload: "下载",
+        navPrivacy: "隐私策略",
+        comingSoon: "即将到来",
+        pillOutSuffix: " 现已发布",
+        pillLink: "查看更新",
+        heroTitle: "本地优先的原生录屏与录音工具，会听、会转、会总结。",
+        heroSub: "硬件加速录制屏幕或纯音频，内置离线语音识别、实时双语字幕与 AI 结构化纪要，让每场会议都能随时全文检索。支持 macOS 与 Windows。",
+        dlPrimaryMac: "下载 macOS 版",
+        dlPrimaryWin: "下载 Windows 版",
+        dlSecondary: "前往 GitHub 查看",
+        dlSecondaryLive: "查看 macOS 与 Windows 安装包",
+        heroMeta: "无 Electron · 无 WebView · 无 FFmpeg 子进程 · 基于 Go 与 MyGo 构建",
+        tabPlayback: "回放与时间轴",
+        tabAudio: "纯录音转录",
+        tabSummary: "AI 纪要",
+        tabSubtitles: "实时字幕",
+        tabLibrary: "媒体库",
+        tabOnboarding: "引导配置",
+        capPlayback: "统一圆角波形时间轴、说话人对齐转录、内联双语翻译，以及全屏底部悬浮字幕。",
+        capAudio: "纯录音转录（Voice Note）左右分栏：左侧实时转录与波形控制，右侧实时总结与时间戳重点速记。",
+        capSummary: "一键生成结构化 AI 纪要，包含概览、核心要点、行动项与时间轴章节。",
+        capSubtitles: "桌面实时双语悬浮字幕，支持自定义字号、配色与防误触锁定。",
+        capLibrary: "SQLite 全文检索媒体库，支持列表/网格视图及 SRT、纯文本、Markdown 导出。",
+        capOnboarding: "4 步首次启动引导，一站式配置系统权限、本地语音模型与默认翻译服务。",
+        featEyebrow: "清晰、轻快、可控",
+        featTitle: "一切保持原生、高速，且完全由你掌控。",
+        featDesc: "Ottr 结合系统原生硬件媒体管线与隔离的本地语音识别进程，录制顺滑，空闲时内存占用极低。",
+        f1Title: "硬件加速录屏与会议捕获",
+        f1Desc: "Windows 采用 WGC + D3D11 零拷贝 H.264；macOS 采用 ScreenCaptureKit + VideoToolbox。自动刷新会议窗口，支持将实时字幕弹出为不被录制的独立悬浮窗。",
+        f2Title: "纯录音转录工作区（Voice Note）",
+        f2Desc: "不需要录屏时直接录制纯 WAV 音频，左侧实时流式转录，右侧随手记下带时间戳的会议重点。",
+        f3Title: "隔离式离线语音识别",
+        f3Desc: "通过隔离的 sherpa-onnx 子进程运行 SenseVoice、FunASR Nano 与 Qwen3-ASR，支持 Silero VAD、说话人分离与空闲自动退出释放内存。",
+        f4Title: "实时双语悬浮字幕",
+        f4Desc: "自由调节字号与配色并支持点击穿透锁定；默认接入免费 Index-Translate，也支持本地 llama-server 或任意 OpenAI 兼容接口。",
+        f5Title: "AI 结构化纪要",
+        f5Desc: "一键提炼会议概览、关键要点、行动项与章节时间轴，支持随时重新生成与复制 Markdown。",
+        f6Title: "全文检索库与自动更新",
+        f6Desc: "基于 SQLite 快速搜索标题、转录文本、说话人与纪要，支持多格式导出与签名增量自动更新。",
+        m1: "macOS 空闲内存占用",
+        m2: "Windows 空闲工作集",
+        m3: "离线转录实时倍率",
+        m4: "Electron / WebView / FFmpeg 依赖",
+        dlEyebrowSoon: "下载 · 即将到来",
+        dlEyebrowLivePrefix: "下载 ",
+        dlTitle: "支持 macOS 与 Windows。",
+        dlDescSoon: "首个正式版本即将到来，欢迎先在 GitHub 关注项目动态，发布后将在此自动提供安装包下载。",
+        dlDescLive: "安装后内置签名增量自动更新，后续新版本一键升级。",
+        macMeta: "macOS 13.0 及以上 · Apple Silicon (.dmg)",
+        macBtn: "下载 macOS 版",
+        macNote: "打开 .dmg 并将 Ottr 拖入 Applications。若尚未配置 Apple 公证签名，首次启动请在「系统设置 › 隐私与安全性」点击「仍要打开」。",
+        winMeta: "Windows 10 / 11 · x64 NSIS 安装程序 (.exe)",
+        winBtn: "下载 Windows 版",
+        winNote: "运行 .exe 安装程序。若 SmartScreen 弹出提示，请点击「更多信息 › 仍要运行」。",
+        footerTag: "基于 MyGo 构建的本地优先原生录屏与录音应用。",
+        footerPrivacy: "隐私策略",
+        footerReleases: "版本发布"
+      }
+    };
+
+    const shots = {
+      playback: { src: "assets/playback.png", capKey: "capPlayback" },
+      audio: { src: "assets/audio-notes.png", capKey: "capAudio" },
+      summary: { src: "assets/summary.png", capKey: "capSummary" },
+      subtitles: { src: "assets/live-subtitles.png", capKey: "capSubtitles" },
+      library: { src: "assets/library.png", capKey: "capLibrary" },
+      onboarding: { src: "assets/onboarding.png", capKey: "capOnboarding" }
+    };
+
+    const savedLang = (() => { try { return localStorage.getItem("ottr_lang"); } catch { return null; } })();
+    let lang = savedLang === "zh" || savedLang === "en"
+      ? savedLang
+      : ((navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en");
+    let currentShot = "playback";
+    const isWindows = /windows/i.test(navigator.userAgent);
+
+    // Populated dynamically from GitHub Releases API; null means no release published yet.
+    let latestRelease = null;
+
+    function pickAssetUrl(assets, pattern, fallbackUrl) {
+      if (Array.isArray(assets)) {
+        const hit = assets.find((a) => a && typeof a.name === "string" && pattern.test(a.name));
+        if (hit && hit.browser_download_url) return hit.browser_download_url;
+      }
+      return fallbackUrl;
+    }
+
+    function renderReleaseState() {
+      const dict = copy[lang];
+      const pill = document.getElementById("releasePill");
+      const pillText = document.getElementById("pillText");
+      const pillSep = document.getElementById("pillSep");
+      const pillLink = document.getElementById("pillLink");
+      const primaryBtn = document.getElementById("primaryDownload");
+      const primaryLabel = document.getElementById("primaryDownloadLabel");
+      const secondaryCta = document.getElementById("secondaryCta");
+      const dlEyebrow = document.getElementById("dlEyebrow");
+      const dlDesc = document.getElementById("dlDesc");
+      const macBtn = document.getElementById("macDownloadBtn");
+      const winBtn = document.getElementById("winDownloadBtn");
+
+      if (latestRelease && latestRelease.tag_name) {
+        const releaseUrl = latestRelease.html_url || `https://github.com/${REPO}/releases/latest`;
+        const macUrl = pickAssetUrl(latestRelease.assets, /\.dmg$/i, releaseUrl);
+        const winUrl = pickAssetUrl(latestRelease.assets, /\.exe$/i, releaseUrl);
+
+        pill.classList.add("live");
+        pillText.textContent = latestRelease.tag_name + dict.pillOutSuffix;
+        pillSep.classList.remove("hidden");
+        pillLink.classList.remove("hidden");
+        pillLink.textContent = dict.pillLink;
+        pillLink.href = releaseUrl;
+
+        primaryBtn.classList.remove("disabled");
+        primaryBtn.removeAttribute("aria-disabled");
+        primaryBtn.href = isWindows ? winUrl : macUrl;
+        primaryBtn.target = "_blank";
+        primaryBtn.rel = "noopener";
+        primaryLabel.textContent = isWindows ? dict.dlPrimaryWin : dict.dlPrimaryMac;
+
+        secondaryCta.textContent = dict.dlSecondaryLive;
+        secondaryCta.href = "#download";
+        secondaryCta.removeAttribute("target");
+
+        dlEyebrow.textContent = dict.dlEyebrowLivePrefix + latestRelease.tag_name;
+        dlDesc.textContent = dict.dlDescLive;
+
+        macBtn.classList.remove("disabled");
+        macBtn.removeAttribute("aria-disabled");
+        macBtn.href = macUrl;
+        macBtn.textContent = dict.macBtn;
+
+        winBtn.classList.remove("disabled");
+        winBtn.removeAttribute("aria-disabled");
+        winBtn.href = winUrl;
+        winBtn.textContent = dict.winBtn;
+      } else {
+        pill.classList.remove("live");
+        pillText.textContent = dict.comingSoon;
+        pillSep.classList.add("hidden");
+        pillLink.classList.add("hidden");
+
+        primaryBtn.classList.add("disabled");
+        primaryBtn.setAttribute("aria-disabled", "true");
+        primaryBtn.href = "#download";
+        primaryBtn.removeAttribute("target");
+        primaryLabel.textContent = dict.comingSoon;
+
+        secondaryCta.textContent = dict.dlSecondary;
+        secondaryCta.href = `https://github.com/${REPO}`;
+        secondaryCta.target = "_blank";
+
+        dlEyebrow.textContent = dict.dlEyebrowSoon;
+        dlDesc.textContent = dict.dlDescSoon;
+
+        macBtn.classList.add("disabled");
+        macBtn.setAttribute("aria-disabled", "true");
+        macBtn.textContent = dict.comingSoon;
+
+        winBtn.classList.add("disabled");
+        winBtn.setAttribute("aria-disabled", "true");
+        winBtn.textContent = dict.comingSoon;
+      }
+    }
+
+    function applyLang() {
+      const dict = copy[lang];
+      document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+      document.getElementById("langToggle").textContent = dict.langToggle;
+      document.querySelectorAll("[data-i18n]").forEach((el) => {
+        const key = el.getAttribute("data-i18n");
+        if (dict[key]) el.textContent = dict[key];
+      });
+      document.getElementById("showcaseCaption").textContent = dict[shots[currentShot].capKey];
+      renderReleaseState();
+    }
+
+    async function fetchLatestRelease() {
+      try {
+        let res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+          headers: { Accept: "application/vnd.github+json" }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.tag_name && !data.draft) {
+            latestRelease = data;
+            renderReleaseState();
+            return;
+          }
+        }
+        // Fallback: check if a published prerelease exists.
+        res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=1`, {
+          headers: { Accept: "application/vnd.github+json" }
+        });
+        if (res.ok) {
+          const list = await res.json();
+          if (Array.isArray(list) && list.length > 0 && list[0].tag_name && !list[0].draft) {
+            latestRelease = list[0];
+            renderReleaseState();
+            return;
+          }
+        }
+      } catch {
+        // Keep "Coming soon" gracefully if offline or rate-limited.
+      }
+      latestRelease = null;
+      renderReleaseState();
+    }
+
+    document.getElementById("langToggle").addEventListener("click", () => {
+      lang = lang === "en" ? "zh" : "en";
+      try { localStorage.setItem("ottr_lang", lang); } catch {}
+      applyLang();
+    });
+
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentShot = btn.getAttribute("data-shot");
+        document.getElementById("showcaseImg").src = shots[currentShot].src;
+        document.getElementById("showcaseCaption").textContent = copy[lang][shots[currentShot].capKey];
+      });
+    });
+
+    applyLang();
+    fetchLatestRelease();
+  </script>
+</body>
+</html>
