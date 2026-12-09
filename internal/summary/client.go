@@ -304,6 +304,7 @@ func formatSegments(segs []asr.Segment) string {
 // parseSummary reads the JSON a model answered with, falling back to the text
 // as the overview when it is not JSON at all.
 func parseSummary(content string) *llmSummaryResponse {
+	content = stripThinkBlocks(content)
 	content = strings.TrimSpace(content)
 	content = strings.TrimPrefix(content, "```json")
 	content = strings.TrimPrefix(content, "```")
@@ -312,9 +313,29 @@ func parseSummary(content string) *llmSummaryResponse {
 
 	var parsed llmSummaryResponse
 	if err := json.Unmarshal([]byte(content), &parsed); err != nil {
+		// Extract the JSON object if the model wrapped it in prose or fences.
+		if start, end := strings.IndexByte(content, '{'), strings.LastIndexByte(content, '}'); start >= 0 && end > start {
+			if err2 := json.Unmarshal([]byte(content[start:end+1]), &parsed); err2 == nil {
+				return &parsed
+			}
+		}
 		parsed = llmSummaryResponse{Overview: content}
 	}
 	return &parsed
+}
+
+func stripThinkBlocks(s string) string {
+	for {
+		start := strings.Index(s, "<think>")
+		if start < 0 {
+			return s
+		}
+		end := strings.Index(s[start:], "</think>")
+		if end < 0 {
+			return strings.TrimSpace(s[:start])
+		}
+		s = s[:start] + s[start+end+len("</think>"):]
+	}
 }
 
 // mergeChapters joins the chapters of every part in time order.

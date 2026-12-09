@@ -1,10 +1,12 @@
 package translate
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -110,14 +112,20 @@ type chatMessage struct {
 }
 
 type chatResponse struct {
-	Choices []struct {
-		Message struct {
-			Content string `json:"content"`
-		} `json:"message"`
-	} `json:"choices"`
-	Error *struct {
-		Message string `json:"message"`
-	} `json:"error,omitempty"`
+	Choices []chatChoice    `json:"choices"`
+	Error   json.RawMessage `json:"error,omitempty"`
+	Message string          `json:"message,omitempty"`
+	Detail  string          `json:"detail,omitempty"`
+}
+
+type chatChoice struct {
+	Message struct {
+		Content json.RawMessage `json:"content"`
+	} `json:"message"`
+	Delta struct {
+		Content json.RawMessage `json:"content"`
+	} `json:"delta"`
+	Text string `json:"text"`
 }
 
 // Batch bounds keep each chat completions request well below upstream
@@ -226,7 +234,10 @@ func (o *OpenAICompatibleTranslator) translateBatch(ctx context.Context, texts [
 }
 
 func isSplittableError(err error) bool {
-	if errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	if strings.Contains(err.Error(), "unexpected end of JSON input") {
 		return true
 	}
 	var statusErr *providers.StatusError
@@ -325,25 +336,154 @@ func (o *OpenAICompatibleTranslator) translateOnce(ctx context.Context, texts []
 	if err != nil {
 		return nil, fmt.Errorf("llm request failed: %w", err)
 	}
-	var chatRes chatResponse
-	if err := json.Unmarshal(body, &chatRes); err != nil {
-		if strings.HasPrefix(strings.TrimSpace(string(body)), "<") {
-			return nil, errors.New("decode llm response: endpoint returned HTML instead of JSON")
-		}
-		return nil, fmt.Errorf("decode llm response: %w", err)
-	}
-	if chatRes.Error != nil && chatRes.Error.Message != "" {
-		return nil, errors.New(chatRes.Error.Message)
-	}
-	if len(chatRes.Choices) == 0 {
-		return nil, errors.New("empty response from translation model")
+	content, err := decodeChatCompletion(body)
+	if err != nil {
+		return nil, err
 	}
 
-	raw := stripThinkTags(chatRes.Choices[0].Message.Content)
+	raw := stripThinkTags(content)
 	if strings.TrimSpace(raw) == "" {
 		return nil, ErrEmpty
 	}
 	return parseNumberedTranslations(raw, len(texts)), nil
+}
+
+// decodeChatCompletion extracts assistant text from OpenAI-compatible chat
+// completion responses, tolerating real-world proxy quirks: UTF-8 BOM, SSE
+// streams ("data: {...}"), string or object error payloads, content-part
+// arrays, legacy choice.text, and trailing non-JSON text.
+func decodeChatCompletion(body []byte) (string, error) {
+	trimmed := bytes.TrimSpace(bytes.TrimPrefix(body, []byte{0xef, 0xbb, 0xbf}))
+	if len(trimmed) == 0 {
+		return "", ErrEmpty
+	}
+	if trimmed[0] == '<' {
+		return "", errors.New("decode llm response: endpoint returned HTML instead of JSON")
+	}
+	if isSSEResponse(trimmed) {
+		return decodeSSECompletion(trimmed)
+	}
+
+	var chatRes chatResponse
+	if err := json.Unmarshal(trimmed, &chatRes); err != nil {
+		// Retry decoding from the first '{' in case a gateway prepended logs
+		// or appended trailing non-JSON data after the closing brace.
+		if idx := bytes.IndexByte(trimmed, '{'); idx >= 0 {
+			var fallback chatResponse
+			if decErr := json.NewDecoder(bytes.NewReader(trimmed[idx:])).Decode(&fallback); decErr == nil {
+				chatRes = fallback
+				err = nil
+			}
+		}
+		if err != nil {
+			return "", fmt.Errorf("decode llm response: %w", err)
+		}
+	}
+	if msg := extractChatError(chatRes); msg != "" {
+		return "", errors.New(msg)
+	}
+	if len(chatRes.Choices) == 0 {
+		return "", errors.New("empty response from translation model")
+	}
+	return extractChoiceText(chatRes.Choices[0]), nil
+}
+
+func isSSEResponse(b []byte) bool {
+	return bytes.HasPrefix(b, []byte("data:")) || bytes.HasPrefix(b, []byte("event:"))
+}
+
+func decodeSSECompletion(body []byte) (string, error) {
+	var sb strings.Builder
+	parsedAny := false
+	for _, rawLine := range bytes.Split(body, []byte("\n")) {
+		line := bytes.TrimSpace(rawLine)
+		if !bytes.HasPrefix(line, []byte("data:")) {
+			continue
+		}
+		payload := bytes.TrimSpace(bytes.TrimPrefix(line, []byte("data:")))
+		if len(payload) == 0 || bytes.Equal(payload, []byte("[DONE]")) {
+			continue
+		}
+		var chunk chatResponse
+		if err := json.Unmarshal(payload, &chunk); err != nil {
+			continue
+		}
+		parsedAny = true
+		if msg := extractChatError(chunk); msg != "" {
+			return "", errors.New(msg)
+		}
+		if len(chunk.Choices) > 0 {
+			sb.WriteString(extractChoiceText(chunk.Choices[0]))
+		}
+	}
+	if !parsedAny {
+		return "", errors.New("decode llm response: invalid SSE stream")
+	}
+	if sb.Len() == 0 {
+		return "", ErrEmpty
+	}
+	return sb.String(), nil
+}
+
+func extractChatError(res chatResponse) string {
+	raw := bytes.TrimSpace(res.Error)
+	if len(raw) > 0 && !bytes.Equal(raw, []byte("null")) {
+		var obj struct {
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(raw, &obj) == nil && obj.Message != "" {
+			return obj.Message
+		}
+		var s string
+		if json.Unmarshal(raw, &s) == nil && strings.TrimSpace(s) != "" {
+			return strings.TrimSpace(s)
+		}
+		return string(raw)
+	}
+	if len(res.Choices) == 0 {
+		if strings.TrimSpace(res.Message) != "" {
+			return strings.TrimSpace(res.Message)
+		}
+		if strings.TrimSpace(res.Detail) != "" {
+			return strings.TrimSpace(res.Detail)
+		}
+	}
+	return ""
+}
+
+func extractChoiceText(ch chatChoice) string {
+	if s := extractContentText(ch.Message.Content); s != "" {
+		return s
+	}
+	if s := extractContentText(ch.Delta.Content); s != "" {
+		return s
+	}
+	return ch.Text
+}
+
+func extractContentText(raw json.RawMessage) string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(trimmed, &s) == nil {
+		return s
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(trimmed, &parts) == nil {
+		var sb strings.Builder
+		for _, p := range parts {
+			if p.Text != "" {
+				sb.WriteString(p.Text)
+			}
+		}
+		return sb.String()
+	}
+	return ""
 }
 
 // stripThinkTags removes optional <think>...</think> reasoning blocks emitted
