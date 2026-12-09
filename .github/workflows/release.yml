@@ -3,8 +3,8 @@
 #    mygo.json and CHANGELOG.md; merging it creates a tag + draft Release.
 # 2. Tag/manual trigger -> builds & signs macOS (Developer ID + notarize) and
 #    Windows (NSIS + updater manifests), plus Windows MSIX for Microsoft Store.
-# 3. Once all artifacts upload -> publishes the Release and optionally submits
-#    the MSIX bundle to Microsoft Store via Partner Center OIDC.
+# 3. Once all artifacts upload -> attaches MSIX, publishes the GitHub Release
+#    with all macOS/Windows/MSIX assets, and submits MSIX to Microsoft Store.
 name: Release
 
 on:
@@ -36,7 +36,8 @@ jobs:
   resolve:
     needs: release-please
     if: >-
-      !cancelled() && (
+      always() && !cancelled() &&
+      needs.release-please.result != 'failure' && (
         needs.release-please.outputs.created == 'true' ||
         startsWith(github.ref, 'refs/tags/v') ||
         inputs.tag != ''
@@ -45,12 +46,17 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
+      - uses: actions/checkout@v4
       - id: tag
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || needs.release-please.outputs.tag || github.ref_name }}
         run: |
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if ! git ls-remote --tags origin "refs/tags/$TAG" | grep -q "refs/tags/$TAG$"; then
+            git tag "$TAG" "$GITHUB_SHA"
+            git push origin "refs/tags/$TAG"
+          fi
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
               --draft --verify-tag --title "$TAG" --generate-notes
@@ -140,6 +146,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: go tool mygo build -platform "${{ matrix.platform }}" -upload
+
+      - name: Upload build artifacts to workflow run
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.name }}
+          path: |
+            dist/*.dmg
+            dist/*.exe
+            dist/*.tar.gz
+            dist/*.json
+            dist/install.*
+            dist/SHA256SUMS
+          if-no-files-found: ignore
 
   msix:
     needs: resolve
