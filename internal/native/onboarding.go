@@ -1,6 +1,7 @@
 package native
 
 import (
+	"path/filepath"
 	"runtime"
 
 	"github.com/egoist/mygo"
@@ -11,12 +12,12 @@ import (
 	"ottr/internal/translate"
 )
 
-const onboardStepCount = 4
+const onboardStepCount = 5
 
 // onboardingPage takes over the main content area on first run (when no ASR
 // model is installed yet). The background follows the active theme, the left
 // card is a pure animated Ottr ASCII art showcase, and the right side holds
-// the 4-step setup flow in Ottr's standard theme controls.
+// the 5-step setup flow in Ottr's standard theme controls.
 func (a *App) onboardingPage(c *ui.Context, t *ui.Theme) {
 	if a.MM != nil && !a.modelLoaded && !a.modelLoading {
 		a.loadModels()
@@ -79,8 +80,10 @@ func (a *App) onboardingPage(c *ui.Context, t *ui.Theme) {
 					case 0:
 						a.onboardPermissionsStep(c, t)
 					case 1:
-						a.onboardASRStep(c, t)
+						a.onboardStorageStep(c, t)
 					case 2:
+						a.onboardASRStep(c, t)
+					case 3:
 						a.onboardTranslateStep(c, t)
 					default:
 						a.onboardDoneStep(c, t)
@@ -134,18 +137,22 @@ func (a *App) onboardFooter(c *ui.Context, t *ui.Theme) {
 				a.onboardStep = 1
 			}
 		case 1:
-			if kit.Button(c.Key("onboard-skip-asr"), t, kit.Secondary, nil, a.tr("Skip"), false).Clicked() {
-				a.onboardStep = 2
-			}
 			if kit.Button(c.Key("onboard-next"), t, kit.Primary, nil, a.tr("Continue"), false).Clicked() {
 				a.onboardStep = 2
 			}
 		case 2:
-			if kit.Button(c.Key("onboard-skip-tr"), t, kit.Secondary, nil, a.tr("Skip"), false).Clicked() {
+			if kit.Button(c.Key("onboard-skip-asr"), t, kit.Secondary, nil, a.tr("Skip"), false).Clicked() {
 				a.onboardStep = 3
 			}
 			if kit.Button(c.Key("onboard-next"), t, kit.Primary, nil, a.tr("Continue"), false).Clicked() {
 				a.onboardStep = 3
+			}
+		case 3:
+			if kit.Button(c.Key("onboard-skip-tr"), t, kit.Secondary, nil, a.tr("Skip"), false).Clicked() {
+				a.onboardStep = 4
+			}
+			if kit.Button(c.Key("onboard-next"), t, kit.Primary, nil, a.tr("Continue"), false).Clicked() {
+				a.onboardStep = 4
 			}
 		default:
 			if kit.Button(c.Key("onboard-finish"), t, kit.Primary, nil, a.tr("Get started"), false).Clicked() {
@@ -252,7 +259,91 @@ func permissionSettingsURL(kind string) string {
 	return ""
 }
 
-// Step 2: Download an initial transcription model and pick the spoken language.
+// Step 2: Storage locations for app data, recordings, and downloaded models.
+func (a *App) onboardStorageStep(c *ui.Context, t *ui.Theme) {
+	p := pal(t)
+	ui.Column(c).FillWidth().Gap(6).Children(func() {
+		ui.Text(c, a.tr("Storage locations")).FontSize(22).FontWeight(600).LetterSpacing(-0.3).TextColor(p.Label)
+		ui.Text(c, a.tr("Choose where Ottr saves app data, recordings, and downloaded models. You can keep the defaults or change them anytime in Settings.")).
+			FontSize(13).TextColor(p.Label2)
+	})
+
+	busy := a.storageBusy != ""
+	first := true
+	kit.Group(c, t, func() {
+		if a.DataPath != "" {
+			kit.GroupPathRow(c.Key("onboard-data-dir"), t, first, a.tr("App data"),
+				a.tr("The database moves to the new folder; Ottr restarts to use it."),
+				func() {
+					a.storagePath(c, t, filepath.Dir(a.DataPath))
+				}, func() {
+					move := kit.Button(c, t, kit.Secondary, nil, a.tr("Move"), false).Label(a.tr("Move the app data"))
+					switch {
+					case a.dataMovedTo != "":
+						move.Disabled(true).Tooltip(a.tr("Restart Ottr to finish the move."))
+					case busy:
+						move.Disabled(true).Tooltip(a.tr("Another folder is moving."))
+					}
+					if move.Clicked() && a.dataMovedTo == "" && !busy {
+						a.pickFolder(a.tr("Choose the app data folder"), filepath.Dir(a.DataPath), a.moveData)
+					}
+				})
+			first = false
+		}
+		if a.Rec != nil {
+			kit.GroupPathRow(c.Key("onboard-rec-dir"), t, first, a.tr("Recordings"),
+				a.tr("Recordings already there move with the folder."),
+				func() {
+					a.storagePath(c, t, a.Rec.Dir)
+				}, func() {
+					change := kit.Button(c, t, kit.Secondary, nil, a.tr("Change"), false).Label(a.tr("Change the recordings folder"))
+					switch {
+					case a.recording:
+						change.Disabled(true).Tooltip(a.tr("Stop the recording first."))
+					case busy:
+						change.Disabled(true).Tooltip(a.tr("Another folder is moving."))
+					}
+					if change.Clicked() && !a.recording && !busy {
+						a.pickFolder(a.tr("Choose the recordings folder"), a.Rec.Dir, a.moveRecordings)
+					}
+				})
+			first = false
+		}
+		if a.MM != nil {
+			kit.GroupPathRow(c.Key("onboard-models-dir"), t, first, a.tr("Models"),
+				a.tr("Speech and translation models downloaded for offline use."),
+				func() {
+					a.storagePath(c, t, a.MM.ModelsDir())
+				}, func() {
+					change := kit.Button(c, t, kit.Secondary, nil, a.tr("Change"), false).Label(a.tr("Change the models folder"))
+					switch {
+					case a.modelDLID != "":
+						change.Disabled(true).Tooltip(a.tr("Wait for the download to finish."))
+					case busy:
+						change.Disabled(true).Tooltip(a.tr("Another folder is moving."))
+					default:
+						change.Tooltip(a.tr("Downloaded models move with the folder."))
+					}
+					if change.Clicked() && a.modelDLID == "" && !busy {
+						a.pickFolder(a.tr("Choose the models folder"), a.MM.ModelsDir(), a.moveModels)
+					}
+				})
+		}
+		if busy {
+			a.storageProgressRow(c, t)
+		}
+		if a.dataMovedTo != "" {
+			kit.GroupRow(c, t, false, a.trf("The app data is copied to %s.", filepath.Dir(a.dataMovedTo)),
+				a.tr("Ottr uses it, and deletes the old copy, from its next start."), func() {
+					if kit.Button(c, t, kit.Primary, nil, a.tr("Restart now"), false).Clicked() && a.win != nil {
+						mygo.App.Relaunch()
+					}
+				})
+		}
+	})
+}
+
+// Step 3: Download an initial transcription model and pick the spoken language.
 func (a *App) onboardASRStep(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
@@ -441,7 +532,7 @@ func (a *App) onboardTranslatorOption(c *ui.Context, t *ui.Theme, first bool, na
 	})
 }
 
-// Step 4: Setup complete.
+// Step 5: Setup complete.
 func (a *App) onboardDoneStep(c *ui.Context, t *ui.Theme) {
 	p := pal(t)
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
@@ -451,7 +542,16 @@ func (a *App) onboardDoneStep(c *ui.Context, t *ui.Theme) {
 	})
 
 	kit.Group(c, t, func() {
-		a.onboardSummaryRow(c.Key("sum-spoken"), t, true, a.tr("Transcription language"), a.onboardSpokenLabel())
+		first := true
+		if a.Rec != nil {
+			a.onboardSummaryRow(c.Key("sum-rec-dir"), t, first, a.tr("Recordings"), displayPath(a.Rec.Dir))
+			first = false
+		}
+		if a.MM != nil {
+			a.onboardSummaryRow(c.Key("sum-models-dir"), t, first, a.tr("Models"), displayPath(a.MM.ModelsDir()))
+			first = false
+		}
+		a.onboardSummaryRow(c.Key("sum-spoken"), t, first, a.tr("Transcription language"), a.onboardSpokenLabel())
 		a.onboardSummaryRow(c.Key("sum-asr"), t, false, a.tr("Speech recognition"), a.onboardInstalledASRName())
 		a.onboardSummaryRow(c.Key("sum-translator"), t, false, a.tr("Default translator"), a.onboardTranslatorLabel())
 		a.onboardSummaryRow(c.Key("sum-target"), t, false, a.tr("Target language"), a.onboardTargetLabel())
