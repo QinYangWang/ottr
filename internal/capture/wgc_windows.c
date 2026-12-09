@@ -158,9 +158,9 @@ static void readback(Stream *s, __x_ABI_CWindows_CGraphics_CCapture_CIDirect3D11
 		/* Zero-copy GPU path: hand the ID3D11Texture2D directly to the
 		 * hardware encoder on the shared D3D11 device (no CPU readback). */
 		s->tcb(s->ctx, (void *)tex, w, h, pts);
-		/* Only perform CPU staging readback at preview rate (<= 10 FPS) so the
+		/* Only perform CPU staging readback at preview rate (<= 5 FPS) so the
 		 * live preview thumbnail stays updated while encoding stays zero-copy. */
-		if (!s->fcb || (s->last_preview_pts != 0 && (pts - s->last_preview_pts) < 100000000LL)) {
+		if (!s->fcb || (s->last_preview_pts != 0 && (pts - s->last_preview_pts) < 200000000LL)) {
 			release(tex);
 			return;
 		}
