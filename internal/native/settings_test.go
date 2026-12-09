@@ -30,7 +30,7 @@ func TestTranslateSettingsPage(t *testing.T) {
 		}
 	}
 	waitUntil(t, tt, "the page did not load", func() bool { return tt.HasText("Prompt templates") })
-	for _, text := range []string{"Index-Translate", "Local translation models (llama-server)", "HY-MT2 1.8B (Q4_K_M)", "Index-Translate 2B (Q4_K_M)", "AI providers", "Summarize with", "Add an AI provider first", "Custom provider"} {
+	for _, text := range []string{"Index-Translate", "Local translation models (llama-server)", "HY-MT3 1.8B (Q4_K_M)", "Index-Translate 2B (Q4_K_M)", "AI providers", "Summarize with", "Add an AI provider first", "Custom provider"} {
 		if !tt.HasText(text) {
 			t.Errorf("the page does not show %q", text)
 		}
