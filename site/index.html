@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Ottr · Local-first screen &amp; audio recorder with live transcription</title>
-  <meta name="description" content="Ottr is a local-first native desktop screen and audio recorder with live bilingual subtitles, offline transcription, AI summaries, and a searchable library. For macOS and Windows.">
+  <title>Ottr, local-first screen and audio recorder with live transcription</title>
+  <meta name="description" content="Ottr records your screen or audio on macOS and Windows with offline speech recognition, live bilingual subtitles, AI summaries, and SQLite search.">
   <link rel="icon" href="assets/icon.png" type="image/png">
   <style>
     :root {
@@ -402,7 +402,7 @@
         <span class="brand-tip">
           <strong>Ottr</strong>
           <em>Enhydra lutris</em>
-          <span data-i18n="brandTip">Named for the sea otter — light on system resources, keeping every recording and transcript close at hand.</span>
+          <span data-i18n="brandTip">Named after the sea otter. Ottr keeps recordings and transcripts on your computer with low idle memory use.</span>
         </span>
       </a>
       <div class="nav-links">
@@ -424,9 +424,9 @@
           <span class="pill-sep hidden" id="pillSep">·</span>
           <a class="hidden" id="pillLink" href="https://github.com/QinYangWang/ottr/releases" target="_blank" rel="noopener">What's new</a>
         </div>
-        <h1 data-i18n="heroTitle">A local-first native recorder that listens, transcribes, and summarizes.</h1>
+        <h1 data-i18n="heroTitle">A local-first native app that records, transcribes, and summarizes.</h1>
         <p class="hero-sub" data-i18n="heroSub">
-          Record your screen or pure audio with hardware acceleration, get real-time bilingual subtitles and offline speech recognition, and search every meeting in one lightweight native app. For macOS and Windows.
+          Ottr records your screen or audio with hardware acceleration on macOS and Windows. It runs offline speech recognition, renders live bilingual subtitles, and indexes every recording in SQLite.
         </p>
         <div class="cta-row">
           <a class="btn-primary disabled" id="primaryDownload" href="#download" aria-disabled="true">
@@ -435,7 +435,7 @@
           <a class="btn-secondary" id="secondaryCta" href="https://github.com/QinYangWang/ottr" target="_blank" rel="noopener" data-i18n="dlSecondary">View on GitHub</a>
         </div>
         <div class="cta-meta" data-i18n="heroMeta">
-          No Electron · No WebView · No FFmpeg subprocesses · Built in Go with MyGo
+          Built in Go with MyGo. No Electron, no WebView, and no FFmpeg subprocesses.
         </div>
       </div>
     </section>
@@ -443,18 +443,18 @@
     <section class="showcase">
       <div class="container">
         <div class="tabs" role="tablist">
-          <button class="tab active" data-shot="playback" data-i18n="tabPlayback" type="button">Playback &amp; Timeline</button>
+          <button class="tab active" data-shot="playback" data-i18n="tabPlayback" type="button">Playback and timeline</button>
           <button class="tab" data-shot="audio" data-i18n="tabAudio" type="button">Voice Note</button>
-          <button class="tab" data-shot="summary" data-i18n="tabSummary" type="button">AI Summary</button>
-          <button class="tab" data-shot="subtitles" data-i18n="tabSubtitles" type="button">Live Subtitles</button>
-          <button class="tab" data-shot="library" data-i18n="tabLibrary" type="button">Media Library</button>
+          <button class="tab" data-shot="summary" data-i18n="tabSummary" type="button">AI summary</button>
+          <button class="tab" data-shot="subtitles" data-i18n="tabSubtitles" type="button">Live subtitles</button>
+          <button class="tab" data-shot="library" data-i18n="tabLibrary" type="button">Media library</button>
           <button class="tab" data-shot="onboarding" data-i18n="tabOnboarding" type="button">Onboarding</button>
         </div>
         <div class="window-frame">
           <img id="showcaseImg" src="assets/playback.png" alt="Ottr playback with waveform timeline and bilingual transcript">
         </div>
         <p class="showcase-caption" id="showcaseCaption" data-i18n="capPlayback">
-          Unified waveform timeline, speaker-aligned transcript, inline bilingual translation, and fullscreen subtitle overlay.
+          The player pairs a waveform timeline with speaker-aligned transcripts, inline bilingual translation, and a fullscreen subtitle overlay.
         </p>
       </div>
     </section>
@@ -462,52 +462,52 @@
     <section class="block" id="features">
       <div class="container">
         <div class="section-head">
-          <div class="eyebrow" data-i18n="featEyebrow">Built for clarity and speed</div>
-          <h2 data-i18n="featTitle">Everything stays native, fast, and under your control.</h2>
+          <div class="eyebrow" data-i18n="featEyebrow">Native architecture</div>
+          <h2 data-i18n="featTitle">Native media pipelines and isolated local models.</h2>
           <p class="section-desc" data-i18n="featDesc">
-            Ottr combines native OS media pipelines with an isolated local speech worker so recording stays smooth and idle memory stays tiny.
+            Ottr uses operating system media APIs for capture and runs speech recognition in a separate worker process that exits when idle.
           </p>
         </div>
 
         <div class="grid-3">
           <div class="card">
-            <h3 data-i18n="f1Title">Hardware Screen &amp; Meeting Capture</h3>
-            <p data-i18n="f1Desc">WGC + D3D11 zero-copy H.264 on Windows; ScreenCaptureKit + VideoToolbox on macOS. Auto-refreshes meeting windows and pops live subtitles into a floating, recording-excluded window.</p>
+            <h3 data-i18n="f1Title">Hardware screen and meeting capture</h3>
+            <p data-i18n="f1Desc">Ottr encodes H.264 with Windows Graphics Capture and Direct3D 11 on Windows, and with ScreenCaptureKit and VideoToolbox on macOS. It refreshes meeting windows automatically and pops live subtitles into a floating window excluded from recording.</p>
           </div>
           <div class="card">
-            <h3 data-i18n="f2Title">Audio-Only Voice Note Workspace</h3>
-            <p data-i18n="f2Desc">Skip screen capture when you only need audio. Record pure WAV while watching real-time transcription on the left and jotting timestamped key points on the right.</p>
+            <h3 data-i18n="f2Title">Audio-only Voice Note workspace</h3>
+            <p data-i18n="f2Desc">Skip screen capture when you only need audio. Ottr records WAV audio, shows live transcription on the left, and lets you add timestamped notes on the right.</p>
           </div>
           <div class="card">
-            <h3 data-i18n="f3Title">Isolated Offline Speech Recognition</h3>
-            <p data-i18n="f3Desc">Runs SenseVoice, FunASR Nano, and Qwen3-ASR in an isolated sherpa-onnx worker with Silero VAD, speaker diarization, and automatic idle exit to return RAM to the OS.</p>
+            <h3 data-i18n="f3Title">Isolated offline speech recognition</h3>
+            <p data-i18n="f3Desc">An isolated sherpa-onnx worker runs SenseVoice, FunASR Nano, and Qwen3-ASR with Silero voice activity detection and speaker diarization. The worker exits when idle to return memory to the operating system.</p>
           </div>
           <div class="card">
-            <h3 data-i18n="f4Title">Live Bilingual Subtitles</h3>
-            <p data-i18n="f4Desc">Floating desktop overlay with customizable font size, colors, and click-through lock. Works out of the box with free Index-Translate, local llama-server, or your own OpenAI-compatible API.</p>
+            <h3 data-i18n="f4Title">Live bilingual subtitles</h3>
+            <p data-i18n="f4Desc">A floating desktop window displays live subtitles with custom font size, colors, and click-through lock. It translates with Index-Translate by default, or with a local llama-server or your own OpenAI-compatible endpoint.</p>
           </div>
           <div class="card">
-            <h3 data-i18n="f5Title">Structured AI Summaries</h3>
-            <p data-i18n="f5Desc">Turn long recordings into overviews, key points, action items, and timestamped chapters with one click. Copy Markdown or regenerate anytime.</p>
+            <h3 data-i18n="f5Title">Structured AI summaries</h3>
+            <p data-i18n="f5Desc">Ottr turns a transcript into an overview, key points, action items, and timestamped chapters. You can copy the result as Markdown or run the summary again.</p>
           </div>
           <div class="card">
-            <h3 data-i18n="f6Title">Searchable Library &amp; Auto-Updates</h3>
-            <p data-i18n="f6Desc">Full-text SQLite search across transcripts, speakers, and summaries. Export SRT, plain text, or Markdown, and stay current with signed Sparkle-style updates.</p>
+            <h3 data-i18n="f6Title">Searchable library and automatic updates</h3>
+            <p data-i18n="f6Desc">SQLite full-text search indexes transcripts, speakers, and summaries. You can export SRT, plain text, or Markdown, and install Ed25519-signed updates from GitHub Releases.</p>
           </div>
         </div>
 
         <div class="metrics">
           <div class="metric">
             <div class="metric-val">~41 MB</div>
-            <div class="metric-label" data-i18n="m1">Idle footprint on macOS</div>
+            <div class="metric-label" data-i18n="m1">Idle memory footprint on macOS</div>
           </div>
           <div class="metric">
             <div class="metric-val">~67 MB</div>
             <div class="metric-label" data-i18n="m2">Idle working set on Windows</div>
           </div>
           <div class="metric">
-            <div class="metric-val">~119×</div>
-            <div class="metric-label" data-i18n="m3">Real-time offline transcription</div>
+            <div class="metric-val">~119x</div>
+            <div class="metric-label" data-i18n="m3">Offline transcription speed relative to real time</div>
           </div>
           <div class="metric">
             <div class="metric-val">0</div>
@@ -523,26 +523,26 @@
           <div class="eyebrow" id="dlEyebrow">Download</div>
           <h2 id="dlTitle" data-i18n="dlTitle">Available for macOS and Windows.</h2>
           <p class="section-desc" id="dlDesc" data-i18n="dlDescSoon">
-            The first public release is coming soon. Follow the GitHub repository to be notified as soon as installers are published.
+            The first public release is coming soon. Watch the GitHub repository to get notified when installers are published.
           </p>
         </div>
 
         <div class="grid-2">
           <div class="dl-card">
             <h3>macOS</h3>
-            <p class="dl-meta" data-i18n="macMeta">macOS 13.0 or later · Apple Silicon (.dmg)</p>
+            <p class="dl-meta" data-i18n="macMeta">macOS 13.0 or later on Apple Silicon, DMG installer</p>
             <div>
               <a class="btn-primary disabled" id="macDownloadBtn" href="https://github.com/QinYangWang/ottr/releases" target="_blank" rel="noopener" aria-disabled="true">Coming soon</a>
             </div>
-            <p class="dl-note" data-i18n="macNote">Open the .dmg and drag Ottr to Applications. For builds without Apple notarization, allow once in System Settings › Privacy &amp; Security › Open Anyway.</p>
+            <p class="dl-note" data-i18n="macNote">Open the DMG file and drag Ottr to Applications. For builds without Apple notarization, allow Ottr once in System Settings, then Privacy and Security, then Open Anyway.</p>
           </div>
           <div class="dl-card">
             <h3>Windows</h3>
-            <p class="dl-meta" data-i18n="winMeta">Windows 10 / 11 · x64 NSIS Installer (.exe)</p>
+            <p class="dl-meta" data-i18n="winMeta">Windows 10 or 11 on x64, NSIS installer</p>
             <div>
               <a class="btn-primary disabled" id="winDownloadBtn" href="https://github.com/QinYangWang/ottr/releases" target="_blank" rel="noopener" aria-disabled="true">Coming soon</a>
             </div>
-            <p class="dl-note" data-i18n="winNote">Run the setup installer. If Windows SmartScreen warns on an unsigned build, click More info › Run anyway.</p>
+            <p class="dl-note" data-i18n="winNote">Run the setup executable. If Windows SmartScreen warns on an unsigned build, click More info, then Run anyway.</p>
           </div>
         </div>
       </div>
@@ -551,9 +551,9 @@
 
   <footer>
     <div class="container footer-inner">
-      <div>Ottr · <span data-i18n="footerTag">Local-first native screen &amp; audio recorder built with MyGo.</span></div>
+      <div>Ottr. <span data-i18n="footerTag">Ottr is a local-first native screen and audio recorder built with MyGo.</span></div>
       <div class="footer-links">
-        <a href="privacy.html" data-i18n="footerPrivacy">Privacy Policy</a>
+        <a href="privacy.html" data-i18n="footerPrivacy">Privacy policy</a>
         <a href="https://github.com/QinYangWang/ottr" target="_blank" rel="noopener">GitHub</a>
         <a href="https://github.com/QinYangWang/ottr/releases" target="_blank" rel="noopener" data-i18n="footerReleases">Releases</a>
       </div>
@@ -565,125 +565,125 @@
     const copy = {
       en: {
         langToggle: "简体中文",
-        brandTip: "Named for the sea otter — light on system resources, keeping every recording and transcript close at hand.",
+        brandTip: "Named after the sea otter. Ottr keeps recordings and transcripts on your computer with low idle memory use.",
         navFeatures: "Features",
         navDownload: "Download",
         navPrivacy: "Privacy",
         comingSoon: "Coming soon",
         pillOutSuffix: " is out",
-        pillLink: "What's new",
-        heroTitle: "A local-first native recorder that listens, transcribes, and summarizes.",
-        heroSub: "Record your screen or pure audio with hardware acceleration, get real-time bilingual subtitles and offline speech recognition, and search every meeting in one lightweight native app. For macOS and Windows.",
+        pillLink: "Release notes",
+        heroTitle: "A local-first native app that records, transcribes, and summarizes.",
+        heroSub: "Ottr records your screen or audio with hardware acceleration on macOS and Windows. It runs offline speech recognition, renders live bilingual subtitles, and indexes every recording in SQLite.",
         dlPrimaryMac: "Download for macOS",
         dlPrimaryWin: "Download for Windows",
         dlSecondary: "View on GitHub",
-        dlSecondaryLive: "macOS & Windows installers",
-        heroMeta: "No Electron · No WebView · No FFmpeg subprocesses · Built in Go with MyGo",
-        tabPlayback: "Playback & Timeline",
+        dlSecondaryLive: "macOS and Windows installers",
+        heroMeta: "Built in Go with MyGo. No Electron, no WebView, and no FFmpeg subprocesses.",
+        tabPlayback: "Playback and timeline",
         tabAudio: "Voice Note",
-        tabSummary: "AI Summary",
-        tabSubtitles: "Live Subtitles",
-        tabLibrary: "Media Library",
+        tabSummary: "AI summary",
+        tabSubtitles: "Live subtitles",
+        tabLibrary: "Media library",
         tabOnboarding: "Onboarding",
-        capPlayback: "Unified waveform timeline, speaker-aligned transcript, inline bilingual translation, and fullscreen subtitle overlay.",
-        capAudio: "Audio-only Voice Note workspace with live transcription on the left and timestamped key-point notes on the right.",
-        capSummary: "One-click structured AI summary with overview, key points, action items, and timestamped chapters.",
-        capSubtitles: "Floating live bilingual subtitle overlay with customizable typography, colors, and click-through lock.",
-        capLibrary: "Searchable SQLite media library with full-text transcript search, list/grid views, and SRT/Markdown export.",
-        capOnboarding: "4-step first-run onboarding for system permissions, local ASR models, and translation providers.",
-        featEyebrow: "Built for clarity and speed",
-        featTitle: "Everything stays native, fast, and under your control.",
-        featDesc: "Ottr combines native OS media pipelines with an isolated local speech worker so recording stays smooth and idle memory stays tiny.",
-        f1Title: "Hardware Screen & Meeting Capture",
-        f1Desc: "WGC + D3D11 zero-copy H.264 on Windows; ScreenCaptureKit + VideoToolbox on macOS. Auto-refreshes meeting windows and pops live subtitles into a floating, recording-excluded window.",
-        f2Title: "Audio-Only Voice Note Workspace",
-        f2Desc: "Skip screen capture when you only need audio. Record pure WAV while watching real-time transcription on the left and jotting timestamped key points on the right.",
-        f3Title: "Isolated Offline Speech Recognition",
-        f3Desc: "Runs SenseVoice, FunASR Nano, and Qwen3-ASR in an isolated sherpa-onnx worker with Silero VAD, speaker diarization, and automatic idle exit to return RAM to the OS.",
-        f4Title: "Live Bilingual Subtitles",
-        f4Desc: "Floating desktop overlay with customizable font size, colors, and click-through lock. Works out of the box with free Index-Translate, local llama-server, or your own OpenAI-compatible API.",
-        f5Title: "Structured AI Summaries",
-        f5Desc: "Turn long recordings into overviews, key points, action items, and timestamped chapters with one click. Copy Markdown or regenerate anytime.",
-        f6Title: "Searchable Library & Auto-Updates",
-        f6Desc: "Full-text SQLite search across transcripts, speakers, and summaries. Export SRT, plain text, or Markdown, and stay current with signed Sparkle-style updates.",
-        m1: "Idle footprint on macOS",
+        capPlayback: "The player pairs a waveform timeline with speaker-aligned transcripts, inline bilingual translation, and a fullscreen subtitle overlay.",
+        capAudio: "Voice Note records audio only, with live transcription on the left and timestamped notes on the right.",
+        capSummary: "Ottr generates an overview, key points, action items, and timestamped chapters from any transcript.",
+        capSubtitles: "A floating overlay shows live bilingual subtitles with custom font size, colors, and click-through lock.",
+        capLibrary: "The SQLite media library supports full-text transcript search, list and grid views, and SRT or Markdown export.",
+        capOnboarding: "A 5-step onboarding flow configures system permissions, storage folders, local speech recognition models, and translation providers.",
+        featEyebrow: "Native architecture",
+        featTitle: "Native media pipelines and isolated local models.",
+        featDesc: "Ottr uses operating system media APIs for capture and runs speech recognition in a separate worker process that exits when idle.",
+        f1Title: "Hardware screen and meeting capture",
+        f1Desc: "Ottr encodes H.264 with Windows Graphics Capture and Direct3D 11 on Windows, and with ScreenCaptureKit and VideoToolbox on macOS. It refreshes meeting windows automatically and pops live subtitles into a floating window excluded from recording.",
+        f2Title: "Audio-only Voice Note workspace",
+        f2Desc: "Skip screen capture when you only need audio. Ottr records WAV audio, shows live transcription on the left, and lets you add timestamped notes on the right.",
+        f3Title: "Isolated offline speech recognition",
+        f3Desc: "An isolated sherpa-onnx worker runs SenseVoice, FunASR Nano, and Qwen3-ASR with Silero voice activity detection and speaker diarization. The worker exits when idle to return memory to the operating system.",
+        f4Title: "Live bilingual subtitles",
+        f4Desc: "A floating desktop window displays live subtitles with custom font size, colors, and click-through lock. It translates with Index-Translate by default, or with a local llama-server or your own OpenAI-compatible endpoint.",
+        f5Title: "Structured AI summaries",
+        f5Desc: "Ottr turns a transcript into an overview, key points, action items, and timestamped chapters. You can copy the result as Markdown or run the summary again.",
+        f6Title: "Searchable library and automatic updates",
+        f6Desc: "SQLite full-text search indexes transcripts, speakers, and summaries. You can export SRT, plain text, or Markdown, and install Ed25519-signed updates from GitHub Releases.",
+        m1: "Idle memory footprint on macOS",
         m2: "Idle working set on Windows",
-        m3: "Real-time offline transcription",
+        m3: "Offline transcription speed relative to real time",
         m4: "Electron, WebView, or FFmpeg binaries",
-        dlEyebrowSoon: "Download · Coming soon",
+        dlEyebrowSoon: "Download, coming soon",
         dlEyebrowLivePrefix: "Download ",
         dlTitle: "Available for macOS and Windows.",
-        dlDescSoon: "The first public release is coming soon. Follow the GitHub repository to be notified as soon as installers are published.",
-        dlDescLive: "Signed releases include built-in incremental auto-updates so you only need to install once.",
-        macMeta: "macOS 13.0 or later · Apple Silicon (.dmg)",
+        dlDescSoon: "The first public release is coming soon. Watch the GitHub repository to get notified when installers are published.",
+        dlDescLive: "Releases include Ed25519-signed automatic updates, so you only install Ottr once.",
+        macMeta: "macOS 13.0 or later on Apple Silicon, DMG installer",
         macBtn: "Download for macOS",
-        macNote: "Open the .dmg and drag Ottr to Applications. For builds without Apple notarization, allow once in System Settings › Privacy & Security › Open Anyway.",
-        winMeta: "Windows 10 / 11 · x64 NSIS Installer (.exe)",
+        macNote: "Open the DMG file and drag Ottr to Applications. For builds without Apple notarization, allow Ottr once in System Settings, then Privacy and Security, then Open Anyway.",
+        winMeta: "Windows 10 or 11 on x64, NSIS installer",
         winBtn: "Download for Windows",
-        winNote: "Run the setup installer. If Windows SmartScreen warns on an unsigned build, click More info › Run anyway.",
-        footerTag: "Local-first native screen & audio recorder built with MyGo.",
-        footerPrivacy: "Privacy Policy",
+        winNote: "Run the setup executable. If Windows SmartScreen warns on an unsigned build, click More info, then Run anyway.",
+        footerTag: "Ottr is a local-first native screen and audio recorder built with MyGo.",
+        footerPrivacy: "Privacy policy",
         footerReleases: "Releases"
       },
       zh: {
         langToggle: "English",
-        brandTip: "灵感源自海獭——轻盈不占资源，把每段录音与转录稳稳留在你身边。",
-        navFeatures: "核心功能",
+        brandTip: "名字取自海獭。Ottr 将录制与转录文件保存在本地电脑，空闲时内存占用低。",
+        navFeatures: "功能",
         navDownload: "下载",
         navPrivacy: "隐私策略",
         comingSoon: "即将到来",
-        pillOutSuffix: " 现已发布",
-        pillLink: "查看更新",
-        heroTitle: "本地优先的原生录屏与录音工具，会听、会转、会总结。",
-        heroSub: "硬件加速录制屏幕或纯音频，内置离线语音识别、实时双语字幕与 AI 结构化纪要，让每场会议都能随时全文检索。支持 macOS 与 Windows。",
+        pillOutSuffix: " 已发布",
+        pillLink: "更新说明",
+        heroTitle: "本地优先的原生录屏与录音应用，支持录制、转录与纪要。",
+        heroSub: "Ottr 在 macOS 与 Windows 上通过硬件加速录制屏幕或纯音频。它在本地执行离线语音识别、显示实时双语字幕，并使用 SQLite 索引全部内容。",
         dlPrimaryMac: "下载 macOS 版",
         dlPrimaryWin: "下载 Windows 版",
-        dlSecondary: "前往 GitHub 查看",
+        dlSecondary: "查看 GitHub 仓库",
         dlSecondaryLive: "查看 macOS 与 Windows 安装包",
-        heroMeta: "无 Electron · 无 WebView · 无 FFmpeg 子进程 · 基于 Go 与 MyGo 构建",
+        heroMeta: "基于 Go 与 MyGo 构建。不包含 Electron、WebView 或 FFmpeg 子进程。",
         tabPlayback: "回放与时间轴",
         tabAudio: "纯录音转录",
         tabSummary: "AI 纪要",
         tabSubtitles: "实时字幕",
         tabLibrary: "媒体库",
         tabOnboarding: "引导配置",
-        capPlayback: "统一圆角波形时间轴、说话人对齐转录、内联双语翻译，以及全屏底部悬浮字幕。",
-        capAudio: "纯录音转录（Voice Note）左右分栏：左侧实时转录与波形控制，右侧实时总结与时间戳重点速记。",
-        capSummary: "一键生成结构化 AI 纪要，包含概览、核心要点、行动项与时间轴章节。",
-        capSubtitles: "桌面实时双语悬浮字幕，支持自定义字号、配色与防误触锁定。",
-        capLibrary: "SQLite 全文检索媒体库，支持列表/网格视图及 SRT、纯文本、Markdown 导出。",
-        capOnboarding: "4 步首次启动引导，一站式配置系统权限、本地语音模型与默认翻译服务。",
-        featEyebrow: "清晰、轻快、可控",
-        featTitle: "一切保持原生、高速，且完全由你掌控。",
-        featDesc: "Ottr 结合系统原生硬件媒体管线与隔离的本地语音识别进程，录制顺滑，空闲时内存占用极低。",
+        capPlayback: "播放器将波形时间轴、说话人对齐转录、内联双语翻译与全屏底部字幕整合在同一界面。",
+        capAudio: "Voice Note 页面只录制纯音频，左侧显示实时转录，右侧记录带时间戳的重点。",
+        capSummary: "Ottr 可根据转录文本生成概览、要点、行动项与时间轴章节。",
+        capSubtitles: "桌面悬浮窗口实时显示双语字幕，支持自定义字号、配色与点击穿透锁定。",
+        capLibrary: "SQLite 媒体库支持全文检索、列表与网格视图，以及 SRT 与 Markdown 导出。",
+        capOnboarding: "5 步首次启动引导依次配置系统权限、存储目录、本地语音识别模型与翻译服务。",
+        featEyebrow: "原生架构",
+        featTitle: "系统原生媒体管线与隔离式本地模型。",
+        featDesc: "Ottr 调用操作系统原生媒体接口进行采集与编码，并在独立的本地工作进程中运行语音识别，空闲时自动退出释放内存。",
         f1Title: "硬件加速录屏与会议捕获",
-        f1Desc: "Windows 采用 WGC + D3D11 零拷贝 H.264；macOS 采用 ScreenCaptureKit + VideoToolbox。自动刷新会议窗口，支持将实时字幕弹出为不被录制的独立悬浮窗。",
-        f2Title: "纯录音转录工作区（Voice Note）",
-        f2Desc: "不需要录屏时直接录制纯 WAV 音频，左侧实时流式转录，右侧随手记下带时间戳的会议重点。",
+        f1Desc: "Windows 使用 Windows Graphics Capture 与 Direct3D 11 编码 H.264，macOS 使用 ScreenCaptureKit 与 VideoToolbox。应用会自动刷新会议窗口列表，并可将实时字幕弹出为不被录制的独立悬浮窗。",
+        f2Title: "纯录音转录工作区",
+        f2Desc: "只需要音频时可以跳过录屏。Ottr 直接录制 WAV 音频，在左侧显示实时转录，在右侧记录带时间戳的重点。",
         f3Title: "隔离式离线语音识别",
-        f3Desc: "通过隔离的 sherpa-onnx 子进程运行 SenseVoice、FunASR Nano 与 Qwen3-ASR，支持 Silero VAD、说话人分离与空闲自动退出释放内存。",
-        f4Title: "实时双语悬浮字幕",
-        f4Desc: "自由调节字号与配色并支持点击穿透锁定；默认接入免费 Index-Translate，也支持本地 llama-server 或任意 OpenAI 兼容接口。",
-        f5Title: "AI 结构化纪要",
-        f5Desc: "一键提炼会议概览、关键要点、行动项与章节时间轴，支持随时重新生成与复制 Markdown。",
+        f3Desc: "独立的 sherpa-onnx 进程运行 SenseVoice、FunASR Nano 与 Qwen3-ASR，并结合 Silero 语音活动检测与说话人分离。空闲时进程自动退出并将内存归还系统。",
+        f4Title: "实时双语字幕",
+        f4Desc: "悬浮字幕窗口支持自定义字号、颜色与点击穿透锁定。默认使用免费的 Index-Translate，也可以切换为本地 llama-server 或自定义 OpenAI 兼容接口。",
+        f5Title: "结构化 AI 纪要",
+        f5Desc: "Ottr 将转录整理为概览、要点、行动项与带时间戳的章节。你可以复制 Markdown 结果或重新生成。",
         f6Title: "全文检索库与自动更新",
-        f6Desc: "基于 SQLite 快速搜索标题、转录文本、说话人与纪要，支持多格式导出与签名增量自动更新。",
+        f6Desc: "SQLite 全文检索覆盖转录文本、说话人与纪要内容。应用支持导出 SRT、纯文本与 Markdown，并通过 GitHub Releases 获取 Ed25519 签名更新。",
         m1: "macOS 空闲内存占用",
         m2: "Windows 空闲工作集",
-        m3: "离线转录实时倍率",
-        m4: "Electron / WebView / FFmpeg 依赖",
-        dlEyebrowSoon: "下载 · 即将到来",
+        m3: "离线转录相对实时倍率",
+        m4: "Electron、WebView 或 FFmpeg 依赖数",
+        dlEyebrowSoon: "下载，即将到来",
         dlEyebrowLivePrefix: "下载 ",
         dlTitle: "支持 macOS 与 Windows。",
-        dlDescSoon: "首个正式版本即将到来，欢迎先在 GitHub 关注项目动态，发布后将在此自动提供安装包下载。",
-        dlDescLive: "安装后内置签名增量自动更新，后续新版本一键升级。",
-        macMeta: "macOS 13.0 及以上 · Apple Silicon (.dmg)",
+        dlDescSoon: "首个公开版本即将发布。关注 GitHub 仓库即可在安装包上线后获取通知。",
+        dlDescLive: "正式版内置 Ed25519 签名自动更新，安装一次即可在应用内升级。",
+        macMeta: "macOS 13.0 及以上，Apple Silicon，DMG 安装镜像",
         macBtn: "下载 macOS 版",
-        macNote: "打开 .dmg 并将 Ottr 拖入 Applications。若尚未配置 Apple 公证签名，首次启动请在「系统设置 › 隐私与安全性」点击「仍要打开」。",
-        winMeta: "Windows 10 / 11 · x64 NSIS 安装程序 (.exe)",
+        macNote: "打开 DMG 镜像并将 Ottr 拖入 Applications。若安装包尚未经过 Apple 公证，首次打开时请在系统设置、隐私与安全性中点击仍要打开。",
+        winMeta: "Windows 10 或 11，x64，NSIS 安装程序",
         winBtn: "下载 Windows 版",
-        winNote: "运行 .exe 安装程序。若 SmartScreen 弹出提示，请点击「更多信息 › 仍要运行」。",
-        footerTag: "基于 MyGo 构建的本地优先原生录屏与录音应用。",
+        winNote: "运行安装程序即可完成安装。若未签名版本触发 Windows SmartScreen 提示，请点击更多信息，再点击仍要运行。",
+        footerTag: "Ottr 是基于 MyGo 构建的本地优先原生录屏与录音应用。",
         footerPrivacy: "隐私策略",
         footerReleases: "版本发布"
       }
