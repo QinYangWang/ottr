@@ -1,7 +1,9 @@
 package native
 
 import (
+	"bytes"
 	_ "embed"
+	"image/png"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -12,10 +14,16 @@ import (
 //go:embed icon.png
 var AppIcon []byte
 
-// appIconSVG is the icon's source, which the About page draws at its size.
+// appIconBitmap is the decoded PNG icon, which the About page draws.
+var appIconBitmap = func() *ui.Bitmap {
+	img, err := png.Decode(bytes.NewReader(AppIcon))
+	if err != nil {
+		return nil
+	}
+	return ui.NewBitmap(img)
+}()
+
+// appIconSVG is kept for legacy vector tooling.
 //
 //go:embed icon.svg
 var appIconSVG []byte
-
-// appIconMark is the icon as an SVG, parsed once.
-var appIconMark = ui.MustParseSVG(appIconSVG)
