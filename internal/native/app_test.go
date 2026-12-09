@@ -896,9 +896,9 @@ func TestRecordingSwitchLabelsInChinese(t *testing.T) {
 	}
 }
 
-// A launch without a model opens the full-area multi-step onboarding guide:
-// Later dismisses it for the session, and stepping through reaches speech
-// recognition, translation, try-it, and ready without showing the sidebar.
+// A launch without a model opens the full-area 4-step onboarding guide:
+// 1. System permissions, 2. Transcription model & language, 3. Translation
+// (default Index-Translate, online AI provider or offline), 4. All set.
 func TestOnboardingAsksForAModelOnce(t *testing.T) {
 	a, _ := newTestApp(t)
 	a.onboarding, a.modelLoaded, a.loadedTrans, a.localTransLoaded = true, true, true, true
@@ -907,56 +907,55 @@ func TestOnboardingAsksForAModelOnce(t *testing.T) {
 	}}
 	tt := ui.NewTester(func(c *ui.Context) { a.frame(c, a.applyTheme(c)) }, WideWidth, WideHeight)
 	tt.Frame()
-	for _, want := range []string{"Welcome to Ottr", "Spoken language", "Translate into", "Continue", "Later"} {
+	for _, want := range []string{"System permissions", "Screen recording", "System audio", "Microphone", "Camera", "Continue", "Later"} {
 		if !tt.HasText(want) {
-			t.Fatalf("the onboarding welcome step has no %q: %q", want, tt.Texts())
+			t.Fatalf("the onboarding permissions step has no %q: %q", want, tt.Texts())
 		}
 	}
 	if tt.HasText("All media") || tt.HasText("Library") {
 		t.Error("the library or sidebar is drawn behind the full-area onboarding guide")
 	}
 
-	// Step through Audio -> Speech recognition -> Translation -> Try it -> Ready.
+	// Step 2: Transcription model & language.
 	if err := tt.Click("Continue"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Allow Ottr to hear your computer") {
-		t.Fatalf("expected audio step, got %q", tt.Texts())
-	}
-
-	if err := tt.Click("Continue"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	for _, want := range []string{"Speech recognition", "SenseVoice", "Download"} {
+	for _, want := range []string{"Speech recognition", "Transcription language", "SenseVoice", "Download"} {
 		if !tt.HasText(want) {
 			t.Fatalf("the ASR step has no %q: %q", want, tt.Texts())
 		}
 	}
 
+	// Step 3: Translation (online default Index-Translate + AI provider option + offline toggle).
 	if err := tt.Click("Continue"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Translation") || !tt.HasText("Index-Translate") {
-		t.Fatalf("expected translation step, got %q", tt.Texts())
+	for _, want := range []string{"Translation", "Target language", "Online", "Offline", "Index-Translate", "Custom provider"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected translation step to contain %q, got %q", want, tt.Texts())
+		}
 	}
 
-	if err := tt.Click("Continue"); err != nil {
+	// Clicking Custom provider opens the inline AI provider configuration dialog.
+	if err := tt.Click("Custom provider"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Try it out") || !tt.HasText("Play sample") {
-		t.Fatalf("expected try-it step, got %q", tt.Texts())
+	if !a.providerFormOpen {
+		t.Fatal("clicking Custom provider during onboarding did not open providerForm")
 	}
+	a.providerFormOpen = false
+	tt.Frame()
 
-	if err := tt.Click("Skip"); err != nil {
+	// Step 4: Setup complete.
+	if err := tt.Click("Continue"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if !tt.HasText("You're all set") || !tt.HasText("Get started") {
-		t.Fatalf("expected ready step, got %q", tt.Texts())
+		t.Fatalf("expected completion step, got %q", tt.Texts())
 	}
 
 	// Dismissing with Get started closes onboarding for the session.

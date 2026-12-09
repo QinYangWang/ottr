@@ -277,9 +277,9 @@ func TestPreview(t *testing.T) {
 	shoot("01b-library-no-sidebar", a.view, WideWidth, WideHeight, false)
 	a.sidebarToggled = false
 
-	// First run, with no model installed: the full-area multi-step guide in
-	// both light (black frosted backdrop) and dark (white frosted backdrop).
-	a.onboarding, a.modelLoaded, a.onboardStep = true, true, onboardStepWelcome
+	// First run, with no model installed: 4-step guide with left Ottr animated
+	// ASCII art card and right default-theme controls (light & dark).
+	a.onboarding, a.modelLoaded, a.onboardStep = true, true, 0
 	a.modelList = []models.Offer{
 		{ID: "sensevoice", Name: "SenseVoice", Detail: "Fast, four languages", DownloadSize: 160 << 20},
 		{ID: "funasr_nano", Name: "FunASR Nano", Detail: "Small, accurate in Chinese", DownloadSize: 240 << 20},
@@ -287,10 +287,12 @@ func TestPreview(t *testing.T) {
 	}
 	shoot("25-first-run", a.view, WideWidth, WideHeight, false)
 	shoot("25b-first-run-dark", a.view, WideWidth, WideHeight, true)
-	a.onboardStep = onboardStepASR
+	a.onboardStep = 1
 	shoot("25c-first-run-asr", a.view, WideWidth, WideHeight, false)
-	a.onboardStep = onboardStepTranslate
+	a.onboardStep = 2
 	shoot("25d-first-run-translate-dark", a.view, WideWidth, WideHeight, true)
+	a.onboardStep = 3
+	shoot("25e-first-run-done", a.view, WideWidth, WideHeight, false)
 	a.onboarding, a.onboardStep, a.modelList = false, 0, nil
 
 	// Popped-out recording subtitle window with top progress & controls.
