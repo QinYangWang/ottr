@@ -80,6 +80,7 @@ func (a *App) showSubtitles() {
 	a.closeSettings()
 	a.closeDetail()
 	a.recorderOpen = false
+	a.audioNotesOpen = false
 	a.subtitlesOpen = true
 }
 

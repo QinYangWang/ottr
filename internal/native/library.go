@@ -1020,6 +1020,8 @@ func (a *App) startRecording() {
 	a.stopAudioMonitors()
 	a.stopSubtitles() // one listener at a time: the recording takes the sound
 	a.subtitlesOpen = false
+	a.audioNotesOpen = false
+	a.audioRecording = false
 	a.recorderOpen = true
 	if a.busy || a.recording {
 		return
@@ -1068,7 +1070,7 @@ func (a *App) stopRecording(discard bool) {
 		a.update(func() {
 			a.busy = false
 			lines := a.late
-			a.recording, a.late, a.preview = false, nil, nil
+			a.recording, a.audioRecording, a.late, a.preview = false, false, nil, nil
 			a.closeLivePopout(true)
 			a.stopAudioMonitors() // the monitors take the histories back
 			if err != nil {

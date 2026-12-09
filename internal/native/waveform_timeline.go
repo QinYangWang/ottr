@@ -88,31 +88,23 @@ func (a *App) waveformTimeline(c *ui.Context, t *ui.Theme, m library.Media) {
 	progress := float32(min(max(float64(posMs)/float64(m.DurationMs), 0), 1))
 	activeID := a.activeSegment(m)
 
-	// Warm gold playhead & active subtitle highlight (matching reference style)
-	// in dark mode, with crisp high-contrast inks in both light and dark modes.
-	highlightFill := ui.Hex("#F2D04B")
-	highlightInk := ui.Hex("#111111")
-	trackBG := p.Grouped
-	barIdle := p.Label.Alpha(0.28)
-	barPlayed := p.Label.Alpha(0.55)
-	if t.Dark {
-		trackBG = ui.Hex("#101216")
-		barIdle = ui.RGBA(255, 255, 255, 0.28)
-		barPlayed = ui.RGBA(255, 255, 255, 0.56)
-	}
+	barIdle := p.Label.Alpha(0.22)
+	barPlayed := p.Accent.Alpha(0.85)
+	playhead := p.Accent
 
-	ui.Column(c).Label(a.tr("Timeline")).FillWidth().Shrink(0).Gap(8).Children(func() {
-		// Header row: "Timeline" on left, scrub hint on right.
+	ui.Column(c).Label(a.tr("Timeline")).FillWidth().Shrink(0).
+		Radius(kit.RadiusCard).Border(1, p.Separator).Background(p.Cell).
+		Padding(10, 12, 10, 12).Gap(8).Children(func() {
+		// Compact header row: "Timeline" on left, scrub hint on right.
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, a.tr("Timeline")).FontSize(12).FontWeight(500).TextColor(p.Label2)
+			ui.Text(c, a.tr("Timeline")).FontSize(11).FontWeight(600).TextColor(p.Label2)
 			ui.Spacer(c)
 			ui.Text(c, a.tr("Select a subtitle or scrub the waveform")).FontSize(11).TextColor(p.Label3)
 		})
 
-		// Waveform scrub box.
+		// Waveform scrub track integrated inside the card.
 		scrub := ui.ButtonBase(c.Key("wave-scrub")).Label(a.tr("Scrub waveform")).FillWidth().
-			Height(waveformBarHeight).Radius(kit.RadiusCard).Border(1, p.Separator).
-			Background(trackBG).Cursor(ui.CursorPointer)
+			Height(42).Radius(kit.RadiusSM).Background(p.Fill).Cursor(ui.CursorPointer)
 		scrub.Draw(func(pt *ui.Painter, r ui.Rect) {
 			padX := float32(8)
 			innerW := r.W - padX*2
@@ -121,22 +113,22 @@ func (a *App) waveformTimeline(c *ui.Context, t *ui.Theme, m library.Media) {
 			}
 			n := len(peaks)
 			step := innerW / float32(n)
-			barW := max(1.5, min(3.0, step*0.58))
+			barW := max(1.5, min(2.8, step*0.55))
 			midY := r.Y + r.H/2
-			maxHalf := (r.H - 12) / 2
+			maxHalf := (r.H - 10) / 2
 			playX := r.X + padX + innerW*progress
 
 			for i, amp := range peaks {
 				cx := r.X + padX + (float32(i)+0.5)*step
-				h := max(4, amp*maxHalf*2)
+				h := max(3, amp*maxHalf*2)
 				col := barIdle
 				if cx <= playX {
 					col = barPlayed
 				}
 				pt.Fill(ui.Rect{X: cx - barW/2, Y: midY - h/2, W: barW, H: h}, col, barW/2)
 			}
-			// Playhead vertical line.
-			pt.Fill(ui.Rect{X: playX - 1, Y: r.Y + 3, W: 2, H: r.H - 6}, highlightFill, 1)
+			// Crisp accent playhead line.
+			pt.Fill(ui.Rect{X: playX - 1, Y: r.Y + 3, W: 2, H: r.H - 6}, playhead, 1)
 		})
 		seekAt := func() {
 			lx, _, ok := scrub.PointerPosition()
@@ -157,25 +149,21 @@ func (a *App) waveformTimeline(c *ui.Context, t *ui.Theme, m library.Media) {
 			seekAt()
 		}
 
-		// Subtitle segment blocks aligned proportionally under the waveform.
+		// Subtitle segment chips aligned proportionally under the waveform.
 		if len(a.segs) == 0 {
 			return
 		}
-		a.waveformSegmentStrip(c, t, m, activeID, highlightFill, highlightInk)
+		a.waveformSegmentStrip(c, t, m, activeID)
 	})
 }
 
-func (a *App) waveformSegmentStrip(c *ui.Context, t *ui.Theme, m library.Media, activeID int64, activeFill, activeInk ui.Color) {
+func (a *App) waveformSegmentStrip(c *ui.Context, t *ui.Theme, m library.Media, activeID int64) {
 	p := pal(t)
-	segBorder := p.Separator2
-	segBG := p.Cell
-	if t.Dark {
-		segBG = ui.Hex("#16181D")
-	}
 
 	const (
 		gap      = float32(4)
-		minBlock = float32(34)
+		minBlock = float32(28)
+		chipH    = float32(22)
 	)
 	weights := make([]float32, len(a.segs))
 	var totalWeight float32
@@ -190,7 +178,7 @@ func (a *App) waveformSegmentStrip(c *ui.Context, t *ui.Theme, m library.Media, 
 	}
 
 	renderBlocks := func(fillWidth bool) {
-		row := ui.Row(c).Height(28).Gap(gap).AlignItems(ui.Center)
+		row := ui.Row(c).Height(chipH).Gap(gap).AlignItems(ui.Center)
 		if fillWidth {
 			row.FillWidth()
 		}
@@ -202,32 +190,32 @@ func (a *App) waveformSegmentStrip(c *ui.Context, t *ui.Theme, m library.Media, 
 				if seg.Text != "" {
 					tip += " · " + seg.Text
 				}
-				blk := ui.ButtonBase(c.Key(seg.ID)).Height(28).MinWidth(minBlock).
+				blk := ui.ButtonBase(c.Key(seg.ID)).Height(chipH).MinWidth(minBlock).
 					Label(a.tr("Seek to ") + fmtDuration(seg.StartMs)).Tooltip(tip).
-					Radius(kit.RadiusSM).Center().Cursor(ui.CursorPointer)
+					Radius(kit.RadiusXS).Center().Cursor(ui.CursorPointer)
 				if fillWidth {
 					blk.Grow(max(weights[i]/max(totalWeight, 1)*float32(len(a.segs)), 0.4)).Basis(0)
 				} else {
 					avg := totalWeight / float32(max(len(a.segs), 1))
 					ratio := min(max(weights[i]/max(avg, 1), 0.7), 2.5)
-					blk.Width(max(minBlock, 46*ratio)).Shrink(0)
+					blk.Width(max(minBlock, 42*ratio)).Shrink(0)
 				}
-				ink := p.Label2
+				ink := p.Label3
 				switch {
 				case isActive:
-					blk.Background(activeFill).Border(1, activeFill)
-					ink = activeInk
+					blk.Background(p.AccentSoft).Border(1, p.Accent.Alpha(0.55))
+					ink = p.Accent
 				case blk.Hovered():
-					blk.Background(p.Hover).Border(1, p.Label3)
+					blk.Background(p.Hover)
 					ink = p.Label
 				default:
-					blk.Background(segBG).Border(1, segBorder)
+					blk.Background(p.Fill)
 				}
 				if isActive && !fillWidth && activeID != a.lastWaveActiveSeg {
 					blk.ScrollIntoView()
 				}
 				blk.Children(func() {
-					mono(ui.Text(c, num)).FontSize(11).FontWeight(600).TextColor(ink).SingleLine()
+					mono(ui.Text(c, num)).FontSize(11).FontWeight(500).TextColor(ink).SingleLine()
 				})
 				if blk.Clicked() {
 					a.tab = tabTranscript
@@ -243,7 +231,7 @@ func (a *App) waveformSegmentStrip(c *ui.Context, t *ui.Theme, m library.Media, 
 		a.lastWaveActiveSeg = activeID
 		return
 	}
-	ui.ScrollHorizontal(c.Key("wave-segs-scroll")).FillWidth().Height(34).Children(func() {
+	ui.ScrollHorizontal(c.Key("wave-segs-scroll")).FillWidth().Height(chipH + 6).Children(func() {
 		renderBlocks(false)
 	})
 	a.lastWaveActiveSeg = activeID

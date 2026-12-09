@@ -30,6 +30,13 @@ func (m *audioMonitor) push(level float32) {
 	m.levels = append(m.levels, level)
 }
 
+func (m *audioMonitor) latest() float32 {
+	if len(m.levels) == 0 {
+		return 0
+	}
+	return m.levels[len(m.levels)-1]
+}
+
 const silentLevelThreshold = 1e-4
 
 func (m *audioMonitor) allSilent() bool {
@@ -54,7 +61,7 @@ func (a *App) syncAudioMonitors() {
 		return
 	}
 	_, detail := a.current()
-	active := a.recorderOpen && !a.onboarding && !a.settingsOpen && !a.subtitlesOpen && !detail
+	active := (a.recorderOpen || a.audioNotesOpen) && !a.onboarding && !a.settingsOpen && !a.subtitlesOpen && !detail
 	if !active || a.Monitor == nil {
 		a.stopAudioMonitors()
 		return

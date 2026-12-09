@@ -305,6 +305,23 @@ func TestPreview(t *testing.T) {
 	shoot("27-live-popout", func(c *ui.Context) { a.livePopoutFrame(c, a.applyTheme(c)) }, livePopoutWidth, livePopoutHeight, false)
 	a.recording, a.livePoppedOut, a.late = false, false, nil
 
+	// Pure audio-only recording & live transcription split view (light & dark).
+	a.closeDetail()
+	a.audioNotesOpen, a.recording, a.audioRecording = true, true, true
+	a.audioTitle = "Launch notes"
+	a.startedAt = time.Now().Add(-89 * time.Second)
+	a.late = []liveLine{
+		{at: 55000, utterance: 1, text: "Let's record a quick voice note about the launch checklist.", final: true},
+		{at: 74000, utterance: 2, text: "The preview build is ready, and the docs review is tomorrow morning.", final: true},
+		{at: 86000, utterance: 3, text: "We still need to collect feedback before shipping.", final: false},
+	}
+	a.audioNotes = []audioKeyNote{
+		{atMs: 55000, text: "Record a quick launch checklist update"},
+		{atMs: 74000, text: "Review docs before tomorrow morning"},
+	}
+	shoot("28-audio-notes", func(c *ui.Context) { a.frame(c, a.applyTheme(c)) }, WideWidth, WideHeight, false)
+	a.audioNotesOpen, a.recording, a.audioRecording, a.late, a.audioNotes, a.audioTitle = false, false, false, nil, nil, ""
+
 	// The first run: nothing in the library.
 	empty, _ := newTestApp(t)
 	for _, m := range empty.media {

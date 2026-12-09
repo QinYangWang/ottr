@@ -499,3 +499,24 @@ func TestLiveSubtitlePopoutWindow(t *testing.T) {
 		t.Fatal("clicking Dock back did not clear livePoppedOut")
 	}
 }
+
+func TestAudioNotesPageRendersSplitTranscriptAndNotes(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.showAudioNotes()
+	a.recording, a.audioRecording = true, true
+	a.startedAt = time.Now().Add(-42 * time.Second)
+	a.late = []liveLine{
+		{at: 12000, utterance: 1, text: "Audio-only meeting check", final: true},
+	}
+	a.audioNotes = []audioKeyNote{
+		{atMs: 12000, text: "Follow up on push protocol"},
+	}
+	tt := ui.NewTester(func(c *ui.Context) { a.frame(c, a.applyTheme(c)) }, WideWidth, WideHeight)
+	tt.Frame()
+	joined := strings.Join(tt.Texts(), " ")
+	for _, want := range []string{"New recording", "Audio-only meeting check", "Live summary", "Follow up on push protocol"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("audio notes page missing %q in %q", want, joined)
+		}
+	}
+}
