@@ -897,10 +897,12 @@ func TestRecordingSwitchLabelsInChinese(t *testing.T) {
 }
 
 // A launch without a model opens the full-area 4-step onboarding guide:
-// 1. System permissions, 2. Transcription model & language, 3. Translation
-// (default Index-Translate, online AI provider or offline), 4. All set.
+// 1. System permissions, 2. Storage locations (app data, recordings, models),
+// 3. Transcription model & language, 4. Translation (default Index-Translate,
+// online AI provider or offline), 5. All set.
 func TestOnboardingAsksForAModelOnce(t *testing.T) {
 	a, _ := newTestApp(t)
+	a.DataPath = filepath.Join(t.TempDir(), "ottr.db")
 	a.onboarding, a.modelLoaded, a.loadedTrans, a.localTransLoaded = true, true, true, true
 	a.modelList = []models.Offer{{
 		ID: "sensevoice", Name: "SenseVoice", Detail: "Fast, four languages", DownloadSize: 240 << 20,
@@ -916,7 +918,18 @@ func TestOnboardingAsksForAModelOnce(t *testing.T) {
 		t.Error("the library or sidebar is drawn behind the full-area onboarding guide")
 	}
 
-	// Step 2: Transcription model & language.
+	// Step 2: Storage locations (app data, recordings, models).
+	if err := tt.Click("Continue"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{"Storage locations", "App data", "Recordings", "Models", "Move", "Change"} {
+		if !tt.HasText(want) {
+			t.Fatalf("the storage step has no %q: %q", want, tt.Texts())
+		}
+	}
+
+	// Step 3: Transcription model & language.
 	if err := tt.Click("Continue"); err != nil {
 		t.Fatal(err)
 	}
@@ -927,7 +940,7 @@ func TestOnboardingAsksForAModelOnce(t *testing.T) {
 		}
 	}
 
-	// Step 3: Translation (online default Index-Translate + AI provider option + offline toggle).
+	// Step 4: Translation (online default Index-Translate + AI provider option + offline toggle).
 	if err := tt.Click("Continue"); err != nil {
 		t.Fatal(err)
 	}
@@ -949,7 +962,7 @@ func TestOnboardingAsksForAModelOnce(t *testing.T) {
 	a.providerFormOpen = false
 	tt.Frame()
 
-	// Step 4: Setup complete.
+	// Step 5: Setup complete.
 	if err := tt.Click("Continue"); err != nil {
 		t.Fatal(err)
 	}
