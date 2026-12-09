@@ -146,6 +146,7 @@ jobs:
     uses: ./.github/workflows/msix.yml
     with:
       tag: ${{ needs.resolve.outputs.tag }}
+    secrets: inherit
 
   publish:
     needs: [resolve, build, msix]
@@ -177,7 +178,7 @@ jobs:
       contents: read
       id-token: write
     env:
-      STORE_PRODUCT_ID: ${{ vars.STORE_PRODUCT_ID }}
+      STORE_PRODUCT_ID: ${{ secrets.STORE_PRODUCT_ID || vars.STORE_PRODUCT_ID }}
       TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
       SELLER_ID: ${{ secrets.SELLER_ID }}
       CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
