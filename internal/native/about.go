@@ -53,7 +53,9 @@ func (a *App) aboutSettings(c *ui.Context, t *ui.Theme) {
 	}
 	kit.Group(c, t, func() {
 		ui.Row(c).FillWidth().Padding(16, 16).Gap(16).AlignItems(ui.Center).Children(func() {
-			ui.Image(c, appIconMark).Size(64, 64).Shrink(0).Label("Ottr")
+			if appIconBitmap != nil {
+				ui.Image(c, appIconBitmap).Size(64, 64).Shrink(0).Label("Ottr")
+			}
 			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
 				ui.Text(c, "Ottr").FontSize(kit.TextXL).FontWeight(600).TextColor(p.Label)
 				ui.Text(c, versionText).FontSize(kit.TextBase).TextColor(p.Label2).Selectable()
