@@ -8,11 +8,12 @@ import (
 	"time"
 )
 
-// previewFPS is how often the preview refreshes its picture. 1920 pixels keeps
-// text crisp on HiDPI / 2K / 4K displays while reusing ping-pong RGBA buffers.
+// previewFPS is how often the preview refreshes its picture. 1440 pixels keeps
+// text sharp in the desktop preview pane while keeping RGBA & GPU staging
+// memory well below full 1080p/4K buffers.
 const (
-	previewFPS   = 10
-	previewWidth = 1920
+	previewFPS   = 5
+	previewWidth = 1440
 )
 
 // preview keeps the newest raw frame of a capture and scales a picture from it at

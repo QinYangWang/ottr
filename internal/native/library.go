@@ -1000,7 +1000,7 @@ func (a *App) refreshSources(force bool) {
 				a.source = a.sourceName()
 			}
 			if a.sourcePickerOpen {
-				a.loadSourceThumbs()
+				a.loadSourceThumbs(false)
 			}
 		})
 	}()
