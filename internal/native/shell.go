@@ -440,6 +440,7 @@ func (a *App) showRecorder() {
 	a.closeSettings()
 	a.closeDetail()
 	a.recorderOpen = true
+	a.refreshSources(true)
 }
 
 // meter is the 4px bar a share is drawn with, a download or the disk.

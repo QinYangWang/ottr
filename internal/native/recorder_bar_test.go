@@ -1,7 +1,9 @@
 package native
 
 import (
+	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -381,5 +383,70 @@ func TestLiveCaptionsAutoScrollAndResume(t *testing.T) {
 	}
 	if _, ok := tt.Find("Jump to latest"); ok {
 		t.Fatal("Jump to latest button stayed visible after scrolling back to bottom")
+	}
+}
+
+type dynamicSourcesBackend struct {
+	mu      sync.Mutex
+	sources []capture.Source
+}
+
+func (b *dynamicSourcesBackend) Sources(context.Context) ([]capture.Source, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]capture.Source, len(b.sources))
+	copy(out, b.sources)
+	return out, nil
+}
+
+func (b *dynamicSourcesBackend) Open(context.Context, capture.StreamConfig) (capture.Stream, error) {
+	return nil, capture.ErrUnsupported
+}
+
+func (b *dynamicSourcesBackend) Close() error { return nil }
+
+// Opening the Window menu or refreshing discovers windows opened after launch,
+// such as a Microsoft Teams meeting pop-out.
+func TestWindowMenuRefreshesNewMeetingWindows(t *testing.T) {
+	a := recorderBarApp(t)
+	backend := &dynamicSourcesBackend{
+		sources: []capture.Source{
+			{ID: "display:0", Kind: "display", Name: "Display 1"},
+		},
+	}
+	a.Rec.Backend = backend
+	a.sources = []capture.Source{{ID: "display:0", Kind: "display", Name: "Display 1"}}
+	a.pickSource()
+
+	// Simulate a Teams meeting window opening after Ottr launched.
+	backend.mu.Lock()
+	backend.sources = append(backend.sources, capture.Source{
+		ID:     "window:teams-call",
+		Kind:   "window",
+		Name:   "Microsoft Teams — Weekly Sync",
+		Detail: "1280x720",
+	})
+	backend.mu.Unlock()
+
+	tt := ui.NewTester(a.view, WideWidth, WideHeight)
+	tt.Frame()
+	if err := tt.Click("Window"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	// Wait for the async source refresh goroutine to queue its update.
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if a.hasSource("window:teams-call") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !a.hasSource("window:teams-call") {
+		t.Fatalf("expected Teams meeting window after opening Window menu, got %+v", a.sources)
+	}
+	if menu := strings.Join(tt.Menu(), "|"); !strings.Contains(menu, "Microsoft Teams — Weekly Sync") {
+		t.Fatalf("Window menu did not show newly opened Teams meeting: %q", tt.Menu())
 	}
 }

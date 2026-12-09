@@ -975,6 +975,34 @@ func (a *App) hasSource(id string) bool {
 	return false
 }
 
+// refreshSources re-enumerates displays and windows asynchronously so newly
+// opened windows (such as meeting pop-outs) appear without restarting Ottr.
+func (a *App) refreshSources(force bool) {
+	if a.Rec == nil || a.recording || a.sourcesRefreshing {
+		return
+	}
+	if !force && !a.sourcesRefreshedAt.IsZero() && time.Since(a.sourcesRefreshedAt) < 2*time.Second {
+		return
+	}
+	a.sourcesRefreshing = true
+	a.sourcesRefreshedAt = time.Now()
+	go func() {
+		srcs, err := a.Rec.Sources()
+		a.update(func() {
+			a.sourcesRefreshing = false
+			if err != nil || len(srcs) == 0 {
+				return
+			}
+			a.sources = srcs
+			if a.sourceID == "" || !a.hasSource(a.sourceID) {
+				a.pickSource()
+			} else {
+				a.source = a.sourceName()
+			}
+		})
+	}()
+}
+
 // pickSource chooses a display when one is available, else the first source.
 func (a *App) pickSource() {
 	if len(a.sources) == 0 {

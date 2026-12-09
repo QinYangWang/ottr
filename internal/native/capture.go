@@ -241,7 +241,7 @@ func (a *App) barButton(c *ui.Context, t *ui.Theme, icon iconPair, label, detail
 func (a *App) sourceButton(c *ui.Context, t *ui.Theme, icon iconPair, label, mode string, sources []capture.Source, empty, locked string) {
 	on := a.sourceMode() == mode
 	reason := locked
-	if len(sources) == 0 {
+	if len(sources) == 0 && mode != "window" {
 		reason = empty
 	}
 	detail := ""
@@ -253,9 +253,19 @@ func (a *App) sourceButton(c *ui.Context, t *ui.Theme, icon iconPair, label, mod
 		return
 	}
 	kit.MenuButton(btn, t, func(mn *ui.Menu) {
+		a.refreshSources(false)
+		if len(sources) == 0 {
+			mn.Item(empty).Disabled(true)
+		}
 		for _, source := range sources {
 			if kit.MenuChoice(mn, t, source.Name, source.ID == a.sourceID).Chosen() && source.ID != a.sourceID {
 				a.chooseSource(source.ID)
+			}
+		}
+		if mode == "window" {
+			mn.Separator()
+			if mn.Item(a.tr("Refresh")).Chosen() {
+				a.refreshSources(true)
 			}
 		}
 	})

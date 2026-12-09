@@ -10,6 +10,7 @@
 #import <stdio.h>
 #import <stdlib.h>
 #import <string.h>
+#import <unistd.h>
 
 #include "sck_darwin.h"
 
@@ -25,8 +26,8 @@ static SCShareableContent *fetch_shareable_content(int *code, char *err, int err
 		__block SCShareableContent *content = nil;
 		__block NSError *reqErr = nil;
 		dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-		[SCShareableContent getShareableContentExcludingDesktopWindows:NO
-			onScreenWindowsOnly:YES
+		[SCShareableContent getShareableContentExcludingDesktopWindows:YES
+			onScreenWindowsOnly:NO
 			completionHandler:^(SCShareableContent *sc, NSError *e) {
 				content = sc;
 				reqErr = e;
@@ -63,17 +64,30 @@ int ottr_sck_list(ottr_sck_source_cb cb, uintptr_t ctx, char *err, int errlen) {
 			snprintf(namebuf, sizeof(namebuf), "Display %d", idx);
 			if (cb) cb(ctx, idbuf, "display", namebuf, (int)d.width, (int)d.height);
 		}
+		pid_t selfPid = getpid();
 		for (SCWindow *w in content.windows) {
-			if (!w.isOnScreen || w.frame.size.width < 64 || w.frame.size.height < 64) continue;
+			if (w.windowLayer != 0) continue;
+			if (w.frame.size.width < 64 || w.frame.size.height < 64) continue;
+			if (w.owningApplication && w.owningApplication.processID == selfPid) continue;
+			NSString *appName = w.owningApplication ? w.owningApplication.applicationName : nil;
 			NSString *title = w.title;
-			if (!title || title.length == 0) {
-				title = w.owningApplication ? w.owningApplication.applicationName : nil;
+			NSString *label = nil;
+			if (title && title.length > 0 && appName && appName.length > 0) {
+				if ([title rangeOfString:appName options:NSCaseInsensitiveSearch].location != NSNotFound) {
+					label = title;
+				} else {
+					label = [NSString stringWithFormat:@"%@ — %@", appName, title];
+				}
+			} else if (title && title.length > 0) {
+				label = title;
+			} else if (appName && appName.length > 0) {
+				label = appName;
 			}
-			if (!title || title.length == 0) continue;
+			if (!label || label.length == 0) continue;
 			char idbuf[64];
 			snprintf(idbuf, sizeof(idbuf), "window:%u", (unsigned)w.windowID);
 			if (cb) {
-				cb(ctx, idbuf, "window", [title UTF8String],
+				cb(ctx, idbuf, "window", [label UTF8String],
 					(int)w.frame.size.width, (int)w.frame.size.height);
 			}
 		}
