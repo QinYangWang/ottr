@@ -121,9 +121,14 @@ func (s *asciiArtState) render(cols, rows int, t float64, mode asciiMode, dark b
 
 	if mode == asciiModeOnboarding {
 		s.renderOtterASCII(cols, rows, w, h, t)
+		img := &image.RGBA{Pix: s.pix, Stride: w * 4, Rect: image.Rect(0, 0, w, h)}
+		if s.bmp != nil && s.cols == cols && s.rows == rows {
+			s.bmp.Update(img)
+		} else {
+			s.bmp = ui.NewBitmap(img)
+		}
 		s.cols = cols
 		s.rows = rows
-		s.bmp = ui.NewBitmap(&image.RGBA{Pix: s.pix, Stride: w * 4, Rect: image.Rect(0, 0, w, h)})
 		return
 	}
 
@@ -213,9 +218,14 @@ func (s *asciiArtState) render(cols, rows int, t float64, mode asciiMode, dark b
 		}
 	}
 
+	img := &image.RGBA{Pix: s.pix, Stride: w * 4, Rect: image.Rect(0, 0, w, h)}
+	if s.bmp != nil && s.cols == cols && s.rows == rows {
+		s.bmp.Update(img)
+	} else {
+		s.bmp = ui.NewBitmap(img)
+	}
 	s.cols = cols
 	s.rows = rows
-	s.bmp = ui.NewBitmap(&image.RGBA{Pix: s.pix, Stride: w * 4, Rect: image.Rect(0, 0, w, h)})
 }
 
 func ottrASCIIPalette(tone, energy float64, mode asciiMode) (uint8, uint8, uint8) {

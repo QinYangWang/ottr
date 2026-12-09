@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/egoist/mygo/ui"
@@ -11,6 +12,7 @@ import (
 	"ottr/internal/asr"
 	"ottr/internal/native/kit"
 	"ottr/internal/settings"
+	"ottr/internal/sysres"
 )
 
 // Live Subtitles is the second mode: bilingual subtitles over anything the
@@ -391,6 +393,10 @@ func (a *App) stopSubtitles() {
 	a.late, a.liveWarn = nil, ""
 	a.resetLiveTranslation()
 	a.closeOverlay()
+	if a.Trans != nil && !a.recording {
+		go a.Trans.Close()
+	}
+	sysres.ScheduleReclaim(400 * time.Millisecond)
 }
 
 // subtitlesPage is Live Subtitles: the overlay as it will look across the

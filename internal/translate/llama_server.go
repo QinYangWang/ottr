@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const defaultLlamaIdleTimeout = 3 * time.Minute
+const defaultLlamaIdleTimeout = 45 * time.Second
 
 // llamaRuntime manages a single on-demand llama-server sidecar process for
 // local GGUF subtitle translation. It starts lazily on the first translation
