@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/playback.png" alt="Ottr playback with waveform timeline, speaker transcript, and bilingual translation">
+  <img src="docs/assets/playback.gif" alt="Ottr playback with waveform timeline, speaker transcript, and bilingual translation">
 </p>
 
 Sitting in a cross-language meeting, watching a foreign talk, or capturing a quick voice memo? **Ottr** records your screen or audio natively with hardware acceleration, transcribes speech locally on your machine, translates in real time, and turns every session into a searchable note — with **no Electron, no webview, and no FFmpeg subprocesses**.
@@ -41,32 +41,30 @@ Sitting in a cross-language meeting, watching a foreign talk, or capturing a qui
 - **Structured AI summaries & searchable library**: Generate overviews, key points, action items, and timestamped chapters with one click. Search across titles, transcripts, speakers, and summaries in SQLite, and export to SRT, plain text, or Markdown.
 - **Bilingual native UI & auto-updates**: Light and dark themes in English and Simplified Chinese, with signed Sparkle-style self-updates via MyGo Updater.
 
-## Screenshots
+## Demos
 
 <table>
   <tr>
-    <td><img src="docs/assets/audio-notes.png" alt="Audio-only Voice Note recording and live summary"></td>
-    <td><img src="docs/assets/summary.png" alt="Structured AI summary"></td>
+    <td><img src="docs/assets/recording.gif" alt="Screen recording with live bilingual transcript"></td>
+    <td><img src="docs/assets/audio-notes.gif" alt="Audio-only Voice Note recording and live summary"></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>Voice Note</b> — pure audio recording, live transcript &amp; timestamped key points</sub></td>
-    <td align="center"><sub><b>AI Summary</b> — overview, key points, action items &amp; chapters</sub></td>
+    <td align="center"><sub><b>Screen Recording</b></sub></td>
+    <td align="center"><sub><b>Voice Note</b></sub></td>
   </tr>
   <tr>
-    <td><img src="docs/assets/live-subtitles.png" alt="Live bilingual subtitles preview and controls"></td>
-    <td><img src="docs/assets/recording.png" alt="Screen recording with live bilingual transcript"></td>
+    <td><img src="docs/assets/live-subtitles.gif" alt="Live bilingual subtitles preview and controls"></td>
+    <td><img src="docs/assets/library.gif" alt="Searchable media library"></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>Live Subtitles</b> — floating bilingual overlay with customizable style</sub></td>
-    <td align="center"><sub><b>Screen Recording</b> — live captions &amp; pop-out floating subtitle window</sub></td>
+    <td align="center"><sub><b>Live Subtitles</b></sub></td>
+    <td align="center"><sub><b>Media Library</b></sub></td>
   </tr>
   <tr>
-    <td><img src="docs/assets/library.png" alt="Searchable media library"></td>
-    <td><img src="docs/assets/onboarding.png" alt="4-step guided onboarding"></td>
+    <td colspan="2" align="center"><img src="docs/assets/onboarding.gif" alt="First-run guided onboarding"></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>Media Library</b> — full-text SQLite search, grid/list views &amp; export</sub></td>
-    <td align="center"><sub><b>First-run Onboarding</b> — permissions, ASR model &amp; translator setup</sub></td>
+    <td colspan="2" align="center"><sub><b>First-run Onboarding</b></sub></td>
   </tr>
 </table>
 
