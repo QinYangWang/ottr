@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"image"
-	"runtime/debug"
 	"strconv"
 	"sync"
 	"time"
@@ -24,6 +23,7 @@ import (
 	"ottr/internal/providers"
 	"ottr/internal/settings"
 	"ottr/internal/summary"
+	"ottr/internal/sysres"
 	"ottr/internal/translate"
 )
 
@@ -479,7 +479,7 @@ func (a *App) syncPreview() {
 			a.preview, a.previewImg, a.previewW, a.previewH = nil, nil, 0, 0
 		}
 		if wasActive {
-			go debug.FreeOSMemory()
+			sysres.ScheduleReclaim(400 * time.Millisecond)
 		}
 		return
 	}
@@ -972,6 +972,7 @@ func (a *App) forget() {
 	a.showTranslation = false
 	a.lang = langCode(a.defaultLanguage)
 	a.exportOpen, a.failedOpen, a.trErr = false, false, ""
+	sysres.ScheduleReclaim(400 * time.Millisecond)
 }
 
 // pending reports whether something the window shows is still being worked

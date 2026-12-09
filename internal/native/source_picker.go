@@ -2,11 +2,13 @@ package native
 
 import (
 	"context"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/capture"
 	"ottr/internal/native/kit"
+	"ottr/internal/sysres"
 )
 
 // openSourcePicker opens the visual thumbnail grid modal for choosing a screen
@@ -31,6 +33,7 @@ func (a *App) closeSourcePicker() {
 }
 
 func (a *App) stopSourceThumbs() {
+	hadThumbs := len(a.sourceThumbs) > 0
 	if a.sourceThumbCancel != nil {
 		a.sourceThumbCancel()
 		a.sourceThumbCancel = nil
@@ -38,6 +41,9 @@ func (a *App) stopSourceThumbs() {
 	a.sourceThumbGen++
 	a.sourceThumbLoading = nil
 	a.sourceThumbs = nil
+	if hadThumbs {
+		sysres.ScheduleReclaim(300 * time.Millisecond)
+	}
 }
 
 func (a *App) pickerSources(mode string) []capture.Source {

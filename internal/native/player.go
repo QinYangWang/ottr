@@ -3,7 +3,6 @@ package native
 import (
 	"errors"
 	"os"
-	"runtime/debug"
 	"time"
 
 	"github.com/egoist/mygo/audio"
@@ -20,6 +19,7 @@ import (
 
 	"ottr/internal/library"
 	"ottr/internal/native/kit"
+	"ottr/internal/sysres"
 )
 
 type playback struct {
@@ -41,7 +41,7 @@ func (a *App) closePlayback() {
 	a.playback = playback{}
 	if p.video != nil {
 		p.video.Close()
-		go debug.FreeOSMemory()
+		sysres.ScheduleReclaim(400 * time.Millisecond)
 	}
 	if p.audio != nil {
 		p.audio.Close()

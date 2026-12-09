@@ -164,3 +164,35 @@ func TestPlayButtonClickAcrossPosterLoad(t *testing.T) {
 		t.Fatalf("click across poster load did not start playback")
 	}
 }
+
+func TestASCIIArtReusesBitmapAcrossFrames(t *testing.T) {
+	for _, mode := range []asciiMode{asciiModeSubtitles, asciiModeOnboarding} {
+		s := &asciiArtState{}
+		s.render(32, 18, 0.0, mode, true)
+		first := s.bmp
+		if first == nil {
+			t.Fatalf("mode=%d: initial bitmap is nil", mode)
+		}
+		for i := 1; i <= 40; i++ {
+			s.render(32, 18, float64(i)*0.05, mode, true)
+			if s.bmp != first {
+				t.Fatalf("mode=%d frame %d: allocated a new *ui.Bitmap instead of updating in place", mode, i)
+			}
+		}
+	}
+}
+
+func TestSourcePickerClearsThumbsOnClose(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.sourceThumbs = map[string]*ui.Bitmap{
+		"display:1": ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 16, 16))),
+	}
+	a.sourcePickerOpen = true
+	a.closeSourcePicker()
+	if a.sourcePickerOpen {
+		t.Fatal("picker still open after closeSourcePicker")
+	}
+	if len(a.sourceThumbs) != 0 {
+		t.Fatalf("sourceThumbs not cleared on close: %d remaining", len(a.sourceThumbs))
+	}
+}

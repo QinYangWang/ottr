@@ -6,6 +6,8 @@ import (
 	"image"
 	"sync"
 	"time"
+
+	"ottr/internal/sysres"
 )
 
 // previewFPS is how often the preview refreshes its picture. 1440 pixels keeps
@@ -61,6 +63,9 @@ func (p *preview) encodeLoop() {
 	// the next one is scaled into the other slot, eliminating per-frame heap
 	// churn while keeping pointer-inequality change detection in grabPreview.
 	var bufs [2]*image.RGBA
+	defer func() {
+		bufs[0], bufs[1] = nil, nil
+	}()
 	slot := 0
 	for {
 		select {
@@ -108,6 +113,8 @@ func (p *preview) close() {
 		return
 	}
 	p.closed = true
+	p.raw = Frame{}
+	p.img = nil
 	cancel := p.cancel
 	p.mu.Unlock()
 	if cancel != nil {
@@ -165,6 +172,7 @@ func (p *Previewer) Show(sourceID string) {
 }
 
 func (p *Previewer) run(ctx context.Context, sourceID string, pv *preview) {
+	defer sysres.ScheduleReclaim(350 * time.Millisecond)
 	defer pv.close()
 	stream, err := p.backend.Open(ctx, StreamConfig{SourceID: sourceID, FPS: previewFPS, Cursor: false, MaxWidth: previewWidth})
 	if err != nil {
