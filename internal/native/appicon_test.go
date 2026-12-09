@@ -25,8 +25,9 @@ func TestRenderAppIcon(t *testing.T) {
 	}
 }
 
-// The icon is the size the build asks for, and see-through round its tile.
-func TestAppIconIsSeeThrough(t *testing.T) {
+// The icon is 1024x1024 and full-bleed opaque so Windows MSIX tiles have no
+// corner gaps and macOS applies its own squircle mask cleanly.
+func TestAppIconIsFullBleed(t *testing.T) {
 	img, err := png.Decode(bytes.NewReader(AppIcon))
 	if err != nil {
 		t.Fatal(err)
@@ -34,8 +35,8 @@ func TestAppIconIsSeeThrough(t *testing.T) {
 	if b := img.Bounds(); b.Dx() != 1024 || b.Dy() != 1024 {
 		t.Fatalf("the icon is %v, want 1024×1024", b)
 	}
-	if _, _, _, a := img.At(8, 8).RGBA(); a != 0 {
-		t.Errorf("the icon's corner is not see-through: alpha %d", a>>8)
+	if _, _, _, a := img.At(8, 8).RGBA(); a>>8 != 255 {
+		t.Errorf("the icon's corner is not opaque: alpha %d", a>>8)
 	}
 	if _, _, _, a := img.At(512, 120).RGBA(); a>>8 != 255 {
 		t.Errorf("the icon's tile is not opaque: alpha %d", a>>8)
