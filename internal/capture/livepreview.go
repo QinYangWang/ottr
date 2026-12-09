@@ -236,13 +236,20 @@ func (p *Previewer) Stop() {
 }
 
 // CaptureSnapshot grabs a single scaled RGBA frame of sourceID for visual
-// source-picker thumbnails and closes the capture stream immediately.
+// source-picker thumbnails. When the backend implements Snapshotter it uses
+// the lightweight OS one-shot snapshot API (no video stream / GPU device).
 func (p *Previewer) CaptureSnapshot(ctx context.Context, sourceID string, maxWidth int) (*image.RGBA, error) {
 	if p == nil || p.backend == nil {
 		return nil, errors.New("capture backend unavailable")
 	}
 	if maxWidth <= 0 {
-		maxWidth = 480
+		maxWidth = 320
+	}
+	if s, ok := p.backend.(Snapshotter); ok {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return s.Snapshot(sourceID, maxWidth)
 	}
 	snapCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
 	defer cancel()

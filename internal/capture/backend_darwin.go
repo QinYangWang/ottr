@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"runtime/cgo"
 	"sync"
 	"time"
@@ -49,6 +50,23 @@ func (b *darwinBackend) Sources(ctx context.Context) ([]Source, error) {
 
 func (b *darwinBackend) Open(ctx context.Context, cfg StreamConfig) (Stream, error) {
 	return b.openShared(ctx, cfg, nil)
+}
+
+// Snapshot grabs a single scaled thumbnail via SCScreenshotManager (macOS 14+)
+// without opening an SCStream.
+func (b *darwinBackend) Snapshot(sourceID string, maxWidth int) (*image.RGBA, error) {
+	id := C.CString(sourceID)
+	defer C.free(unsafe.Pointer(id))
+	var ptr *C.uint8_t
+	var w, h C.int
+	if rc := C.ottr_sck_snapshot(id, C.int(maxWidth), &ptr, &w, &h); rc != 0 || ptr == nil || w <= 0 || h <= 0 {
+		return nil, ErrNoFrame
+	}
+	defer C.free(unsafe.Pointer(ptr))
+	iw, ih := int(w), int(h)
+	img := image.NewRGBA(image.Rect(0, 0, iw, ih))
+	copy(img.Pix, unsafe.Slice((*byte)(unsafe.Pointer(ptr)), iw*ih*4))
+	return img, nil
 }
 
 // OpenWithGPUDevice opens ScreenCaptureKit in zero-copy CVPixelBufferRef mode
