@@ -65,6 +65,13 @@ func (a *App) aboutSettings(c *ui.Context, t *ui.Theme) {
 			mono(ui.Text(c, runtime.GOOS+"/"+runtime.GOARCH+" · "+runtime.Version())).FontSize(kit.TextSM).
 				TextColor(p.Label2).Selectable()
 		})
+		if a.CheckUpdates != nil {
+			kit.GroupRow(c, t, false, a.tr("Software updates"), a.tr("Checks GitHub Releases for signed updates automatically."), func() {
+				if kit.Button(c.Key("check-updates"), t, kit.Secondary, nil, a.tr("Check for Updates"), false).Clicked() {
+					a.CheckUpdates()
+				}
+			})
+		}
 	})
 	ui.Column(c).FillWidth().Gap(8).Children(func() {
 		kit.Label(c, t, a.tr("Made with"))

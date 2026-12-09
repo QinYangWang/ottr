@@ -45,8 +45,9 @@ type App struct {
 	Prefs   *settings.Service  // what the window itself remembers
 	// DataPath is the database file in use, and MoveData copies it into a
 	// folder that the next start uses (storage.MoveData), returning its path.
-	DataPath string
-	MoveData func(dir string) (string, error)
+	DataPath     string
+	MoveData     func(dir string) (string, error)
+	CheckUpdates func() // opens the MyGo updater check dialog when built with updates
 
 	win *mygo.Window
 	// sidebarToggled flips the sidebar from what the layout shows by default:
