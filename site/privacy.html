@@ -8,18 +8,18 @@
   <link rel="icon" href="assets/icon.png" type="image/png">
   <style>
     :root {
-      --bg: #faf9f6;
+      --bg: #ffffff;
       --surface: #ffffff;
-      --surface-subtle: #f3f2ee;
-      --ink: #14161a;
-      --ink-2: #525866;
-      --ink-3: #868d9b;
-      --border: rgba(20, 22, 26, 0.09);
-      --border-strong: rgba(20, 22, 26, 0.16);
-      --accent: #0a84ff;
-      --radius-md: 12px;
+      --surface-subtle: #f5f5f5;
+      --ink: #111111;
+      --ink-2: #555555;
+      --ink-3: #767676;
+      --border: #e5e5e5;
+      --border-strong: #111111;
+      --accent: #111111;
+      --radius-md: 10px;
       --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
-      --font-serif: "Newsreader", "Iowan Old Style", "Georgia", "Songti SC", serif;
+      --font-serif: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -44,9 +44,9 @@
       position: sticky;
       top: 0;
       z-index: 40;
-      background: rgba(250, 249, 246, 0.86);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
       border-bottom: 1px solid var(--border);
     }
     .nav {
@@ -67,7 +67,7 @@
       font-size: 16px;
       letter-spacing: -0.02em;
     }
-    .brand img { width: 26px; height: 26px; border-radius: 6px; }
+    .brand img { width: 24px; height: 24px; border-radius: 5px; filter: grayscale(100%); }
     .nav-links {
       display: flex;
       align-items: center;
