@@ -237,7 +237,7 @@ func (a *App) barButton(c *ui.Context, t *ui.Theme, icon iconPair, label, detail
 }
 
 // sourceButton is the screen or the window icon: on while its kind is the
-// one recorded, with the sources of that kind in its menu.
+// one recorded. Clicking it opens the standalone visual thumbnail picker modal.
 func (a *App) sourceButton(c *ui.Context, t *ui.Theme, icon iconPair, label, mode string, sources []capture.Source, empty, locked string) {
 	on := a.sourceMode() == mode
 	reason := locked
@@ -252,23 +252,9 @@ func (a *App) sourceButton(c *ui.Context, t *ui.Theme, icon iconPair, label, mod
 	if reason != "" {
 		return
 	}
-	kit.MenuButton(btn, t, func(mn *ui.Menu) {
-		a.refreshSources(false)
-		if len(sources) == 0 {
-			mn.Item(empty).Disabled(true)
-		}
-		for _, source := range sources {
-			if kit.MenuChoice(mn, t, source.Name, source.ID == a.sourceID).Chosen() && source.ID != a.sourceID {
-				a.chooseSource(source.ID)
-			}
-		}
-		if mode == "window" {
-			mn.Separator()
-			if mn.Item(a.tr("Refresh")).Chosen() {
-				a.refreshSources(true)
-			}
-		}
-	})
+	if btn.Clicked() {
+		a.openSourcePicker(mode)
+	}
 }
 
 // deviceButton is a sound the recording takes, struck through while it takes

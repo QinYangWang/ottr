@@ -8,12 +8,11 @@ import (
 	"time"
 )
 
-// previewFPS is how often the preview refreshes its picture. 960 pixels fits
-// the desktop preview pane crisply while cutting per-frame pixel work and
-// buffer memory by ~2.8x compared to 1600.
+// previewFPS is how often the preview refreshes its picture. 1920 pixels keeps
+// text crisp on HiDPI / 2K / 4K displays while reusing ping-pong RGBA buffers.
 const (
-	previewFPS   = 5
-	previewWidth = 960
+	previewFPS   = 10
+	previewWidth = 1920
 )
 
 // preview keeps the newest raw frame of a capture and scales a picture from it at
@@ -233,6 +232,32 @@ func (p *Previewer) Stop() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.stopLocked()
+}
+
+// CaptureSnapshot grabs a single scaled RGBA frame of sourceID for visual
+// source-picker thumbnails and closes the capture stream immediately.
+func (p *Previewer) CaptureSnapshot(ctx context.Context, sourceID string, maxWidth int) (*image.RGBA, error) {
+	if p == nil || p.backend == nil {
+		return nil, errors.New("capture backend unavailable")
+	}
+	if maxWidth <= 0 {
+		maxWidth = 480
+	}
+	snapCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+	defer cancel()
+	stream, err := p.backend.Open(snapCtx, StreamConfig{SourceID: sourceID, FPS: 2, Cursor: false, MaxWidth: maxWidth})
+	if err != nil {
+		return nil, err
+	}
+	defer stream.Close()
+	f, err := stream.Next(snapCtx)
+	if err != nil {
+		return nil, err
+	}
+	if f.Data == nil || f.Width <= 0 || f.Height <= 0 {
+		return nil, errors.New("empty snapshot frame")
+	}
+	return scaleFrame(f, maxWidth), nil
 }
 
 func (p *Previewer) stopLocked() {
