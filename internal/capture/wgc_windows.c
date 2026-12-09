@@ -643,3 +643,115 @@ int ottr_wgc_init(void) {
 	ensure_ro();
 	return 0;
 }
+
+int ottr_wgc_snapshot(const char *id, int max_w,
+	uint8_t **out_rgba, int *out_w, int *out_h) {
+	if (!id || !out_rgba || !out_w || !out_h) return -1;
+	*out_rgba = NULL;
+	*out_w = 0;
+	*out_h = 0;
+	if (max_w <= 0) max_w = 320;
+
+	HWND hwnd = NULL;
+	HMONITOR monitor = NULL;
+	if (parse_id(id, &hwnd, &monitor) != 0) return -1;
+
+	int sw = 0, sh = 0;
+	int sx = 0, sy = 0;
+	if (hwnd) {
+		if (IsIconic(hwnd)) return -1;
+		RECT rc = {0};
+		if (!GetWindowRect(hwnd, &rc)) return -1;
+		sw = rc.right - rc.left;
+		sh = rc.bottom - rc.top;
+	} else {
+		MONITORINFO mi = {0};
+		mi.cbSize = sizeof(mi);
+		if (!GetMonitorInfo(monitor, &mi)) return -1;
+		sx = mi.rcMonitor.left;
+		sy = mi.rcMonitor.top;
+		sw = mi.rcMonitor.right - mi.rcMonitor.left;
+		sh = mi.rcMonitor.bottom - mi.rcMonitor.top;
+	}
+	if (sw < 4 || sh < 4) return -1;
+
+	int dw = sw, dh = sh;
+	if (dw > max_w) {
+		dw = max_w;
+		dh = (sh * max_w) / sw;
+		if (dh < 1) dh = 1;
+	}
+
+	HDC screenDC = GetDC(NULL);
+	if (!screenDC) return -1;
+
+	HDC dstDC = CreateCompatibleDC(screenDC);
+	if (!dstDC) {
+		ReleaseDC(NULL, screenDC);
+		return -1;
+	}
+
+	BITMAPINFO bmi;
+	memset(&bmi, 0, sizeof(bmi));
+	bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+	bmi.bmiHeader.biWidth = dw;
+	bmi.bmiHeader.biHeight = -dh; /* top-down */
+	bmi.bmiHeader.biPlanes = 1;
+	bmi.bmiHeader.biBitCount = 32;
+	bmi.bmiHeader.biCompression = BI_RGB;
+
+	uint8_t *bits = NULL;
+	HBITMAP dstBmp = CreateDIBSection(dstDC, &bmi, DIB_RGB_COLORS, (void **)&bits, NULL, 0);
+	if (!dstBmp || !bits) {
+		if (dstBmp) DeleteObject(dstBmp);
+		DeleteDC(dstDC);
+		ReleaseDC(NULL, screenDC);
+		return -1;
+	}
+	HGDIOBJ oldDst = SelectObject(dstDC, dstBmp);
+	SetStretchBltMode(dstDC, HALFTONE);
+	SetBrushOrgEx(dstDC, 0, 0, NULL);
+
+	int ok = 0;
+	if (hwnd) {
+		HDC srcDC = CreateCompatibleDC(screenDC);
+		HBITMAP srcBmp = srcDC ? CreateCompatibleBitmap(screenDC, sw, sh) : NULL;
+		if (srcDC && srcBmp) {
+			HGDIOBJ oldSrc = SelectObject(srcDC, srcBmp);
+			/* PW_RENDERFULLCONTENT (2) captures DWM/DirectComposition windows
+			 * without creating any D3D11 device or WGC capture session. */
+			if (PrintWindow(hwnd, srcDC, 2) || PrintWindow(hwnd, srcDC, 0)) {
+				ok = StretchBlt(dstDC, 0, 0, dw, dh, srcDC, 0, 0, sw, sh, SRCCOPY) ? 1 : 0;
+			}
+			SelectObject(srcDC, oldSrc);
+		}
+		if (srcBmp) DeleteObject(srcBmp);
+		if (srcDC) DeleteDC(srcDC);
+	} else {
+		ok = StretchBlt(dstDC, 0, 0, dw, dh, screenDC, sx, sy, sw, sh, SRCCOPY) ? 1 : 0;
+	}
+
+	int rc = -1;
+	if (ok) {
+		size_t n = (size_t)dw * (size_t)dh * 4;
+		uint8_t *rgba = (uint8_t *)malloc(n);
+		if (rgba) {
+			for (size_t i = 0; i < n; i += 4) {
+				rgba[i + 0] = bits[i + 2];
+				rgba[i + 1] = bits[i + 1];
+				rgba[i + 2] = bits[i + 0];
+				rgba[i + 3] = 255;
+			}
+			*out_rgba = rgba;
+			*out_w = dw;
+			*out_h = dh;
+			rc = 0;
+		}
+	}
+
+	SelectObject(dstDC, oldDst);
+	DeleteObject(dstBmp);
+	DeleteDC(dstDC);
+	ReleaseDC(NULL, screenDC);
+	return rc;
+}
