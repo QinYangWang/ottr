@@ -265,12 +265,54 @@ static char *utf8_of(const wchar_t *wide) {
 	return out;
 }
 
+static int contains_ci(const char *haystack, const char *needle) {
+	if (!haystack || !needle || !needle[0]) return 0;
+	size_t nlen = strlen(needle);
+	for (const char *p = haystack; *p; p++) {
+		if (_strnicmp(p, needle, nlen) == 0) return 1;
+	}
+	return 0;
+}
+
+static const char *known_app_name_for_pid(DWORD pid) {
+	HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+	if (!proc) return NULL;
+	wchar_t path[MAX_PATH];
+	DWORD size = MAX_PATH;
+	BOOL ok = QueryFullProcessImageNameW(proc, 0, path, &size);
+	CloseHandle(proc);
+	if (!ok || size == 0) return NULL;
+	const wchar_t *base = wcsrchr(path, L'\\');
+	base = base ? base + 1 : path;
+	if (_wcsicmp(base, L"ms-teams.exe") == 0 || _wcsicmp(base, L"teams.exe") == 0) return "Microsoft Teams";
+	if (_wcsicmp(base, L"zoom.exe") == 0) return "Zoom";
+	if (_wcsicmp(base, L"slack.exe") == 0) return "Slack";
+	if (_wcsicmp(base, L"discord.exe") == 0) return "Discord";
+	if (_wcsicmp(base, L"feishu.exe") == 0) return "Feishu";
+	if (_wcsicmp(base, L"lark.exe") == 0) return "Lark";
+	if (_wcsicmp(base, L"wecom.exe") == 0 || _wcsicmp(base, L"wxwork.exe") == 0) return "WeCom";
+	if (_wcsicmp(base, L"dingtalk.exe") == 0) return "DingTalk";
+	return NULL;
+}
+
 static BOOL CALLBACK collect_window(HWND hwnd, LPARAM lp) {
 	WindowCtx *wc = (WindowCtx *)lp;
 	DWORD pid = 0;
 	if (!IsWindowVisible(hwnd)) return TRUE;
 	GetWindowThreadProcessId(hwnd, &pid);
 	if (pid == GetCurrentProcessId()) return TRUE;
+
+	LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+	if ((exStyle & WS_EX_TOOLWINDOW) && !(exStyle & WS_EX_APPWINDOW)) {
+		return TRUE;
+	}
+
+	wchar_t cls[64] = {0};
+	if (GetClassNameW(hwnd, cls, 64) > 0) {
+		if (_wcsicmp(cls, L"Progman") == 0 || _wcsicmp(cls, L"WorkerW") == 0) {
+			return TRUE;
+		}
+	}
 
 	/* Cloaked windows are closed UWP shells and windows of another virtual
 	 * desktop: invisible in fact, though IsWindowVisible says otherwise. */
@@ -302,10 +344,27 @@ static BOOL CALLBACK collect_window(HWND hwnd, LPARAM lp) {
 			h = 0;
 		}
 	}
+	if (!IsIconic(hwnd) && (w < 64 || h < 64)) {
+		free(name);
+		return TRUE;
+	}
+
+	const char *app = known_app_name_for_pid(pid);
+	char *label = name;
+	char *combined = NULL;
+	if (app && !contains_ci(name, app)) {
+		size_t need = strlen(app) + strlen(" — ") + strlen(name) + 1;
+		combined = (char *)malloc(need);
+		if (combined) {
+			snprintf(combined, need, "%s — %s", app, name);
+			label = combined;
+		}
+	}
 
 	char id[32];
 	snprintf(id, sizeof(id), "window:%llx", (unsigned long long)(uintptr_t)hwnd);
-	wc->cb(wc->ctx, id, "window", name, w, h);
+	wc->cb(wc->ctx, id, "window", label, w, h);
+	free(combined);
 	free(name);
 	return TRUE;
 }
