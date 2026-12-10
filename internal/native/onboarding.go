@@ -187,10 +187,7 @@ func (a *App) onboardPermissionsStep(c *ui.Context, t *ui.Theme) {
 	}
 
 	kit.Group(c, t, func() {
-		a.onboardPermRow(c.Key("perm-screen"), t, true, iconScreen,
-			a.tr("Screen recording"),
-			a.tr("Capture your display or a specific meeting window"),
-			permissionSettingsURL("screen"), runtime.GOOS != "darwin")
+		a.onboardScreenRow(c.Key("perm-screen"), t)
 		a.onboardPermRow(c.Key("perm-audio"), t, false, iconSpeaker,
 			a.tr("System audio"),
 			speakerDetail,
@@ -233,6 +230,61 @@ func (a *App) onboardPermRow(c *ui.Context, t *ui.Theme, first bool, icon *ui.SV
 			ui.Text(c, a.tr("Optional")).FontSize(12).TextColor(p.Label3)
 		}
 	})
+}
+
+// onboardScreenRow shows the Screen Recording permission. On macOS it asks
+// TCC through CGRequestScreenCaptureAccess, which registers Ottr in System
+// Settings, rather than enumerating sources and failing with a TCC error.
+func (a *App) onboardScreenRow(c *ui.Context, t *ui.Theme) {
+	p := pal(t)
+	granted := a.Rec == nil || a.screenGranted
+	detail := a.tr("Capture your display or a specific meeting window")
+	if !granted && a.screenRequested {
+		detail = a.tr("Turn on Ottr in System Settings, then reopen Ottr.")
+	}
+	ui.Row(c).FillWidth().Padding(12, 16).Gap(12).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Size(32, 32).Radius(8).Center().Background(p.Fill).Shrink(0).Children(func() {
+			ui.Icon(c, iconScreen).FontSize(15).TextColor(p.Label)
+		})
+		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Text(c, a.tr("Screen recording")).FontSize(13).FontWeight(500).TextColor(p.Label)
+			ui.Text(c, detail).FontSize(12).TextColor(p.Label2).SingleLine()
+		})
+		switch {
+		case granted:
+			ui.Row(c).Height(24).Padding(0, 10).Radius(6).Background(p.GreenSoft).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, a.tr("Ready")).FontSize(11).FontWeight(600).TextColor(p.Green)
+			})
+		case !a.screenRequested:
+			if kit.Button(c.Key("allow"), t, kit.Primary, nil, a.tr("Allow"), false).Clicked() {
+				a.requestScreenAccess()
+			}
+		default:
+			if kit.Button(c.Key("open"), t, kit.Secondary, nil, a.tr("Open Settings"), false).Clicked() {
+				_ = mygo.Shell.OpenExternal(permissionSettingsURL("screen"))
+			}
+		}
+	})
+}
+
+// requestScreenAccess shows the macOS Screen Recording prompt off the UI
+// thread; when access is granted the source list loads right away.
+func (a *App) requestScreenAccess() {
+	if a.Rec == nil {
+		return
+	}
+	a.screenRequested = true
+	rec := a.Rec
+	go func() {
+		granted := rec.RequestScreenAccess()
+		a.update(func() {
+			a.screenGranted = granted
+			if granted {
+				a.setError(nil)
+				a.refreshSources(true)
+			}
+		})
+	}()
 }
 
 func permissionSettingsURL(kind string) string {

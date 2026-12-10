@@ -37,7 +37,7 @@ func (b *darwinBackend) Sources(ctx context.Context) ([]Source, error) {
 	errBuf := (*C.char)(C.malloc(256))
 	defer C.free(unsafe.Pointer(errBuf))
 	if rc := C.ottr_sck_list((C.ottr_sck_source_cb)(C.goSCKList), C.uintptr_t(handle), errBuf, 256); rc != 0 {
-		return nil, fmt.Errorf("%w: %s", ErrSourceGone, C.GoString(errBuf))
+		return nil, classifyDarwinCode(C.GoString(errBuf), int(rc))
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -207,6 +207,12 @@ func goSCKList(handle C.uintptr_t, id, kind, name *C.char, width, height C.int) 
 		src.Detail = fmt.Sprintf("%dx%d", int(width), int(height))
 	}
 	fn(src)
+}
+
+func (b *darwinBackend) ScreenAccess() bool { return C.ottr_sck_screen_access() == 1 }
+
+func (b *darwinBackend) RequestScreenAccess() bool {
+	return C.ottr_sck_request_screen_access() == 1
 }
 
 func classifyDarwinCode(msg string, code int) error {

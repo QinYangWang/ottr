@@ -159,6 +159,24 @@ func (r *Recorder) Sources() ([]Source, error) {
 	return r.Backend.Sources(context.Background())
 }
 
+// ScreenAccess reports whether the OS allows screen capture, never prompting.
+// Backends without a permission gate always allow it.
+func (r *Recorder) ScreenAccess() bool {
+	if sa, ok := r.Backend.(ScreenAccessor); ok {
+		return sa.ScreenAccess()
+	}
+	return true
+}
+
+// RequestScreenAccess asks the OS for screen capture permission, which on
+// macOS shows the system prompt once and lists Ottr in System Settings.
+func (r *Recorder) RequestScreenAccess() bool {
+	if sa, ok := r.Backend.(ScreenAccessor); ok {
+		return sa.RequestScreenAccess()
+	}
+	return true
+}
+
 // AudioDevices lists active speakers and microphones, default device first.
 func (r *Recorder) AudioDevices() (speakers, microphones []AudioDevice, err error) {
 	return audioDevices()
