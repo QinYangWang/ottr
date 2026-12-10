@@ -2,7 +2,7 @@ export const copy = {
   en: {
     skip_content: "Skip to content",
     back_home: "← Back to Ottr",
-    preview_alt: "Ottr playback with an audio waveform and synchronized bilingual transcript",
+    preview_alt: "Ottr playing a scene from 羽丘的不可思议女孩 with an audio waveform and synchronized Japanese and Chinese transcript",
     demo_tabs: "Ottr views",
     nav_demo: "Demo",
     nav_features: "Features",
@@ -61,7 +61,7 @@ export const copy = {
   zh: {
     skip_content: "跳转到主要内容",
     back_home: "← 返回 Ottr",
-    preview_alt: "Ottr 回放界面，显示音频波形与同步双语转录",
+    preview_alt: "Ottr 回放《羽丘的不可思议女孩》，显示音频波形与同步的日中双语转录",
     demo_tabs: "Ottr 界面预览",
     nav_demo: "演示",
     nav_features: "功能",
