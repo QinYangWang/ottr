@@ -1243,7 +1243,7 @@ func (a *App) grabPreview() {
 func (a *App) addOrphans() {
 	paths := a.orphans
 	go func() {
-		_, err := a.Lib.AddFiles(paths)
+		_, err := a.Lib.RecoverRecordings(paths)
 		a.update(func() {
 			if err != nil {
 				a.setError(err)

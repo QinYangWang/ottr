@@ -145,9 +145,17 @@ func (s *Service) Import(ctx context.Context) ([]Media, error) {
 	return s.AddFiles(paths)
 }
 
-// AddFiles probes existing files and adds them to the library, as recordings:
-// the files Ottr wrote that no record holds any more, found by Orphans.
+// AddFiles probes existing files and adds them as imports.
 func (s *Service) AddFiles(paths []string) ([]Media, error) {
+	return s.addFiles(paths, "import")
+}
+
+// RecoverRecordings adds back files Ottr wrote, found by Orphans.
+func (s *Service) RecoverRecordings(paths []string) ([]Media, error) {
+	return s.addFiles(paths, "recording")
+}
+
+func (s *Service) addFiles(paths []string, source string) ([]Media, error) {
 	db, err := s.store()
 	if err != nil {
 		return nil, err
@@ -155,7 +163,7 @@ func (s *Service) AddFiles(paths []string) ([]Media, error) {
 	added := []Media{}
 	var errs []error
 	for _, path := range paths {
-		m, err := s.add(context.Background(), db, path, "recording")
+		m, err := s.add(context.Background(), db, path, source)
 		if err != nil {
 			// Wrapped, so that a caller can still tell why: ErrNeedsConvert for a
 			// container that has to be converted first.

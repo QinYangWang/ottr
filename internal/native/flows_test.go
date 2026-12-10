@@ -304,6 +304,41 @@ func TestSummaryTab(t *testing.T) {
 	}
 }
 
+func TestRemovingImportKeepsOriginalFile(t *testing.T) {
+	a, _, db := newTestAppDB(t)
+	path := writeWAV(t, 8000, 500*time.Millisecond)
+	added, err := a.Lib.AddFiles([]string{path})
+	if err != nil || len(added) != 1 {
+		t.Fatalf("imported files: %v, error: %v", added, err)
+	}
+	id := added[0].ID
+
+	a.reload()
+	tt := ui.NewTester(a.view, 1280, 800)
+	a.askDelete(id)
+	waitFor(t, tt, "Remove this file from the library?")
+	if err := tt.Click("Remove"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 200; i++ {
+		if _, ok := a.byID(id); !ok {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+		tt.Frame()
+	}
+	if _, ok := a.byID(id); ok {
+		t.Fatal("the import is still listed")
+	}
+	var rows int
+	if err := db.QueryRow("SELECT count(*) FROM media WHERE id = ?", id).Scan(&rows); err != nil || rows != 0 {
+		t.Errorf("media rows after removing the import: %d, error: %v", rows, err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("the original file should still exist: %v", err)
+	}
+}
+
 // An empty library offers both ways to fill it.
 func TestEmptyLibraryOffersRecordAndImport(t *testing.T) {
 	a, id := newTestApp(t)
