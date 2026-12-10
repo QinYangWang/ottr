@@ -249,7 +249,7 @@
       font-family: var(--font-mono);
       font-size: 0.78rem;
       color: var(--ink-soft);
-      margin-bottom: 1.5rem;
+      margin-bottom: 0.75rem;
     }
     .release-dot {
       width: 7px;
@@ -278,6 +278,12 @@
       align-items: center;
       gap: 0.75rem;
       margin-bottom: clamp(2.5rem, 5vw, 4rem);
+    }
+    #downloads {
+      scroll-margin-top: calc(var(--header-h) + 1rem);
+    }
+    .download-channel:not(:last-child) .hero-ctas {
+      margin-bottom: 1.5rem;
     }
 
     /* Elevated Product App Window (Payday hero showcase) */
@@ -624,7 +630,7 @@
       </nav>
       <div class="header-actions">
         <button type="button" class="lang-btn" id="lang-toggle">中文</button>
-        <a class="pill-cta is-compact" id="nav-download" href="https://github.com/QinYangWang/ottr/releases" target="_blank" rel="noopener">
+        <a class="pill-cta is-compact" id="nav-download" href="#downloads">
           <span data-i18n="nav_download">Download</span>
           <span class="arrow-circle" aria-hidden="true">→</span>
         </a>
@@ -636,25 +642,59 @@
     <section class="sky-band hero">
       <div class="container">
         <div class="hero-copy">
-          <div class="release-pill" id="release-pill">
-            <span class="release-dot"></span>
-            <span id="release-status" data-i18n="release_checking">Checking latest release...</span>
-          </div>
           <h1 data-i18n="hero_title">Record locally, read live subtitles anywhere</h1>
           <p class="hero-lead" data-i18n="hero_lead">A native desktop screen recorder for macOS and Windows with offline speech recognition, real-time bilingual captions, and private transcripts.</p>
-          <div class="hero-ctas">
-            <a class="pill-cta" id="dl-mac" href="https://github.com/QinYangWang/ottr/releases" target="_blank" rel="noopener">
-              <span id="dl-mac-label" data-i18n="dl_mac_soon">macOS · Coming soon</span>
-              <span class="arrow-circle" aria-hidden="true">→</span>
-            </a>
-            <a class="pill-cta" id="dl-mac-intel" href="https://github.com/QinYangWang/ottr/releases" target="_blank" rel="noopener" hidden>
-              <span id="dl-mac-intel-label">macOS (Intel)</span>
-              <span class="arrow-circle" aria-hidden="true">→</span>
-            </a>
-            <a class="pill-cta is-secondary" id="dl-win" href="https://github.com/QinYangWang/ottr/releases" target="_blank" rel="noopener">
-              <span id="dl-win-label" data-i18n="dl_win_soon">Windows · Coming soon</span>
-              <span class="arrow-circle" aria-hidden="true">→</span>
-            </a>
+          <div id="downloads">
+            <section class="download-channel" data-channel="stable" aria-labelledby="stable-channel">
+              <div class="release-pill">
+                <span class="release-dot"></span>
+                <span id="stable-channel" data-i18n="release_stable">Stable</span>
+                <span data-release-status aria-live="polite"></span>
+              </div>
+              <div class="hero-ctas">
+                <a class="pill-cta" data-platform="arm" target="_blank" rel="noopener" hidden>
+                  <span data-i18n="dl_mac_arm64">macOS (Apple Silicon)</span>
+                  <span class="arrow-circle" aria-hidden="true">→</span>
+                </a>
+                <a class="pill-cta" data-platform="intel" target="_blank" rel="noopener" hidden>
+                  <span data-i18n="dl_mac_amd64">macOS (Intel)</span>
+                  <span class="arrow-circle" aria-hidden="true">→</span>
+                </a>
+                <a class="pill-cta is-secondary" data-platform="windows" target="_blank" rel="noopener" hidden>
+                  <span data-i18n="dl_win_ready">Download for Windows</span>
+                  <span class="arrow-circle" aria-hidden="true">→</span>
+                </a>
+                <a class="pill-cta" data-release-link href="https://github.com/QinYangWang/ottr/releases/latest" target="_blank" rel="noopener">
+                  <span data-i18n="dl_view_release">View release</span>
+                  <span class="arrow-circle" aria-hidden="true">→</span>
+                </a>
+              </div>
+            </section>
+            <section class="download-channel" data-channel="nightly" aria-labelledby="nightly-channel">
+              <div class="release-pill">
+                <span class="release-dot"></span>
+                <span id="nightly-channel" data-i18n="release_nightly">Nightly (preview)</span>
+                <span data-release-status aria-live="polite"></span>
+              </div>
+              <div class="hero-ctas">
+                <a class="pill-cta is-secondary" data-platform="arm" target="_blank" rel="noopener" hidden>
+                  <span data-i18n="dl_mac_arm64">macOS (Apple Silicon)</span>
+                  <span class="arrow-circle" aria-hidden="true">→</span>
+                </a>
+                <a class="pill-cta is-secondary" data-platform="intel" target="_blank" rel="noopener" hidden>
+                  <span data-i18n="dl_mac_amd64">macOS (Intel)</span>
+                  <span class="arrow-circle" aria-hidden="true">→</span>
+                </a>
+                <a class="pill-cta is-secondary" data-platform="windows" target="_blank" rel="noopener" hidden>
+                  <span data-i18n="dl_win_ready">Download for Windows</span>
+                  <span class="arrow-circle" aria-hidden="true">→</span>
+                </a>
+                <a class="pill-cta is-secondary" data-release-link href="https://github.com/QinYangWang/ottr/releases?q=nightly-v" target="_blank" rel="noopener">
+                  <span data-i18n="dl_view_release">View release</span>
+                  <span class="arrow-circle" aria-hidden="true">→</span>
+                </a>
+              </div>
+            </section>
           </div>
         </div>
 
@@ -814,12 +854,13 @@
         nav_faq: "FAQ",
         nav_privacy: "Privacy",
         nav_download: "Download",
-        release_checking: "Checking latest release...",
-        release_soon: "Coming soon · Releases will appear here automatically",
+        release_stable: "Stable",
+        release_nightly: "Nightly (preview)",
+        release_checking: "Checking for a release…",
+        release_soon: "No release published yet",
+        release_error: "Could not load downloads",
         hero_title: "Record locally, read live subtitles anywhere",
         hero_lead: "A native desktop screen recorder for macOS and Windows with offline speech recognition, real-time bilingual captions, and private transcripts.",
-        dl_mac_soon: "macOS · Coming soon",
-        dl_win_soon: "Windows · Coming soon",
         dl_view_release: "View release",
         dl_mac_arm64: "macOS (Apple Silicon)",
         dl_mac_amd64: "macOS (Intel)",
@@ -871,12 +912,13 @@
         nav_faq: "常见问题",
         nav_privacy: "隐私政策",
         nav_download: "下载",
-        release_checking: "正在检查最新版本...",
-        release_soon: "即将到来 · 发布新版本后自动显示下载",
+        release_stable: "稳定版",
+        release_nightly: "每日构建版（预览）",
+        release_checking: "正在检查最新版本…",
+        release_soon: "尚未发布",
+        release_error: "无法加载下载链接",
         hero_title: "本地录屏与实时双语字幕，安静高效",
         hero_lead: "面向 macOS 与 Windows 的原生桌面应用，内置离线语音识别、实时双语字幕与本地可检索转录库。",
-        dl_mac_soon: "macOS · 即将到来",
-        dl_win_soon: "Windows · 即将到来",
         dl_view_release: "查看发布版本",
         dl_mac_arm64: "macOS（Apple Silicon）",
         dl_mac_amd64: "macOS（Intel）",
@@ -934,7 +976,8 @@
     };
 
     let lang = localStorage.getItem("ottr_lang") || ((navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en");
-    let latestRelease = null;
+    const channels = { stable: {}, nightly: {} };
+    const releasesAPI = "https://api.github.com/repos/QinYangWang/ottr/releases";
     let activeTab = "playback";
 
     function applyLang() {
@@ -945,7 +988,7 @@
         const k = el.getAttribute("data-i18n");
         if (t[k]) el.textContent = t[k];
       });
-      renderRelease();
+      Object.keys(channels).forEach(renderRelease);
       selectTab(activeTab);
     }
 
@@ -960,37 +1003,45 @@
       document.getElementById("demo-title").textContent = (copy[lang] || copy.en)[item.key];
     }
 
-    function renderRelease() {
+    function renderRelease(channel) {
       const t = copy[lang] || copy.en;
-      const status = document.getElementById("release-status");
-      const macEl = document.getElementById("dl-mac");
-      const intelEl = document.getElementById("dl-mac-intel");
-      const winEl = document.getElementById("dl-win");
-      const macLbl = document.getElementById("dl-mac-label");
-      const intelLbl = document.getElementById("dl-mac-intel-label");
-      const winLbl = document.getElementById("dl-win-label");
-
-      if (!latestRelease) {
-        status.textContent = t.release_soon;
-        macLbl.textContent = t.dl_mac_soon;
-        winLbl.textContent = t.dl_win_soon;
-        return;
+      const { release, status = "release_checking" } = channels[channel];
+      const section = document.querySelector(`[data-channel="${channel}"]`);
+      section.querySelector("[data-release-status]").textContent = "· " + (release ? release.tag_name : t[status]);
+      const assets = release?.assets || [];
+      const installers = {
+        arm: assets.find((a) => /-arm64\.dmg$/i.test(a.name)),
+        intel: assets.find((a) => /-amd64\.dmg$/i.test(a.name)),
+        windows: assets.find((a) => /\.exe$/i.test(a.name)) || assets.find((a) => /\.msix(?:bundle)?$/i.test(a.name))
+      };
+      for (const [platform, installer] of Object.entries(installers)) {
+        const link = section.querySelector(`[data-platform="${platform}"]`);
+        link.hidden = !installer;
+        if (installer) link.href = installer.browser_download_url;
       }
-      const tag = latestRelease.tag_name || "";
-      const assets = latestRelease.assets || [];
-      const armDmg = assets.find((a) => /-arm64\.dmg$/i.test(a.name));
-      const intelDmg = assets.find((a) => /-amd64\.dmg$/i.test(a.name));
-      const exe = assets.find((a) => /\.exe$/i.test(a.name)) || assets.find((a) => /\.msix/i.test(a.name));
+      const fallback = section.querySelector("[data-release-link]");
+      if (release) fallback.href = release.html_url;
+      fallback.hidden = Object.values(installers).every(Boolean);
+    }
 
-      status.textContent = (lang === "zh" ? "最新版本 " : "Latest release ") + tag;
-      macEl.hidden = !armDmg && !!intelDmg;
-      macEl.href = armDmg ? armDmg.browser_download_url : latestRelease.html_url;
-      intelEl.hidden = !intelDmg;
-      if (intelDmg) intelEl.href = intelDmg.browser_download_url;
-      winEl.href = exe ? exe.browser_download_url : latestRelease.html_url;
-      macLbl.textContent = (armDmg ? t.dl_mac_arm64 : t.dl_view_release) + " (" + tag + ")";
-      intelLbl.textContent = t.dl_mac_amd64 + " (" + tag + ")";
-      winLbl.textContent = (exe ? t.dl_win_ready : t.dl_view_release) + " (" + tag + ")";
+    async function fetchRelease(channel) {
+      const headers = { Accept: "application/vnd.github+json" };
+      if (channel === "stable") {
+        const response = await fetch(releasesAPI + "/latest", { headers });
+        if (response.status === 404) return null;
+        if (!response.ok) throw new Error(response.status);
+        return response.json();
+      }
+      let next = releasesAPI + "?per_page=100";
+      while (next) {
+        const response = await fetch(next, { headers });
+        if (!response.ok) throw new Error(response.status);
+        const releases = await response.json();
+        const nightly = releases.find((release) => !release.draft && release.prerelease && release.tag_name.startsWith("nightly-v"));
+        if (nightly) return nightly;
+        next = response.headers.get("Link")?.match(/<([^>]+)>; rel="next"/)?.[1];
+      }
+      return null;
     }
 
     document.getElementById("lang-toggle").addEventListener("click", () => {
@@ -1019,15 +1070,12 @@
 
     applyLang();
 
-    fetch("https://api.github.com/repos/QinYangWang/ottr/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data && data.tag_name) {
-          latestRelease = data;
-          renderRelease();
-        }
-      })
-      .catch(() => {});
+    for (const channel of Object.keys(channels)) {
+      fetchRelease(channel)
+        .then((release) => { channels[channel] = { release, status: "release_soon" }; })
+        .catch(() => { channels[channel] = { status: "release_error" }; })
+        .finally(() => renderRelease(channel));
+    }
   </script>
 </body>
 </html>
