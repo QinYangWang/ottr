@@ -234,6 +234,59 @@ func TestDeleteKeepsTranscript(t *testing.T) {
 	}
 }
 
+func TestKeepingTranscriptPreservesExistingTextFiles(t *testing.T) {
+	for _, tc := range []struct {
+		source, title, confirm string
+		keepMedia              bool
+	}{
+		{"recording", "Delete this recording?", "Delete recording", false},
+		{"import", "Remove this file from the library?", "Remove", true},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			a, id, db := newTestAppDB(t)
+			wav := writeWAV(t, 8000, 500*time.Millisecond)
+			dir := filepath.Dir(wav)
+			if _, err := db.Exec(`UPDATE media SET path = ?, source = ?, has_video = 0 WHERE id = ?`, wav, tc.source, id); err != nil {
+				t.Fatal(err)
+			}
+			existing := map[string]string{"voice.txt": "original notes", "voice (1).txt": "more notes"}
+			for name, contents := range existing {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(contents), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			a.reload()
+			tt := ui.NewTester(a.view, 1280, 800)
+			a.askDelete(id)
+			waitFor(t, tt, tc.title)
+			if err := tt.Click("Keep the transcript as a .txt file"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if err := tt.Click(tc.confirm); err != nil {
+				t.Fatal(err)
+			}
+			drawUntil(t, tt, "the library entry to be removed", func() bool {
+				_, ok := a.byID(id)
+				return !ok
+			})
+
+			existing["voice (2).txt"] = "[0:00] first line\n[0:02] second line\n"
+			for name, want := range existing {
+				got, err := os.ReadFile(filepath.Join(dir, name))
+				if err != nil || string(got) != want {
+					t.Errorf("%s = %q, error: %v; want %q", name, got, err, want)
+				}
+			}
+			_, err := os.Stat(wav)
+			if (tc.keepMedia && err != nil) || (!tc.keepMedia && !os.IsNotExist(err)) {
+				t.Errorf("WAV should remain = %t; stat error: %v", tc.keepMedia, err)
+			}
+		})
+	}
+}
+
 // The export dialog picks a format and options, and hands them to the
 // transcript service as it takes them.
 func TestExportDialog(t *testing.T) {

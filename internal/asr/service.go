@@ -424,14 +424,7 @@ func (s *Service) ExportWith(ctx context.Context, mediaID int64, format string, 
 
 // ExportTo writes a formatted transcript file to path.
 func (s *Service) ExportTo(mediaID int64, format string, opts ExportOptions, path string) error {
-	tr, err := s.Get(mediaID)
-	if err != nil {
-		return err
-	}
-	if len(tr.Segments) == 0 {
-		return errors.New("no transcript available to export")
-	}
-	data, err := Render(tr, format, opts)
+	data, err := s.renderExport(mediaID, format, opts)
 	if err != nil {
 		return err
 	}
@@ -439,6 +432,45 @@ func (s *Service) ExportTo(mediaID int64, format string, opts ExportOptions, pat
 		return fmt.Errorf("write transcript file: %w", err)
 	}
 	return nil
+}
+
+// ExportToUnique writes a transcript to path or the first unused numbered variant.
+func (s *Service) ExportToUnique(mediaID int64, format string, opts ExportOptions, path string) error {
+	data, err := s.renderExport(mediaID, format, opts)
+	if err != nil {
+		return err
+	}
+	ext := filepath.Ext(path)
+	base := strings.TrimSuffix(path, ext)
+	for n, candidate := 0, path; ; n++ {
+		if n > 0 {
+			candidate = fmt.Sprintf("%s (%d)%s", base, n, ext)
+		}
+		f, err := os.OpenFile(candidate, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("write transcript file: %w", err)
+		}
+		_, err = f.Write(data)
+		if err := errors.Join(err, f.Close()); err != nil {
+			_ = os.Remove(candidate)
+			return fmt.Errorf("write transcript file: %w", err)
+		}
+		return nil
+	}
+}
+
+func (s *Service) renderExport(mediaID int64, format string, opts ExportOptions) ([]byte, error) {
+	tr, err := s.Get(mediaID)
+	if err != nil {
+		return nil, err
+	}
+	if len(tr.Segments) == 0 {
+		return nil, errors.New("no transcript available to export")
+	}
+	return Render(tr, format, opts)
 }
 
 func exportPath(mediaPath, name string) string {

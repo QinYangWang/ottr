@@ -141,7 +141,7 @@ func (a *App) deleteMedia(m library.Media, withFile, keepText bool) {
 	}
 	path := strings.TrimSuffix(m.Path, filepath.Ext(m.Path)) + ".txt"
 	go func() {
-		err := a.ASR.ExportTo(m.ID, "txt", asr.ExportOptions{Speakers: false, Timestamps: true}, path)
+		err := a.ASR.ExportToUnique(m.ID, "txt", asr.ExportOptions{Speakers: false, Timestamps: true}, path)
 		a.update(func() {
 			if err != nil {
 				a.setError(err)
