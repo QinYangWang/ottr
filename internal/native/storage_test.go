@@ -22,7 +22,7 @@ func writeModel(t *testing.T, dir string) {
 // General's Storage group shows the recordings, subtitles and app data;
 // moving the recordings moves the files and points the library at them;
 // saving subtitles with the video turns off and stays off; moving the app
-// data waits for a restart.
+// data updates the active path and offers a restart to clean up.
 func TestGeneralStorage(t *testing.T) {
 	a, id, db := newTestAppDB(t)
 	a.Prefs = &settings.Service{}
@@ -74,6 +74,9 @@ func TestGeneralStorage(t *testing.T) {
 	data := filepath.Join(t.TempDir(), "Data")
 	a.moveData(data)
 	waitUntil(t, tt, "the app data did not move", func() bool { return tt.HasText("Restart now") })
+	if a.DataPath != filepath.Join(data, "ottr.db") {
+		t.Errorf("active database is %q after the move", a.DataPath)
+	}
 	if movedTo != filepath.Join(data, "ottr.db") {
 		t.Errorf("moved the database to %q", movedTo)
 	}
