@@ -78,7 +78,7 @@ func (s *Service) store() (*sql.DB, error) {
 	return s.db, nil
 }
 
-// List returns media, newest first, filtered by search on the name.
+// List returns media, newest first, matching the title, transcript, summary, or speaker name.
 func (s *Service) List(search string) ([]Media, error) {
 	db, err := s.store()
 	if err != nil {
@@ -89,7 +89,20 @@ func (s *Service) List(search string) ([]Media, error) {
 		FROM media`
 	args := []any{}
 	if search = strings.TrimSpace(search); search != "" {
-		query += ` WHERE name LIKE ?`
+		query += ` WHERE name LIKE ?1
+			OR EXISTS (
+				SELECT 1 FROM transcript t
+				JOIN segment s ON s.transcript_id = t.id
+				WHERE t.media_id = media.id AND s.text LIKE ?1
+			)
+			OR EXISTS (
+				SELECT 1 FROM summary
+				WHERE summary.media_id = media.id AND (content_markdown LIKE ?1 OR overview LIKE ?1)
+			)
+			OR EXISTS (
+				SELECT 1 FROM speaker_label
+				WHERE speaker_label.media_id = media.id AND speaker_label.name LIKE ?1
+			)`
 		args = append(args, "%"+search+"%")
 	}
 	query += ` ORDER BY created_at DESC, id DESC`

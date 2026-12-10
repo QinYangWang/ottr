@@ -62,6 +62,65 @@ func TestListAndSearch(t *testing.T) {
 	}
 }
 
+func TestListSearchRecordingContent(t *testing.T) {
+	s, db := openTest(t)
+	id := insert(t, db, "Weekly sync")
+	otherID := insert(t, db, "Planning")
+	for _, mediaID := range []int64{id, otherID} {
+		res, err := db.Exec(`INSERT INTO transcript (media_id, created_at) VALUES (?, '2026-01-01T00:00:00Z')`, mediaID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		transcriptID, err := res.LastInsertId()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO segment (transcript_id, idx, start_ms, end_ms, text, speaker)
+			VALUES (?, 1, 0, 1000, 'Underwater field notes', 0)`, transcriptID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO segment (transcript_id, idx, start_ms, end_ms, text, speaker)
+		SELECT id, 2, 1000, 2000, 'We spotted a bluewhale', 0 FROM transcript WHERE media_id = ?
+		UNION ALL
+		SELECT id, 3, 2000, 3000, 'The bluewhale swam away', 0 FROM transcript WHERE media_id = ?`, id, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO summary (media_id, content_markdown, overview, model, created_at)
+		VALUES (?, '## Action Items: log sightings', 'Wildlife observations', 'test', '2026-01-01T00:00:00Z')`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO speaker_label (media_id, speaker, name) VALUES (?, 0, 'Ana Ruiz')`, id); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name, query string
+		match       bool
+	}{
+		{"title", "Weekly sync", true},
+		{"transcript", "  BLUEWHALE  ", true},
+		{"summary markdown", "log sightings", true},
+		{"summary overview", "Wildlife observations", true},
+		{"speaker name", "Ruiz", true},
+		{"no match", "narwhal", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := s.List(tc.query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.match {
+				if len(got) != 1 || got[0].ID != id {
+					t.Fatalf("List(%q) = %+v, want only recording %d", tc.query, got, id)
+				}
+			} else if len(got) != 0 {
+				t.Fatalf("List(%q) = %+v, want no recordings", tc.query, got)
+			}
+		})
+	}
+}
+
 func TestGetNotFound(t *testing.T) {
 	s, _ := openTest(t)
 	if _, err := s.Get(42); err == nil {
