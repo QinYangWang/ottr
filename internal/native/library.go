@@ -976,6 +976,11 @@ func (a *App) refreshSources(force bool) {
 	if a.Rec == nil || a.recording || a.sourcesRefreshing {
 		return
 	}
+	if !a.screenGranted {
+		if a.screenGranted = a.Rec.ScreenAccess(); !a.screenGranted {
+			return
+		}
+	}
 	if !force && !a.sourcesRefreshedAt.IsZero() && time.Since(a.sourcesRefreshedAt) < 2*time.Second {
 		return
 	}
@@ -985,6 +990,9 @@ func (a *App) refreshSources(force bool) {
 		srcs, err := a.Rec.Sources()
 		a.update(func() {
 			a.sourcesRefreshing = false
+			if errors.Is(err, capture.ErrPermission) {
+				a.screenGranted = false
+			}
 			if err != nil || len(srcs) == 0 {
 				return
 			}

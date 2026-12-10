@@ -230,3 +230,13 @@ func (c *canvas) fit(f Frame) []byte {
 
 // NewBackend returns the backend of the platform this binary runs on.
 func NewBackend() Backend { return newBackend() }
+
+// ScreenAccessor is an optional Backend capability for platforms that gate
+// capture behind a user permission (macOS Screen Recording / TCC).
+type ScreenAccessor interface {
+	// ScreenAccess reports whether capture is allowed, without prompting.
+	ScreenAccess() bool
+	// RequestScreenAccess shows the system prompt the first time and lists
+	// the app in System Settings; a grant there applies after a relaunch.
+	RequestScreenAccess() bool
+}
