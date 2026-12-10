@@ -1,22 +1,23 @@
-# Automated release pipeline inspired by godwit-email/godwit:
-# 1. Push to master/main -> release-please maintains a Release PR updating
-#    mygo.json and CHANGELOG.md; merging it creates a tag + draft Release.
-# 2. Tag/manual trigger -> builds & signs macOS (Developer ID + notarize) and
-#    Windows (NSIS + updater manifests), plus Windows MSIX for Microsoft Store.
-# 3. Once all artifacts upload -> attaches MSIX, publishes the GitHub Release
-#    with all macOS/Windows/MSIX assets, and submits MSIX to Microsoft Store.
 name: Release
 
 on:
   push:
     branches: [master, main]
-    tags: ["v*"]
+  schedule:
+    - cron: "23 2 * * *" # Nightly
+    - cron: "43 2 * * 1" # Stable, Mondays (UTC)
   workflow_dispatch:
     inputs:
-      tag:
-        description: "Release tag to build and publish (e.g. v0.0.1)"
+      channel:
+        description: "Release channel"
+        type: choice
         required: true
-        default: "v0.0.1"
+        default: nightly
+        options: [nightly, stable]
+
+concurrency:
+  group: release-${{ github.event_name == 'push' && 'prepare' || inputs.channel || (github.event.schedule == '43 2 * * 1' && 'stable' || 'nightly') }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -24,47 +25,74 @@ permissions:
 
 jobs:
   release-please:
-    if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')
+    # Keep preparing version/changelog PRs and stable drafts without publishing.
+    if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
-    outputs:
-      created: ${{ steps.release.outputs.release_created }}
-      tag: ${{ steps.release.outputs.tag_name }}
     steps:
-      - id: release
-        uses: googleapis/release-please-action@v4
+      - uses: googleapis/release-please-action@v4
 
   resolve:
-    needs: release-please
-    if: >-
-      always() && !cancelled() &&
-      needs.release-please.result != 'failure' && (
-        needs.release-please.outputs.created == 'true' ||
-        startsWith(github.ref, 'refs/tags/v') ||
-        inputs.tag != ''
-      )
+    if: github.event_name != 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      channel: ${{ steps.tag.outputs.channel }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - id: tag
+        name: Resolve an unpublished commit for the channel
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag || needs.release-please.outputs.tag || github.ref_name }}
+          CHANNEL: ${{ inputs.channel || (github.event.schedule == '43 2 * * 1' && 'stable' || 'nightly') }}
         run: |
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          if ! git ls-remote --tags origin "refs/tags/$TAG" | grep -q "refs/tags/$TAG$"; then
-            git tag "$TAG" "$GITHUB_SHA"
-            git push origin "refs/tags/$TAG"
+          releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          version=$(jq -er '.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' mygo.json)
+          if [[ "$CHANNEL" == stable ]]; then
+            pattern='^v[0-9]+[.][0-9]+[.][0-9]+$'
+            tag="v$version"
+            # Release Please owns the stable tag and draft notes.
+            if ! jq -e --arg tag "$tag" 'any(.[][]; .tag_name == $tag and .draft and (.prerelease | not))' <<< "$releases" >/dev/null; then
+              echo "No stable draft for $tag; merge the Release Please PR to stage the next stable version."
+              exit 0
+            fi
+            target=$(git rev-parse --verify "refs/tags/$tag^{commit}")
+            git merge-base --is-ancestor "$target" HEAD
+          else
+            pattern='^nightly-v'
+            target=$(git rev-parse HEAD)
+            tag="nightly-v$version-nightly.$(git show -s --format=%ct "$target").g${target:0:12}"
           fi
-          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --draft --verify-tag --title "$TAG" --generate-notes
+
+          previous=$(jq -r --arg channel "$CHANNEL" --arg pattern "$pattern" '
+            [.[][] | select((.draft | not) and (.prerelease == ($channel == "nightly")) and (.tag_name | test($pattern)))]
+            | max_by(.published_at) | .tag_name // empty
+          ' <<< "$releases")
+          if [[ -n "$previous" ]]; then
+            base=$(git rev-parse --verify "refs/tags/$previous^{commit}")
+            if [[ $(git rev-list --count "$base..$target") == 0 ]]; then
+              echo "No new commits since $previous on the $CHANNEL channel."
+              exit 0
+            fi
           fi
+
+          if [[ "$CHANNEL" == nightly ]]; then
+            if ! git show-ref --verify --quiet "refs/tags/$tag"; then
+              git tag "$tag" "$target"
+              git push origin "refs/tags/$tag"
+            fi
+            if ! jq -e --arg tag "$tag" 'any(.[][]; .tag_name == $tag)' <<< "$releases" >/dev/null; then
+              gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+                --draft --prerelease --verify-tag --title "$tag" --generate-notes
+            fi
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
 
   build:
     needs: resolve
-    if: always() && !cancelled() && needs.resolve.result == 'success'
+    if: needs.resolve.outputs.tag != ''
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     permissions:
@@ -94,6 +122,13 @@ jobs:
 
       - name: Fetch pinned runtime assets
         run: go run ./cmd/setup -platform ${{ matrix.platform }}
+
+      - name: Isolate the nightly updater feed
+        if: needs.resolve.outputs.channel == 'nightly'
+        shell: bash
+        run: |
+          jq '.updates.tagPrefix = "nightly-v"' mygo.json > mygo-nightly.json
+          mv mygo-nightly.json mygo.json
 
       - name: Configure macOS Developer ID signing and notarization
         if: runner.os == 'macOS' && env.MACOS_CERTIFICATE != ''
@@ -147,12 +182,14 @@ jobs:
           PY
 
       - name: Build and upload release + updater artifacts
+        shell: bash
         env:
           CGO_ENABLED: "1"
           MACOSX_DEPLOYMENT_TARGET: ${{ runner.os == 'macOS' && '13.0' || '' }}
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
-        run: go tool mygo build -platform "${{ matrix.platform }}" -upload
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: go tool mygo build -platform "${{ matrix.platform }}" -version "$TAG" -upload
 
       - name: Upload build artifacts to workflow run
         uses: actions/upload-artifact@v4
@@ -169,7 +206,7 @@ jobs:
 
   msix:
     needs: resolve
-    if: always() && !cancelled() && needs.resolve.result == 'success'
+    if: needs.resolve.outputs.channel == 'stable'
     uses: ./.github/workflows/msix.yml
     with:
       tag: ${{ needs.resolve.outputs.tag }}
@@ -177,25 +214,32 @@ jobs:
 
   publish:
     needs: [resolve, build, msix]
-    if: ${{ always() && !cancelled() && needs.build.result == 'success' && needs.msix.result == 'success' }}
+    if: >-
+      !cancelled() && needs.build.result == 'success' && (
+        needs.resolve.outputs.channel == 'nightly' || needs.msix.result == 'success'
+      )
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
+        if: needs.resolve.outputs.channel == 'stable'
         with:
           name: msix
-      - name: Attach MSIX and publish GitHub Release
+      - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.resolve.outputs.tag }}
+          CHANNEL: ${{ needs.resolve.outputs.channel }}
         run: |
-          shopt -s nullglob
-          msix_files=(*.msix*)
-          if [ "${#msix_files[@]}" -gt 0 ]; then
+          if [[ "$CHANNEL" == stable ]]; then
+            shopt -s nullglob
+            msix_files=(*.msix*)
             gh release upload "$TAG" "${msix_files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          else
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
           fi
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
 
   store:
     needs: [msix, publish]
