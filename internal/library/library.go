@@ -40,6 +40,12 @@ type Media struct {
 	SummaryStatus    string    `json:"summaryStatus"`
 }
 
+// ImportEntry reports whether an import created a new library record.
+type ImportEntry struct {
+	Media
+	Added bool
+}
+
 // Extensions accepted by Import: the containers this build reads, plays and
 // transcribes. Screenshots are written as PNG but are not imported; MKV and WebM
 // are refused with ErrNeedsConvert.
@@ -58,8 +64,9 @@ func PosterPath(mediaPath string) string {
 
 // Service is bound to the frontend as "Library".
 type Service struct {
-	mu sync.Mutex
-	db *sql.DB
+	mu       sync.Mutex
+	db       *sql.DB
+	importMu sync.Mutex
 }
 
 // Open connects the service to the database. Call before App.Run returns.
@@ -139,8 +146,8 @@ func (s *Service) Get(id int64) (Media, error) {
 }
 
 // Import asks for media files, probes them and adds them to the library.
-// It returns the imported records.
-func (s *Service) Import(ctx context.Context) ([]Media, error) {
+// It returns both existing and newly added records.
+func (s *Service) Import(ctx context.Context) ([]ImportEntry, error) {
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent:   mygo.CallerWindow(ctx),
 		Title:    "Import media",
@@ -158,40 +165,71 @@ func (s *Service) Import(ctx context.Context) ([]Media, error) {
 	return s.AddFiles(paths)
 }
 
-// AddFiles probes existing files and adds them as imports.
-func (s *Service) AddFiles(paths []string) ([]Media, error) {
+// AddFiles imports files, reusing library records with the same absolute path.
+func (s *Service) AddFiles(paths []string) ([]ImportEntry, error) {
 	return s.addFiles(paths, "import")
 }
 
 // RecoverRecordings adds back files Ottr wrote, found by Orphans.
 func (s *Service) RecoverRecordings(paths []string) ([]Media, error) {
-	return s.addFiles(paths, "recording")
+	entries, err := s.addFiles(paths, "recording")
+	if entries == nil {
+		return nil, err
+	}
+	media := make([]Media, 0, len(entries))
+	for _, entry := range entries {
+		media = append(media, entry.Media)
+	}
+	return media, err
 }
 
-func (s *Service) addFiles(paths []string, source string) ([]Media, error) {
+func (s *Service) addFiles(paths []string, source string) ([]ImportEntry, error) {
 	db, err := s.store()
 	if err != nil {
 		return nil, err
 	}
-	added := []Media{}
+	entries := []ImportEntry{}
+	changed := false
 	var errs []error
 	for _, path := range paths {
-		m, err := s.add(context.Background(), db, path, source)
+		var entry ImportEntry
+		var err error
+		if source == "import" {
+			entry, err = s.addImport(db, path)
+		} else {
+			entry.Media, err = s.add(context.Background(), db, path, absolutePath(path), source)
+			entry.Added = err == nil
+		}
 		if err != nil {
 			// Wrapped, so that a caller can still tell why: ErrNeedsConvert for a
 			// container that has to be converted first.
 			errs = append(errs, fmt.Errorf("%s: %w", filepath.Base(path), err))
 			continue
 		}
-		added = append(added, m)
+		entries = append(entries, entry)
+		changed = changed || entry.Added
 	}
-	if len(added) > 0 {
+	if changed {
 		Changed.Broadcast(struct{}{})
 	}
-	if len(errs) > 0 {
-		return added, errors.Join(errs...)
+	return entries, errors.Join(errs...)
+}
+
+func (s *Service) addImport(db *sql.DB, path string) (ImportEntry, error) {
+	s.importMu.Lock()
+	defer s.importMu.Unlock()
+	abs := absolutePath(path)
+	var id int64
+	err := db.QueryRow(`SELECT id FROM media WHERE path = ? ORDER BY id LIMIT 1`, abs).Scan(&id)
+	if err == nil {
+		m, err := s.Get(id)
+		return ImportEntry{Media: m}, err
 	}
-	return added, nil
+	if !errors.Is(err, sql.ErrNoRows) {
+		return ImportEntry{}, err
+	}
+	m, err := s.add(context.Background(), db, path, abs, "import")
+	return ImportEntry{Media: m, Added: err == nil}, err
 }
 
 // Orphans lists the media files in dir, the folder Ottr writes recordings to,
@@ -269,7 +307,7 @@ func (s *Service) AddRecording(path string) (Media, error) {
 	if err != nil {
 		return Media{}, err
 	}
-	m, err := s.add(context.Background(), db, path, "recording")
+	m, err := s.add(context.Background(), db, path, absolutePath(path), "recording")
 	if err != nil {
 		return Media{}, err
 	}
@@ -277,7 +315,15 @@ func (s *Service) AddRecording(path string) (Media, error) {
 	return m, nil
 }
 
-func (s *Service) add(ctx context.Context, db *sql.DB, path, source string) (Media, error) {
+func absolutePath(path string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return filepath.Clean(path)
+	}
+	return abs
+}
+
+func (s *Service) add(ctx context.Context, db *sql.DB, path, abs, source string) (Media, error) {
 	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))
 	ok := false
 	for _, e := range Extensions {
@@ -295,10 +341,6 @@ func (s *Service) add(ctx context.Context, db *sql.DB, path, source string) (Med
 	info, err := media.Probe(ctx, path)
 	if err != nil {
 		return Media{}, err
-	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		abs = path
 	}
 	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	res, err := db.Exec(`INSERT INTO media

@@ -1118,17 +1118,21 @@ func (a *App) importFiles() {
 			if err != nil {
 				a.setError(a.importError(err))
 			}
-			a.reload()
-			if len(imported) > 0 {
-				a.selectMedia(imported[0].ID)
-			}
-			for _, m := range imported {
-				if m.HasAudio {
-					a.startImportIn(m.ID, chain, lang, spoken)
-				}
-			}
+			a.finishImport(imported, chain, lang, spoken)
 		})
 	}()
+}
+
+func (a *App) finishImport(imported []library.ImportEntry, chain bool, lang, spoken string) {
+	a.reload()
+	if len(imported) > 0 {
+		a.selectMedia(imported[0].ID)
+	}
+	for _, entry := range imported {
+		if entry.Added && entry.HasAudio {
+			a.startImportIn(entry.ID, chain, lang, spoken)
+		}
+	}
 }
 
 // startImport runs what importing does once the file is in the library: the
