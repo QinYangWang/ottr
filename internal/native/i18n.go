@@ -771,4 +771,9 @@ var zhCN = map[string]string{
 	"Software updates": "软件更新",
 	"Checks GitHub Releases for signed updates automatically.": "自动从 GitHub Releases 检查已签名的更新。",
 	"Check for Updates": "检查更新",
+
+	"Check microphone":     "检查麦克风",
+	"Checking microphone…": "正在检查麦克风…",
+	"Microphone unavailable": "麦克风不可用",
+	"Windows may not list every desktop app in microphone settings.": "Windows 的麦克风设置可能不会列出所有桌面应用。",
 }

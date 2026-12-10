@@ -14,6 +14,15 @@ import (
 
 const onboardStepCount = 5
 
+type onboardMicStatus uint8
+
+const (
+	onboardMicUnchecked onboardMicStatus = iota
+	onboardMicChecking
+	onboardMicReady
+	onboardMicUnavailable
+)
+
 // onboardingPage takes over the main content area on first run (when no ASR
 // model is installed yet). The background follows the active theme, the left
 // card is a pure animated Ottr ASCII art showcase, and the right side holds
@@ -185,6 +194,13 @@ func (a *App) onboardPermissionsStep(c *ui.Context, t *ui.Theme) {
 	if a.microphone.Name != "" {
 		micDetail = a.microphone.Name
 	}
+	micSettings := permissionSettingsURL("mic")
+	micReady := runtime.GOOS == "windows" && a.onboardMic == onboardMicReady
+	if micReady {
+		micSettings = ""
+	} else if runtime.GOOS == "windows" && a.onboardMic == onboardMicUnavailable {
+		micDetail = a.tr("Microphone unavailable")
+	}
 
 	kit.Group(c, t, func() {
 		a.onboardScreenRow(c.Key("perm-screen"), t)
@@ -195,12 +211,43 @@ func (a *App) onboardPermissionsStep(c *ui.Context, t *ui.Theme) {
 		a.onboardPermRow(c.Key("perm-mic"), t, false, iconMic,
 			a.tr("Microphone"),
 			micDetail,
-			permissionSettingsURL("mic"), false)
+			micSettings, micReady)
 		a.onboardPermRow(c.Key("perm-camera"), t, false, barCamera.outline,
 			a.tr("Camera"),
 			a.tr("Optional · for future camera overlay recording"),
 			permissionSettingsURL("camera"), false)
 	})
+	if runtime.GOOS == "windows" && a.Monitor != nil {
+		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, a.tr("Windows may not list every desktop app in microphone settings.")).Grow(1).MinWidth(0).
+				FontSize(12).TextColor(p.Label2)
+			label := a.tr("Check microphone")
+			checking := a.onboardMic == onboardMicChecking
+			if checking {
+				label = a.tr("Checking microphone…")
+			}
+			if kit.Button(c.Key("check-mic"), t, kit.Secondary, nil, label, false).Disabled(checking).Clicked() {
+				a.checkOnboardMicrophone()
+			}
+		})
+	}
+}
+
+func (a *App) checkOnboardMicrophone() {
+	if a.onboardMic == onboardMicChecking {
+		return
+	}
+	a.onboardMic = onboardMicChecking
+	id := a.microphone.ID
+	go func() {
+		stop, err := a.Monitor(false, id, func(float32) {})
+		status := onboardMicUnavailable
+		if err == nil {
+			stop()
+			status = onboardMicReady
+		}
+		a.update(func() { a.onboardMic = status })
+	}()
 }
 
 func (a *App) onboardPermRow(c *ui.Context, t *ui.Theme, first bool, icon *ui.SVG, title, detail, settingsURL string, readyByDefault bool) {
