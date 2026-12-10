@@ -44,8 +44,8 @@ type App struct {
 	MM      *models.Manager
 	Preview *capture.Previewer // the picture of the source, before recording
 	Prefs   *settings.Service  // what the window itself remembers
-	// DataPath is the database file in use, and MoveData copies it into a
-	// folder that the next start uses (storage.MoveData), returning its path.
+	// DataPath is the database file in use, and MoveData switches it to a
+	// new folder, returning its path.
 	DataPath     string
 	MoveData     func(dir string) (string, error)
 	CheckUpdates func() // opens the MyGo updater check dialog when built with updates
@@ -90,7 +90,7 @@ type App struct {
 	subPrefWrite   sync.Mutex
 	subPrefPending map[string]string
 	// Storage (Settings ▸ General and ▸ Transcription): the folder being
-	// moved and how far, where the database was moved to (a restart away),
+	// moved and how far, where the database was moved to,
 	// whether subtitles are saved with their video, and the model whose
 	// Delete awaits its confirm.
 	storageBusy     string // "recordings", "models" or "data" while one moves

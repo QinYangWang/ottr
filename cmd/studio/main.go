@@ -96,10 +96,11 @@ func main() {
 		// The database is in dir unless it was moved (Settings ▸ General);
 		// the start on a moved one deletes the file it was moved from.
 		dbPath := storage.DatabasePath(dir)
-		db, err := storage.Open(dbPath)
+		data, err := storage.OpenDatabase(dbPath)
 		if err != nil {
 			log.Fatalf("open database: %v", err)
 		}
+		db := data.DB
 		if err := storage.AfterStart(dir, dbPath); err != nil {
 			log.Printf("delete the database a move left behind: %v", err)
 		}
@@ -115,7 +116,7 @@ func main() {
 			rec.Dir = chosen
 		}
 		app.DataPath = dbPath
-		app.MoveData = func(to string) (string, error) { return storage.MoveData(db, dir, dbPath, to) }
+		app.MoveData = func(to string) (string, error) { return data.MoveData(dir, to) }
 
 		// The look chosen last, before the window exists, so that it starts in
 		// it.

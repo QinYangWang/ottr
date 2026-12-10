@@ -55,13 +55,13 @@ func (a *App) storageGroup(c *ui.Context, t *ui.Theme) {
 					}
 				})
 			if a.DataPath != "" {
-				kit.GroupPathRow(c, t, false, a.tr("App data"), a.tr("The database moves to the new folder; Ottr restarts to use it."), func() {
+				kit.GroupPathRow(c, t, false, a.tr("App data"), a.tr("Ottr uses the new folder as soon as the database moves."), func() {
 					a.storagePath(c, t, filepath.Dir(a.DataPath))
 				}, func() {
 					move := kit.Button(c, t, kit.Secondary, nil, a.tr("Move"), false).Label(a.tr("Move the app data"))
 					switch {
 					case a.dataMovedTo != "":
-						move.Disabled(true).Tooltip(a.tr("Restart Ottr to finish the move."))
+						move.Disabled(true).Tooltip(a.tr("Restart Ottr before moving app data again."))
 					case busy:
 						move.Disabled(true).Tooltip(a.tr("Another folder is moving."))
 					}
@@ -74,8 +74,8 @@ func (a *App) storageGroup(c *ui.Context, t *ui.Theme) {
 				a.storageProgressRow(c, t)
 			}
 			if a.dataMovedTo != "" {
-				kit.GroupRow(c, t, false, a.trf("The app data is copied to %s.", filepath.Dir(a.dataMovedTo)),
-					a.tr("Ottr uses it, and deletes the old copy, from its next start."), func() {
+				kit.GroupRow(c, t, false, a.trf("App data moved to %s.", filepath.Dir(a.dataMovedTo)),
+					a.tr("Ottr deletes the old copy on its next start."), func() {
 						if kit.Button(c, t, kit.Primary, nil, a.tr("Restart now"), false).Clicked() && a.win != nil {
 							mygo.App.Relaunch()
 						}
@@ -177,8 +177,8 @@ func (a *App) setSubtitlesWithVideo(on bool) {
 	}
 }
 
-// moveData copies the database into dir, which the next start uses; once
-// it is copied, another move waits for that start.
+// moveData switches to the database in dir. Another move waits until the
+// next start cleans up the old file.
 func (a *App) moveData(dir string) {
 	if a.MoveData == nil || a.storageBusy != "" || a.dataMovedTo != "" {
 		return
@@ -188,7 +188,11 @@ func (a *App) moveData(dir string) {
 		var err error
 		to, err = a.MoveData(dir)
 		return err
-	}, func() { a.dataMovedTo = to })
+	}, func() {
+		if to != a.DataPath {
+			a.DataPath, a.dataMovedTo = to, to
+		}
+	})
 }
 
 // moveModels makes dir the models folder, moving the models there.

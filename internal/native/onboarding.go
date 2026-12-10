@@ -372,14 +372,14 @@ func (a *App) onboardStorageStep(c *ui.Context, t *ui.Theme) {
 	kit.Group(c, t, func() {
 		if a.DataPath != "" {
 			kit.GroupPathRow(c.Key("onboard-data-dir"), t, first, a.tr("App data"),
-				a.tr("The database moves to the new folder; Ottr restarts to use it."),
+				a.tr("Ottr uses the new folder as soon as the database moves."),
 				func() {
 					a.storagePath(c, t, filepath.Dir(a.DataPath))
 				}, func() {
 					move := kit.Button(c, t, kit.Secondary, nil, a.tr("Move"), false).Label(a.tr("Move the app data"))
 					switch {
 					case a.dataMovedTo != "":
-						move.Disabled(true).Tooltip(a.tr("Restart Ottr to finish the move."))
+						move.Disabled(true).Tooltip(a.tr("Restart Ottr before moving app data again."))
 					case busy:
 						move.Disabled(true).Tooltip(a.tr("Another folder is moving."))
 					}
@@ -432,8 +432,8 @@ func (a *App) onboardStorageStep(c *ui.Context, t *ui.Theme) {
 			a.storageProgressRow(c, t)
 		}
 		if a.dataMovedTo != "" {
-			kit.GroupRow(c, t, false, a.trf("The app data is copied to %s.", filepath.Dir(a.dataMovedTo)),
-				a.tr("Ottr uses it, and deletes the old copy, from its next start."), func() {
+			kit.GroupRow(c, t, false, a.trf("App data moved to %s.", filepath.Dir(a.dataMovedTo)),
+				a.tr("Ottr deletes the old copy on its next start."), func() {
 					if kit.Button(c, t, kit.Primary, nil, a.tr("Restart now"), false).Clicked() && a.win != nil {
 						mygo.App.Relaunch()
 					}
