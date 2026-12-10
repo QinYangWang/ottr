@@ -36,7 +36,7 @@
 
 - **硬件加速录屏与会议捕获**：Windows 端采用 WGC + Direct3D 11 零拷贝 H.264 Media Foundation 编码；macOS 端采用 ScreenCaptureKit + VideoToolbox 硬件编码。支持动态刷新新打开的会议窗口（Teams、Zoom、Slack、飞书/Lark、企业微信、钉钉），并可将录制字幕一键弹出为置顶、不被录制的独立悬浮窗。
 - **纯录音转录工作区（Voice Note）**：无需录屏，打开即录纯 WAV 音频。左侧实时流式转录与波形控制，右侧实时总结与带时间戳重点速记，停止后自动归档至媒体库。
-- **极速本地语音识别**：通过隔离的自启动 `sherpa-onnx` 子进程运行 SenseVoice、FunASR Nano 与 Qwen3-ASR，内置 Silero VAD、GPU 自动探测与空闲自动退出机制，释放内存零残留。
+- **极速本地语音识别**：[CrispASR](https://github.com/CrispStrobe/CrispASR) 使用 GGUF 语音模型实现离线转录和实时字幕。FireRed 语音活动检测（VAD）可跳过离线音频中的静音片段，并在实时讲话停顿时确定字幕分段。转录任务或实时字幕会话结束后，子进程退出并释放内存。
 - **实时双语字幕浮窗**：桌面悬浮字幕支持自定义字号、配色与防误触锁定；默认接入免费 `Index-Translate` 翻译，也支持本地 `llama-server` 模型或任意 OpenAI 兼容接口（OpenAI、Gemini、DeepSeek、OpenRouter、Kimi、智谱 GLM、通义千问、xAI、Mistral、Groq、Ollama 等）。
 - **AI 结构化纪要与全文检索库**：一键生成概览、核心要点、行动项与时间轴章节；SQLite 全文搜索覆盖标题、转录、说话人与纪要，支持导出 SRT、纯文本与 Markdown。
 - **双语原生界面与自动更新**：原生浅色/深色主题与中英双语界面，内置基于 MyGo Updater 的签名自动更新窗口。
@@ -93,7 +93,7 @@
 需要 Go（`go.mod` 指定 Go 1.27.3）及 C 编译器（用于 cgo 构建）：
 
 ```bash
-# 1. 下载对应平台的 sherpa-onnx 运行时
+# 1. 下载对应平台的固定版本 CrispASR 子程序和 FireRed VAD 模型
 go run ./cmd/setup -platform windows/amd64   # 或 darwin/arm64
 
 # 2. 直接运行
@@ -106,3 +106,5 @@ bash scripts/verify.sh
 # 4. 生成确定性浅色模式预览截图
 OTTR_PREVIEW_LIGHT=1 OTTR_PREVIEW=./previews go test ./internal/native -run TestPreview
 ```
+
+`cmd/setup` 从 CrispASR 的固定版本 GitHub Release 下载 `crispasr`（Windows 上为 `crispasr.exe`），从 Hugging Face 下载 `firered-vad.gguf`，并放入 `resources/<os>-<arch>/bin`。此步骤不会安装语音识别模型；请在 Ottr 的 **设置 → 语音转文字** 中下载并选择 GGUF 语音模型。

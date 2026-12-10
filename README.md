@@ -36,7 +36,7 @@ Sitting in a cross-language meeting, watching a foreign talk, or capturing a qui
 
 - **Hardware-accelerated screen & meeting recording**: Windows Graphics Capture (WGC) + Direct3D 11 zero-copy H.264 Media Foundation encoding on Windows; ScreenCaptureKit + VideoToolbox hardware H.264 on macOS. Automatically refreshes newly opened meeting windows (Teams, Zoom, Slack, Feishu/Lark, WeCom, DingTalk) and lets you pop live subtitles out into a floating, recording-excluded window.
 - **Audio-only Voice Note workspace**: Need transcripts and key takeaways without recording video? Switch to **Voice Note** for a focused split-pane workspace with real-time transcription, live waveform, timestamped key-point notes, and pure WAV capture.
-- **Fast local speech recognition**: Isolated self-reexec `sherpa-onnx` worker supporting SenseVoice, FunASR Nano, and Qwen3-ASR with Silero VAD, GPU auto-detection (CPU fallback), speaker diarization, and automatic idle exit so RAM returns to your OS.
+- **Fast local speech recognition**: [CrispASR](https://github.com/CrispStrobe/CrispASR) runs offline transcription and live captions using GGUF speech models. FireRed voice activity detection (VAD) helps skip silence in offline jobs and finalize live captions during pauses. The sidecar exits when the job or live session ends, releasing its memory.
 - **Live bilingual subtitles**: Floating desktop overlay with customizable typography, colors, and click-through lock — powered by free default translation (`Index-Translate`), local `llama-server` models, or any OpenAI-compatible API (OpenAI, Gemini, DeepSeek, OpenRouter, Kimi, Zhipu GLM, Qwen, xAI, Mistral, Groq, Ollama).
 - **Structured AI summaries & searchable library**: Generate overviews, key points, action items, and timestamped chapters with one click. Search across titles, transcripts, speakers, and summaries in SQLite, and export to SRT, plain text, or Markdown.
 - **Bilingual native UI & auto-updates**: Light and dark themes in English and Simplified Chinese, with signed Sparkle-style self-updates via MyGo Updater.
@@ -90,7 +90,6 @@ Download the latest installer from [GitHub Releases](https://github.com/QinYangW
 | --- | --- | --- |
 | Idle (empty library) | ~67 MB Working Set / 0% CPU | ~41 MB Physical footprint / 0% CPU |
 | 4K 30 fps hardware recording | 30.0 fps, ~1.5% CPU, ~369 MB peak (drops to ~202 MB on stop) | VideoToolbox hardware H.264, ~78 MB footprint |
-| 2-hour offline transcription (SenseVoice int8) | ~61 s (~119× real-time), main process ~27 MB, isolated worker exits after idle | Isolated worker exits after idle |
 
 ## Privacy
 
@@ -103,7 +102,7 @@ Download the latest installer from [GitHub Releases](https://github.com/QinYangW
 Requires Go (`go.mod` specifies Go 1.27.3) and a C compiler for cgo builds.
 
 ```bash
-# 1. Fetch the pinned sherpa-onnx runtime for your platform
+# 1. Fetch the pinned CrispASR sidecar and FireRed VAD model for your platform
 go run ./cmd/setup -platform windows/amd64   # or darwin/arm64
 
 # 2. Run directly
@@ -117,12 +116,14 @@ bash scripts/verify.sh
 OTTR_PREVIEW_LIGHT=1 OTTR_PREVIEW=./previews go test ./internal/native -run TestPreview
 ```
 
+`cmd/setup` downloads `crispasr` (`crispasr.exe` on Windows) from the pinned CrispASR GitHub release and `firered-vad.gguf` from Hugging Face into `resources/<os>-<arch>/bin`. This does not install a speech recognition model; download and select a GGUF speech model in Ottr's **Settings → Speech**.
+
 ### Architecture
 
 - **`cmd/studio`**: Native desktop entry point, updater registration, and composition root.
 - **`internal/native`**: Native MyGo UI, pages, `kit/` design system, playback stage, and EN/ZH i18n.
 - **`internal/capture` & `internal/media`**: Platform capture (WGC/WASAPI on Windows; ScreenCaptureKit/AVFoundation on macOS), pure WAV audio recorder, hardware H.264/AAC encoding, and in-process fragmented MP4 muxing.
-- **`internal/asr` & `internal/models`**: Runtime-loaded `sherpa-onnx` cgo shim, isolated self-reexec worker pool, streaming PCM pipeline, Silero VAD segmentation, and speaker diarization.
+- **`internal/asr` & `internal/models`**: CrispASR subprocesses for offline jobs and live PCM streaming, FireRed VAD, and GGUF speech model discovery, download, and selection.
 - **`internal/library`, `internal/storage`, `internal/translate`, `internal/summary`, `internal/providers`**: SQLite persistence (`migrations/`), translation, structured summaries, and AI provider catalog.
 - **`site/`**: Static landing page deployed automatically to GitHub Pages.
-- **`docs/adr/`**: Architecture Decision Records (`ADR-0001` through `ADR-0004`).
+- **`docs/adr/`**: Architecture Decision Records, including the [CrispASR sidecar design](docs/adr/ADR-0005-add-crispasr-http-sidecar-engine.md).
