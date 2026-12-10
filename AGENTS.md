@@ -1,6 +1,6 @@
 # Ottr
 
-Local-first screen recorder in Go (MyGo native UI, SQLite, in-process media, isolated sherpa-onnx worker).
+Local-first screen recorder in Go (MyGo native UI, SQLite, in-process media, isolated CrispASR sidecar).
 Architectural invariants (layer imports, cgo confinement, i18n completeness, no `os/exec` media, no static sherpa link, no webview, no ad-hoc prints, no `%APPDATA%` in tests, no ignored `time.Parse` errors) are enforced automatically by `internal/arch_test.go` and `scripts/verify.sh`.
 
 ## Commands
