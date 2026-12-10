@@ -1,0 +1,96 @@
+---
+import CtaButton from "@/components/ui/CtaButton.astro";
+import { copy, type CopyKey } from "@/copy";
+import "@/styles/global.css";
+
+interface Props {
+  title?: string;
+  description?: string;
+  home?: boolean;
+}
+
+const {
+  title = "Ottr — Local-first screen recorder & live subtitles",
+  description = "Ottr records your screen and audio locally with offline transcription, live bilingual subtitles, and AI summaries on macOS and Windows.",
+  home = false,
+} = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, "") + "/";
+const privacy = base + "privacy.html";
+const github = "https://github.com/QinYangWang/ottr";
+const canonical = new URL(home ? base : privacy, Astro.site);
+const nav: [CopyKey, string][] = [
+  ["nav_demo", base + "#demo"],
+  ["nav_features", base + "#features"],
+  ["nav_faq", base + "#faq"],
+  ["nav_privacy", privacy],
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" type="image/png" href={base + "assets/icon.png"} />
+    <link rel="canonical" href={canonical} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={new URL(base + "assets/playback-hero-small.webp", Astro.site)} />
+  </head>
+  <body>
+    <a class="skip-link" href="#content" data-i18n="skip_content">{copy.en.skip_content}</a>
+    <header class:list={["site-header fixed inset-x-0 top-0 z-50", home && "overlay on-night"]}>
+      <div class="shell-wide relative flex h-(--header-h) items-center justify-between gap-3">
+        <a href={base} class="flex shrink-0 items-center gap-2 font-semibold">
+          <img src={base + "assets/icon.png"} width="30" height="30" alt="" class="rounded-[0.5rem]" />
+          <span>Ottr</span>
+        </a>
+        <nav class="absolute left-1/2 hidden -translate-x-1/2 md:block" aria-label="Main">
+          <ul class="flex items-center gap-5 text-sm">
+            {nav.map(([key, href]) => <li><a href={href} class="link" data-i18n={key} aria-current={!home && key === "nav_privacy" ? "page" : undefined}>{copy.en[key]}</a></li>)}
+          </ul>
+        </nav>
+        <div class="flex items-center gap-2">
+          <button id="lang-toggle" type="button" class="language mono-label">中文</button>
+          <CtaButton id="nav-download" href={home ? "#downloads" : base + "#downloads"} label={copy.en.nav_download} labelKey="nav_download" size="sm" tone="light" />
+        </div>
+      </div>
+    </header>
+    <main id="content" class:list={[!home && "pt-(--header-h)"]}>
+      <slot />
+    </main>
+    <footer class="border-t border-line bg-wash">
+      <div class="shell flex flex-wrap justify-between gap-4 py-8 text-sm text-ink-soft">
+        <span>© 2026 Ottr</span>
+        <div class="flex flex-wrap gap-5">
+          <a class="link" href={privacy} data-i18n="nav_privacy">{copy.en.nav_privacy}</a>
+          <a class="link" href={github + "/releases"} target="_blank" rel="noopener">Releases</a>
+          <a class="link" href={github} target="_blank" rel="noopener">GitHub</a>
+        </div>
+      </div>
+    </footer>
+    <script>
+      import { initSite } from "@/site";
+      initSite();
+    </script>
+  </body>
+</html>
+
+<style>
+  .site-header {
+    background: color-mix(in srgb, var(--night) 93%, transparent);
+    color: white;
+    backdrop-filter: blur(12px);
+  }
+  .site-header.overlay:not(.is-scrolled) { background: transparent; backdrop-filter: none; }
+  .site-header :focus-visible { outline-color: white; }
+  .language {
+    min-height: 2rem;
+    padding-inline: 0.7rem;
+    border: 1px solid rgb(255 255 255 / 45%);
+    border-radius: 0.65rem;
+  }
+</style>

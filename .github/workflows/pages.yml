@@ -24,17 +24,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Assemble static site
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Build Astro site
+        working-directory: site
         run: |
-          mkdir -p _site/assets
-          cp -r site/* _site/
-          cp docs/assets/*.png docs/assets/*.gif _site/assets/
-          cp internal/native/icon.png _site/assets/icon.png
-          touch _site/.nojekyll
+          npm ci
+          npm run check
+          npm run build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: _site
+          path: site/dist
 
   deploy:
     environment:
