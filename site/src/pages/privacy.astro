@@ -1,0 +1,65 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import { copy } from "@/copy";
+---
+
+<BaseLayout title="Privacy Policy" description="Ottr privacy policy: local-first recordings, offline transcription, zero telemetry.">
+  <div class="shell section max-w-3xl">
+  <article class="doc-card" id="doc-en">
+    <h1>Privacy policy</h1>
+    <div class="updated">Last updated: December 2026</div>
+    <p>Ottr is a local-first desktop application for screen recording, offline speech recognition, live subtitles, and transcript organization. We do not operate user accounts, cloud storage, or analytics servers.</p>
+    <h2>1. Local data storage</h2>
+    <p>All screen recordings, audio files, transcripts, translations, summaries, and SQLite databases are stored exclusively on your device in folders you control.</p>
+    <h2>2. Offline speech recognition and translation</h2>
+    <p>Speech recognition (CrispASR) and local translation models (HY-MT3, Index-Translate) run entirely on your machine. Downloaded model files remain local and audio never leaves your computer during offline processing.</p>
+    <h2>3. Optional network requests</h2>
+    <ul>
+      <li>Downloading speech recognition or translation model files from public repositories.</li>
+      <li>Checking GitHub Releases for signed application updates.</li>
+      <li>Sending transcript text to a third-party OpenAI-compatible AI provider only if you explicitly enter an API endpoint and key in Settings.</li>
+    </ul>
+    <h2>4. System permissions</h2>
+    <p>Ottr requests Screen Recording and Microphone permissions solely to capture displays, windows, system audio, and voice input when you start a recording or live subtitles session.</p>
+    <h2>5. Zero telemetry</h2>
+    <p>Ottr collects no crash telemetry, usage analytics, advertising identifiers, or personal information.</p>
+    <h2>6. Contact</h2>
+    <p>Questions about this privacy policy can be filed at <a href="https://github.com/QinYangWang/ottr/issues" target="_blank" rel="noopener">github.com/QinYangWang/ottr/issues</a>.</p>
+  </article>
+
+  <article class="doc-card" id="doc-zh" lang="zh-CN" hidden>
+    <h1>隐私政策</h1>
+    <div class="updated">最后更新：2026 年 12 月</div>
+    <p>Ottr 是一款本地优先的桌面应用，提供屏幕录制、离线语音识别、实时双语字幕与本地转录整理功能。我们不提供账号体系、云端存储，也不运行任何统计或遥测服务器。</p>
+    <h2>1. 本地数据存储</h2>
+    <p>所有录屏视频、音频文件、转录文本、译文、总结以及 SQLite 数据库均仅保存在你本机指定的目录中，由你完全掌控。</p>
+    <h2>2. 离线语音识别与本地翻译</h2>
+    <p>语音识别（CrispASR）与本地翻译模型（HY-MT3、Index-Translate）完全在你的设备本地运行，离线处理过程中音视频数据不会离开本机。</p>
+    <h2>3. 可选网络请求</h2>
+    <ul>
+      <li>你主动点击下载离线语音识别或本地翻译模型文件时。</li>
+      <li>检查 GitHub Releases 的签名应用更新时。</li>
+      <li>仅当你主动在设置中填写第三方 OpenAI 兼容接口地址与 API Key 并发起在线翻译或 AI 总结时，才会向你配置的服务商发送对应文本。</li>
+    </ul>
+    <h2>4. 系统权限说明</h2>
+    <p>Ottr 仅在你主动开启录屏、语音笔记或实时字幕时使用屏幕录制、系统音频与麦克风权限，不会在后台静默采集。</p>
+    <h2>5. 零遥测声明</h2>
+    <p>Ottr 不收集任何使用统计、设备标识、崩溃日志或个人信息。</p>
+    <h2>6. 联系方式</h2>
+    <p>如对本隐私政策有任何疑问，请在 <a href="https://github.com/QinYangWang/ottr/issues" target="_blank" rel="noopener">github.com/QinYangWang/ottr/issues</a> 提交反馈。</p>
+  </article>
+  <a class="link mt-8 inline-block" href={import.meta.env.BASE_URL} data-i18n="back_home">{copy.en.back_home}</a>
+  </div>
+</BaseLayout>
+
+<style>
+  .doc-card h1 {
+    font-size: var(--text-display-md);
+    line-height: 1.1;
+  }
+  .doc-card h2 { margin-top: 1.8rem; font-size: 1.15rem; font-weight: 500; }
+  .doc-card p, .doc-card ul { margin-top: 0.5rem; color: var(--ink-soft); }
+  .doc-card ul { list-style: disc; padding-inline-start: 1.25rem; }
+  .doc-card a { text-decoration: underline; overflow-wrap: anywhere; }
+  .updated { margin-block: 0.75rem 1.5rem; color: var(--muted); font-family: var(--font-mono); font-size: 0.85rem; }
+</style>

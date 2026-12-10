@@ -1,0 +1,81 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import CtaButton from "@/components/ui/CtaButton.astro";
+import Icon from "@/components/ui/Icon.astro";
+import Hero from "@/sections/Hero.astro";
+import Product from "@/sections/Product.astro";
+import { copy } from "@/copy";
+
+const stats = [
+  ["100%", "stat_local"],
+  ["102", "stat_langs"],
+  ["0", "stat_telemetry"],
+  ["2", "stat_platforms"],
+] as const;
+const features = [
+  ["f1_t", "f1_d"], ["f2_t", "f2_d"], ["f3_t", "f3_d"],
+  ["f4_t", "f4_d"], ["f5_t", "f5_d"], ["f6_t", "f6_d"],
+] as const;
+const questions = [["q1", "a1"], ["q2", "a2"], ["q3", "a3"]] as const;
+const github = "https://github.com/QinYangWang/ottr";
+---
+
+<BaseLayout home>
+  <Hero />
+  <Product />
+  <div class="shell">
+    <dl class="grid grid-cols-2 divide-line overflow-hidden rounded-card border border-line bg-wash md:grid-cols-4 md:divide-x">
+      {stats.map(([number, label]) => (
+        <div class="px-4 py-5 sm:px-6">
+          <dt class="mt-2 text-sm text-ink-soft" data-i18n={label}>{copy.en[label]}</dt>
+          <dd class="tabular text-display-md">{number}</dd>
+        </div>
+      ))}
+    </dl>
+  </div>
+
+  <section id="features" class="shell section" aria-labelledby="features-title">
+    <p class="mono-label mb-3 text-accent" data-i18n="feat_eyebrow">{copy.en.feat_eyebrow}</p>
+    <h2 id="features-title" class="max-w-2xl text-display-md" data-i18n="feat_title">{copy.en.feat_title}</h2>
+    <div class="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {features.map(([title, description], index) => (
+        <article class="rounded-card bg-wash p-6">
+          <span class="mono-label text-accent">{String(index + 1).padStart(2, "0")}</span>
+          <h3 class="mt-3 text-title" data-i18n={title}>{copy.en[title]}</h3>
+          <p class="mt-2 text-sm text-ink-soft" data-i18n={description}>{copy.en[description]}</p>
+        </article>
+      ))}
+    </div>
+  </section>
+
+  <section id="faq" class="shell section grid gap-8 pt-0 md:grid-cols-[1fr_2fr] md:gap-16" aria-labelledby="faq-title">
+    <div>
+      <p class="mono-label mb-3 text-accent">FAQ</p>
+      <h2 id="faq-title" class="text-display-md" data-i18n="faq_title">{copy.en.faq_title}</h2>
+    </div>
+    <div class="divide-y divide-line border-y border-line">
+      {questions.map(([question, answer], index) => (
+        <details class="group" name="faq" open={index === 0}>
+          <summary class="flex list-none items-center justify-between gap-6 py-5 text-[1.0625rem] [&::-webkit-details-marker]:hidden">
+            <span data-i18n={question}>{copy.en[question]}</span>
+            <span class="grid size-7 shrink-0 place-items-center rounded-full bg-wash transition-transform group-open:rotate-45">
+              <Icon name="plus" class="size-3.5" stroke={2} />
+            </span>
+          </summary>
+          <p class="max-w-xl pb-6 text-ink-soft" data-i18n={answer}>{copy.en[answer]}</p>
+        </details>
+      ))}
+    </div>
+  </section>
+
+  <section class="dusk grain relative isolate overflow-hidden px-(--gutter) py-20 text-center text-white sm:py-28" aria-labelledby="closing-title">
+    <div class="relative z-10">
+      <h2 id="closing-title" class="mx-auto max-w-2xl text-display-lg" data-i18n="close_title">{copy.en.close_title}</h2>
+      <p class="mx-auto mt-5 max-w-lg text-lead text-white/85" data-i18n="close_desc">{copy.en.close_desc}</p>
+      <div class="mt-8 flex flex-wrap justify-center gap-2">
+        <CtaButton href={github + "/releases"} label={copy.en.close_btn} labelKey="close_btn" tone="light" target="_blank" rel="noopener" />
+        <CtaButton href={github} label="GitHub" tone="light" target="_blank" rel="noopener" />
+      </div>
+    </div>
+  </section>
+</BaseLayout>

@@ -1,0 +1,52 @@
+---
+import CtaButton from "@/components/ui/CtaButton.astro";
+import { copy } from "@/copy";
+
+const channels = [
+  { key: "stable", label: "release_stable", fallback: "/latest" },
+  { key: "nightly", label: "release_nightly", fallback: "?q=nightly-v" },
+] as const;
+const platforms = [
+  ["arm", "dl_mac_arm64"],
+  ["intel", "dl_mac_amd64"],
+  ["windows", "dl_win_ready"],
+] as const;
+const releases = "https://github.com/QinYangWang/ottr/releases";
+---
+
+<div id="downloads" data-tabs>
+  <div class="flex flex-wrap gap-1.5" role="tablist" aria-label={copy.en.release_channels} data-i18n-label="release_channels">
+    {channels.map(({ key, label }, index) => (
+      <button type="button" id={key + "-channel"} role="tab" aria-selected={index === 0} aria-controls={key + "-downloads"} tabindex={index === 0 ? 0 : -1} data-tab data-i18n={label} class="release-tab">
+        {copy.en[label]}
+      </button>
+    ))}
+  </div>
+
+  {channels.map(({ key, fallback }, index) => (
+    <section id={key + "-downloads"} data-channel={key} data-panel role="tabpanel" aria-labelledby={key + "-channel"} tabindex="0" hidden={index !== 0} class="pt-3">
+      <p class="mono-label mb-2 text-white/85" data-release-status aria-live="polite"></p>
+      <div class="flex flex-wrap gap-2">
+        {platforms.map(([id, label]) => (
+          <CtaButton href={releases + fallback} label={copy.en[label]} labelKey={label} tone="light" size="sm" data-platform={id} target="_blank" rel="noopener" hidden />
+        ))}
+        <CtaButton href={releases + fallback} label={copy.en.dl_view_release} labelKey="dl_view_release" tone="light" size="sm" data-release-link target="_blank" rel="noopener" />
+      </div>
+    </section>
+  ))}
+</div>
+
+<style>
+  .release-tab {
+    padding: 0.35rem 0.8rem;
+    border: 1px solid rgb(255 255 255 / 55%);
+    border-radius: 0.65rem;
+    font-size: 0.875rem;
+  }
+  .release-tab[aria-selected="true"] {
+    border-color: white;
+    background: white;
+    color: var(--night);
+    font-weight: 600;
+  }
+</style>
