@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "vadivam": {
-      "url": "https://vadivam.praveenjuge.com/mcp",
-      "transport": "http"
-    }
-  }
-}
