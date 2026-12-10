@@ -42,7 +42,7 @@ const nav: [CopyKey, string][] = [
   </head>
   <body>
     <a class="skip-link" href="#content" data-i18n="skip_content">{copy.en.skip_content}</a>
-    <header class:list={["site-header fixed inset-x-0 top-0 z-50", home && "overlay on-night"]}>
+    <header class:list={["site-header fixed inset-x-0 top-0 z-50", home && "overlay"]}>
       <div class="shell-wide relative flex h-(--header-h) items-center justify-between gap-3">
         <a href={base} class="flex shrink-0 items-center gap-2 font-semibold">
           <img src={base + "assets/icon.png"} width="30" height="30" alt="" class="rounded-[0.5rem]" />
@@ -81,16 +81,15 @@ const nav: [CopyKey, string][] = [
 
 <style>
   .site-header {
-    background: color-mix(in srgb, var(--night) 93%, transparent);
-    color: white;
+    background: color-mix(in srgb, var(--page) 93%, transparent);
+    color: var(--ink);
     backdrop-filter: blur(12px);
   }
   .site-header.overlay:not(.is-scrolled) { background: transparent; backdrop-filter: none; }
-  .site-header :focus-visible { outline-color: white; }
   .language {
     min-height: 2rem;
     padding-inline: 0.7rem;
-    border: 1px solid rgb(255 255 255 / 45%);
+    border: 1px solid var(--ink-soft);
     border-radius: 0.65rem;
   }
 </style>

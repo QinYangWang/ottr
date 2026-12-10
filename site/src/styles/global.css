@@ -334,18 +334,17 @@
     mix-blend-mode: multiply;
   }
 
-  /* Page gradients: dark dusk under white text, light dawn under dark text. */
-  .dusk {
-    background: linear-gradient(
-      180deg,
-      #110d27 0%,
-      #1d1647 30%,
-      #33246a 55%,
-      #5d3f8e 74%,
-      #a36a9c 88%,
-      #e9997f 100%
-    );
-    color: #fff;
+  .sky-band {
+    background:
+      radial-gradient(54rem 24rem at 14% 20%, rgb(255 255 255 / 82%), transparent 68%),
+      radial-gradient(46rem 22rem at 86% 16%, rgb(255 255 255 / 72%), transparent 66%),
+      radial-gradient(38rem 18rem at 52% 46%, rgb(255 255 255 / 58%), transparent 70%),
+      linear-gradient(180deg, #67bfff 0%, #9fd8ff 36%, #d5eeff 70%, #f4faff 100%);
+    color: var(--ink);
+  }
+
+  .sky-band.grain::after {
+    opacity: 0.055;
   }
 
   .dawn {
