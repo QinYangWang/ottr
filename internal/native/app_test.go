@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"image"
 	"io"
 	"io/fs"
 	"net/http"
@@ -203,13 +204,15 @@ func TestWindowShowsTranscript(t *testing.T) {
 }
 
 func TestPlaybackSliderSeeksOnRelease(t *testing.T) {
-	video, _ := recordClip(t, 320, 240, 30, 5)
 	a, id := newTestApp(t)
 	m, _ := a.byID(id)
-	m.Path, m.Width, m.Height, m.DurationMs = video, 640, 360, 10000
+	m.Width, m.Height, m.DurationMs = 640, 360, 10000
 	a.media[0] = m
 	a.openDetail(id)
-	tt := ui.NewTester(a.view, 1100, 720)
+	t.Cleanup(a.closePlayback)
+	a.posterID = id
+	// Render without draining background updates so only the seek request is tested.
+	tt := ui.NewTester(func(c *ui.Context) { a.frame(c, a.applyTheme(c)) }, 1100, 720)
 	tt.Frame()
 	// The seek bar lies over the picture, and only while the pointer is there.
 	if _, ok := tt.Find("Playback position"); ok {
@@ -224,7 +227,12 @@ func TestPlaybackSliderSeeksOnRelease(t *testing.T) {
 	}
 	y := slider.Y + slider.H/2
 	tt.Press(slider.X+slider.W*0.2, y)
+	// Simulate ensurePoster completing while the pointer is held down.
+	a.poster = ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 16, 16)))
 	tt.Move(slider.X+slider.W*0.7, y)
+	if !a.playback.seeking || a.playback.offset != 0 {
+		t.Fatalf("drag should not seek before release: seeking=%v offset=%v", a.playback.seeking, a.playback.offset)
+	}
 	tt.Release(slider.X+slider.W*0.7, y)
 	if a.playback.seekSeconds < 6.8 || a.playback.seekSeconds > 7.2 {
 		t.Fatalf("slider value after drag = %v", a.playback.seekSeconds)
@@ -232,7 +240,6 @@ func TestPlaybackSliderSeeksOnRelease(t *testing.T) {
 	if delta := a.playback.offset - 7*time.Second; delta < -100*time.Millisecond || delta > 100*time.Millisecond {
 		t.Fatalf("release did not seek: %v", a.playback.offset)
 	}
-	a.closePlayback()
 }
 
 func TestRenameMedia(t *testing.T) {

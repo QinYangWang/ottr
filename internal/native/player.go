@@ -335,7 +335,7 @@ func (a *App) playerSurface(c *ui.Context, t *ui.Theme, m library.Media, full bo
 			a.fullScreenSubtitleOverlay(c, m, controls)
 		}
 		if controls {
-			ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).Padding(36, 12, 8, 12).Gap(2).
+			ui.Column(c.Key("transport")).Absolute().Left(0).Right(0).Bottom(0).Padding(36, 12, 8, 12).Gap(2).
 				Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.7), 180).Children(func() {
 				a.playbackSeekSlider(c, t, m)
 				a.playbackControls(c, t, m, stage.Bounds().W)
