@@ -1,12 +1,55 @@
 package capture
 
 import (
+	"context"
 	"encoding/binary"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"ottr/internal/library"
+	"ottr/internal/storage"
 )
+
+func TestStopPausedAudioOnlyRecording(t *testing.T) {
+	dir := t.TempDir()
+	db, err := storage.Open(filepath.Join(dir, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	lib := &library.Service{}
+	lib.Open(db)
+	path := filepath.Join(dir, "voice-note.wav")
+	writer, err := newWavWriter(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { writer.Abort() })
+	if err := writer.WritePCM(make([]float32, wavSampleRate/10*wavChannels), 0); err != nil {
+		t.Fatal(err)
+	}
+	_, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	rec := &Recorder{Lib: lib, current: &session{
+		file: path, writer: writer, cancel: cancel, sink: newLiveFeed(nil),
+	}}
+	rec.SetPaused(true)
+	if !rec.State().Paused {
+		t.Fatal("audio recording did not pause")
+	}
+	item, err := rec.Stop()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.ID == 0 || !item.HasAudio || item.HasVideo || item.DurationMs != 100 {
+		t.Fatalf("unexpected saved audio recording: %+v", item)
+	}
+	if rec.State().Recording {
+		t.Fatal("audio recording still active after Stop")
+	}
+}
 
 func TestWavWriterWritesValidRIFFHeaderAndSamples(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "voice-note.wav")

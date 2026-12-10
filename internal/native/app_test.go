@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -992,6 +993,64 @@ func TestOnboardingAsksForAModelOnce(t *testing.T) {
 	tt.Frame()
 	if a.onboarding || !a.onboardLater {
 		t.Errorf("Later left onboarding=%v later=%v", a.onboarding, a.onboardLater)
+	}
+}
+
+func TestWindowsOnboardingChecksMicrophoneAccess(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows microphone settings")
+	}
+	a := &App{onboarding: true}
+	type probe struct {
+		loopback bool
+		id       string
+	}
+	probes := make(chan probe, 2)
+	results := make(chan error, 2)
+	stopped := make(chan struct{}, 1)
+	a.Monitor = func(loopback bool, id string, _ func(float32)) (func(), error) {
+		probes <- probe{loopback, id}
+		if err := <-results; err != nil {
+			return nil, err
+		}
+		return func() { stopped <- struct{}{} }, nil
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.drain()
+		a.frame(c, a.applyTheme(c))
+	}, WideWidth, WideHeight)
+	tt.Frame()
+	before := strings.Join(tt.Texts(), "\n")
+	if a.onboardMic != onboardMicUnchecked || len(probes) != 0 {
+		t.Fatal("onboarding checked the microphone without a click")
+	}
+	if !tt.HasText("Windows may not list every desktop app in microphone settings.") {
+		t.Fatal("missing desktop-app guidance")
+	}
+	results <- errors.New("capture endpoint unavailable")
+	if err := tt.Click("Check microphone"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, tt, "Microphone unavailable")
+	results <- nil
+	if err := tt.Click("Check microphone"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 200 && a.onboardMic != onboardMicReady; i++ {
+		time.Sleep(5 * time.Millisecond)
+		tt.Frame()
+	}
+	after := strings.Join(tt.Texts(), "\n")
+	if a.onboardMic != onboardMicReady || strings.Count(after, "Ready") != strings.Count(before, "Ready")+1 {
+		t.Fatalf("the microphone did not become ready: %q", tt.Texts())
+	}
+	if len(probes) != 2 || len(stopped) != 1 {
+		t.Fatalf("got %d probes and %d stops, want 2 probes and 1 stop", len(probes), len(stopped))
+	}
+	for range 2 {
+		if got := <-probes; got.loopback || got.id != "" {
+			t.Errorf("checked %+v, want the default capture endpoint", got)
+		}
 	}
 }
 
