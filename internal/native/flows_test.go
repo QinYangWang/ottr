@@ -304,6 +304,52 @@ func TestSummaryTab(t *testing.T) {
 	}
 }
 
+func TestRepeatWAVImportSelectsExistingEntryWithoutTranscribingAgain(t *testing.T) {
+	a, otherID := newTestApp(t)
+	path := writeWAV(t, 8000, 500*time.Millisecond)
+	first, err := a.Lib.AddFiles([]string{path})
+	if err != nil || len(first) != 1 || !first[0].Added || !first[0].HasAudio {
+		t.Fatalf("first import: %v, error: %v", first, err)
+	}
+	a.finishImport(first, false, "", "en")
+	id := first[0].ID
+	job, ok := a.Jobs.Latest(id)
+	if !ok || job.Kind != jobs.KindImport {
+		t.Fatalf("first import didn't start a transcription job: %+v", job)
+	}
+
+	sep := string(filepath.Separator)
+	alias := filepath.Dir(path) + sep + "." + sep + filepath.Base(path)
+	for _, input := range []string{path, alias} {
+		a.selectMedia(otherID)
+		again, err := a.Lib.AddFiles([]string{input})
+		if err != nil || len(again) != 1 || again[0].Added || again[0].ID != id || again[0].Path != path {
+			t.Fatalf("repeat import did not reuse media %d: %v, error: %v", id, again, err)
+		}
+		a.finishImport(again, false, "", "en")
+		if a.sel != id {
+			t.Errorf("repeat import selected media %d, want %d", a.sel, id)
+		}
+	}
+
+	count := 0
+	for _, m := range a.media {
+		if m.Path == path {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Errorf("reloaded library has %d entries for the WAV, want 1", count)
+	}
+	drawUntil(t, ui.NewTester(a.view, 1280, 800), "the import job to finish", func() bool {
+		latest, ok := a.Jobs.Latest(id)
+		return ok && !latest.Running()
+	})
+	if latest, ok := a.Jobs.Latest(id); !ok || latest.ID != job.ID {
+		t.Errorf("repeat import ran another job: original ID %d, latest %+v", job.ID, latest)
+	}
+}
+
 func TestRemovingImportKeepsOriginalFile(t *testing.T) {
 	a, _, db := newTestAppDB(t)
 	path := writeWAV(t, 8000, 500*time.Millisecond)
