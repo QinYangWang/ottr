@@ -574,7 +574,9 @@ func (s *session) cause() error {
 func (s *session) cleanup() {
 	stopAudio(s.audio)
 	s.cancel()
-	s.preview.close()
+	if s.preview != nil {
+		s.preview.close()
+	}
 	s.sink.close()
 	// Return the 4K WGC BGRA ring and canvas buffers to the OS promptly once
 	// the recording ends instead of waiting for Go's background scavenger.
