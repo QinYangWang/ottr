@@ -39,7 +39,8 @@ static SCShareableContent *fetch_shareable_content(int *code, char *err, int err
 			return nil;
 		}
 		if (reqErr || !content) {
-			if (code && reqErr && reqErr.code == -3801) {
+			// SCStreamErrorUserDeclined (-3801): Screen Recording is denied in TCC.
+			if (code && reqErr && (reqErr.code == -3801 || !CGPreflightScreenCaptureAccess())) {
 				*code = OTTR_SCK_ERR_PERMISSION;
 			}
 			set_sck_err(err, errlen, reqErr ? reqErr.localizedDescription : @"no shareable content");
@@ -51,11 +52,20 @@ static SCShareableContent *fetch_shareable_content(int *code, char *err, int err
 	return nil;
 }
 
+int ottr_sck_screen_access(void) {
+	return CGPreflightScreenCaptureAccess() ? 1 : 0;
+}
+
+int ottr_sck_request_screen_access(void) {
+	if (CGPreflightScreenCaptureAccess()) return 1;
+	return CGRequestScreenCaptureAccess() ? 1 : 0;
+}
+
 int ottr_sck_list(ottr_sck_source_cb cb, uintptr_t ctx, char *err, int errlen) {
 	@autoreleasepool {
 		int code = 0;
 		SCShareableContent *content = fetch_shareable_content(&code, err, errlen);
-		if (!content) return -1;
+		if (!content) return code ? code : OTTR_SCK_ERR_OTHER;
 		int idx = 0;
 		for (SCDisplay *d in content.displays) {
 			idx++;

@@ -4,6 +4,7 @@ package native
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"strconv"
@@ -161,16 +162,20 @@ type App struct {
 	sources            []capture.Source
 	sourcesRefreshing  bool
 	sourcesRefreshedAt time.Time
-	sourceID           string
-	source             string // the label of sourceID
-	speakers           []capture.AudioDevice
-	microphones        []capture.AudioDevice
-	speaker            capture.AudioDevice // zero ID records no system audio
-	microphone         capture.AudioDevice // zero ID records no microphone
-	speakerWave        audioMonitor
-	micWave            audioMonitor
-	busy               bool
-	previewErr         string
+	// screenGranted caches the OS screen capture permission (macOS TCC) so a
+	// denied app never enumerates sources, which would only fail or re-prompt.
+	screenGranted   bool
+	screenRequested bool
+	sourceID        string
+	source          string // the label of sourceID
+	speakers        []capture.AudioDevice
+	microphones     []capture.AudioDevice
+	speaker         capture.AudioDevice // zero ID records no system audio
+	microphone      capture.AudioDevice // zero ID records no microphone
+	speakerWave     audioMonitor
+	micWave         audioMonitor
+	busy            bool
+	previewErr      string
 
 	// What importing does beyond probing: transcription always, translation
 	// into trLang and a summary only when asked for.
@@ -439,7 +444,10 @@ func (a *App) Begin(win *mygo.Window) {
 	a.reload()
 	a.loadAudioDevices()
 	a.guideToModels()
-	if srcs, err := a.Rec.Sources(); err != nil {
+	a.screenGranted = a.Rec.ScreenAccess()
+	if !a.screenGranted {
+		// Onboarding asks for Screen Recording; enumerating now would fail.
+	} else if srcs, err := a.Rec.Sources(); err != nil {
 		a.setError(err)
 	} else {
 		a.sources = srcs
@@ -896,6 +904,12 @@ func (a *App) byID(id int64) (library.Media, bool) {
 func (a *App) setError(err error) {
 	if err == nil {
 		a.err = ""
+		return
+	}
+	if errors.Is(err, capture.ErrPermission) {
+		a.screenGranted = false
+		a.err = a.tr("Screen recording is not allowed. Turn on Ottr in System Settings › Privacy & Security › Screen Recording, then reopen Ottr.")
+		a.logEvent("error", err.Error())
 		return
 	}
 	a.err = err.Error()
