@@ -1,5 +1,4 @@
-# Builds the Windows app, with the ASR runtime it carries, on a clean runner.
-# The libraries are fetched, never committed: see docs/models.md.
+# Builds desktop apps with their ASR runtime on clean runners.
 name: build
 
 on:
@@ -28,3 +27,35 @@ jobs:
         with:
           name: ottr-windows-amd64
           path: dist/windows-amd64/
+
+  macos-intel:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Fetch the ASR runtime
+        run: go run ./cmd/setup -platform darwin/amd64
+      - name: Build
+        run: go tool mygo build -platform darwin/amd64
+        env:
+          CGO_ENABLED: "1"
+          MACOSX_DEPLOYMENT_TARGET: "13.0"
+      - name: Verify the Intel app and installer
+        shell: bash
+        run: |
+          app=dist/darwin-amd64/Ottr.app
+          bin="$app/Contents/Resources/bin"
+          for binary in "$app/Contents/MacOS/Ottr" "$bin/crispasr" "$bin/libc2pa_c.dylib"; do
+            file "$binary"
+            test "$(lipo -archs "$binary")" = x86_64
+          done
+          test -s "$bin/firered-vad.gguf"
+          "$bin/crispasr" --version
+          hdiutil verify dist/darwin-amd64/*-amd64.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ottr-macos-amd64
+          path: dist/darwin-amd64/*.dmg
+          if-no-files-found: error
