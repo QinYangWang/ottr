@@ -1,7 +1,7 @@
 {
   "name": "Ottr",
   "identifier": "com.ottr.app",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "main": "./cmd/studio",
   "icon": "internal/native/icon.png",
   "updates": {

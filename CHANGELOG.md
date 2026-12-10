@@ -2,6 +2,23 @@
 
 All notable changes to Ottr are documented in this file.
 
+## [0.1.0](https://github.com/QinYangWang/ottr/compare/v0.0.1...v0.1.0) (2026-12-10)
+
+
+### Features
+
+* **release:** package Ottr for Intel Macs ([faf21c2](https://github.com/QinYangWang/ottr/commit/faf21c2b6ceb8ceba3060b929149effe0286dfd1))
+
+
+### Bug Fixes
+
+* **capture,native,sysres:** handle macOS Screen Recording TCC denial and read macOS CPU/memory ([ad35b7d](https://github.com/QinYangWang/ottr/commit/ad35b7d28f003f032b6e456fc5ae7ed90315479c))
+* **library:** keep original files when removing imports ([9546c9b](https://github.com/QinYangWang/ottr/commit/9546c9bb1f3127dfc434ad9dc62803e0ffadbf67))
+* **library:** reuse entries for repeated imports ([3f71f0f](https://github.com/QinYangWang/ottr/commit/3f71f0f3960eab756eb9ba4058a0440fd1911b38))
+* **site:** label release links as fallbacks ([7372ae7](https://github.com/QinYangWang/ottr/commit/7372ae7c81e6ef4f68a02e0fd1b3508ea736fc7e))
+* **storage:** keep edits after moving app data ([e94a206](https://github.com/QinYangWang/ottr/commit/e94a2068ac16c49164367da0e3c309df5def05dd))
+* **transcript:** preserve existing text files on removal ([65d23d3](https://github.com/QinYangWang/ottr/commit/65d23d3c052069ed5674f8fd927098ccb5272787))
+
 ## [0.0.1] - 2026-12-09
 
 ### Highlights
