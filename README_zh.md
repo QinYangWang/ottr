@@ -13,6 +13,7 @@
   <img alt="支持 macOS 与 Windows" src="https://img.shields.io/badge/platform-macOS_%7C_Windows-f4f6fa?labelColor=161b26">
   <img alt="Go 1.27" src="https://img.shields.io/badge/Go-1.27-f4f6fa?logo=go&amp;logoColor=white&amp;labelColor=161b26">
   <a href="https://github.com/egoist/mygo"><img alt="MyGo 0.11.1" src="https://img.shields.io/badge/MyGo-0.11.1-f4f6fa?labelColor=161b26"></a>
+  <a href="https://awesomemygo.dev/apps/ottr"><img alt="已收录于 Awesome MyGo" src="https://awesomemygo.dev/badge.svg"></a>
 </p>
 
 <p align="center">
