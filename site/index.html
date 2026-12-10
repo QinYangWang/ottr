@@ -820,7 +820,7 @@
         hero_lead: "A native desktop screen recorder for macOS and Windows with offline speech recognition, real-time bilingual captions, and private transcripts.",
         dl_mac_soon: "macOS · Coming soon",
         dl_win_soon: "Windows · Coming soon",
-        dl_mac_ready: "Download for macOS",
+        dl_view_release: "View release",
         dl_mac_arm64: "macOS (Apple Silicon)",
         dl_mac_amd64: "macOS (Intel)",
         dl_win_ready: "Download for Windows",
@@ -877,7 +877,7 @@
         hero_lead: "面向 macOS 与 Windows 的原生桌面应用，内置离线语音识别、实时双语字幕与本地可检索转录库。",
         dl_mac_soon: "macOS · 即将到来",
         dl_win_soon: "Windows · 即将到来",
-        dl_mac_ready: "下载 macOS 版",
+        dl_view_release: "查看发布版本",
         dl_mac_arm64: "macOS（Apple Silicon）",
         dl_mac_amd64: "macOS（Intel）",
         dl_win_ready: "下载 Windows 版",
@@ -983,13 +983,14 @@
       const exe = assets.find((a) => /\.exe$/i.test(a.name)) || assets.find((a) => /\.msix/i.test(a.name));
 
       status.textContent = (lang === "zh" ? "最新版本 " : "Latest release ") + tag;
+      macEl.hidden = !armDmg && !!intelDmg;
       macEl.href = armDmg ? armDmg.browser_download_url : latestRelease.html_url;
       intelEl.hidden = !intelDmg;
       if (intelDmg) intelEl.href = intelDmg.browser_download_url;
       winEl.href = exe ? exe.browser_download_url : latestRelease.html_url;
-      macLbl.textContent = (armDmg ? t.dl_mac_arm64 : t.dl_mac_ready) + " (" + tag + ")";
+      macLbl.textContent = (armDmg ? t.dl_mac_arm64 : t.dl_view_release) + " (" + tag + ")";
       intelLbl.textContent = t.dl_mac_amd64 + " (" + tag + ")";
-      winLbl.textContent = t.dl_win_ready + " (" + tag + ")";
+      winLbl.textContent = (exe ? t.dl_win_ready : t.dl_view_release) + " (" + tag + ")";
     }
 
     document.getElementById("lang-toggle").addEventListener("click", () => {
