@@ -5,11 +5,11 @@ import { copy } from "@/copy";
 const assets = import.meta.env.BASE_URL.replace(/\/$/, "") + "/assets/";
 ---
 
-<section class="dusk grain on-night relative isolate overflow-hidden pt-[calc(var(--header-h)+clamp(2.25rem,6vw,5rem))] pb-[clamp(9rem,20vw,17rem)]">
+<section class="sky-band grain relative isolate overflow-hidden pt-[calc(var(--header-h)+clamp(2.25rem,6vw,5rem))] pb-[clamp(9rem,20vw,17rem)]">
   <div class="shell relative z-10">
     <div class="max-w-2xl">
       <h1 class="rise text-display-xl" data-i18n="hero_title">{copy.en.hero_title}</h1>
-      <p class="rise mt-5 max-w-lg text-lead text-white/85" style="--i:1" data-i18n="hero_lead">{copy.en.hero_lead}</p>
+      <p class="rise mt-5 max-w-lg text-lead text-ink-soft" style="--i:1" data-i18n="hero_lead">{copy.en.hero_lead}</p>
       <div class="rise mt-8" style="--i:2">
         <Downloads />
       </div>
