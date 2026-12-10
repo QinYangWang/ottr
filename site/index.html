@@ -186,6 +186,9 @@
       box-shadow: 0 6px 20px rgba(15, 55, 110, 0.1);
       transition: transform 180ms var(--ease-out-expo), box-shadow 180ms ease, background-color 180ms ease;
     }
+    .pill-cta[hidden] {
+      display: none;
+    }
     .pill-cta:hover {
       transform: translateY(-1px);
       box-shadow: 0 10px 26px rgba(15, 55, 110, 0.14);
@@ -644,6 +647,10 @@
               <span id="dl-mac-label" data-i18n="dl_mac_soon">macOS · Coming soon</span>
               <span class="arrow-circle" aria-hidden="true">→</span>
             </a>
+            <a class="pill-cta" id="dl-mac-intel" href="https://github.com/QinYangWang/ottr/releases" target="_blank" rel="noopener" hidden>
+              <span id="dl-mac-intel-label">macOS (Intel)</span>
+              <span class="arrow-circle" aria-hidden="true">→</span>
+            </a>
             <a class="pill-cta is-secondary" id="dl-win" href="https://github.com/QinYangWang/ottr/releases" target="_blank" rel="noopener">
               <span id="dl-win-label" data-i18n="dl_win_soon">Windows · Coming soon</span>
               <span class="arrow-circle" aria-hidden="true">→</span>
@@ -814,6 +821,8 @@
         dl_mac_soon: "macOS · Coming soon",
         dl_win_soon: "Windows · Coming soon",
         dl_mac_ready: "Download for macOS",
+        dl_mac_arm64: "macOS (Apple Silicon)",
+        dl_mac_amd64: "macOS (Intel)",
         dl_win_ready: "Download for Windows",
         hero_chrome: "Ottr — Playback & Transcript",
         badge_top: "Local-first processing",
@@ -869,6 +878,8 @@
         dl_mac_soon: "macOS · 即将到来",
         dl_win_soon: "Windows · 即将到来",
         dl_mac_ready: "下载 macOS 版",
+        dl_mac_arm64: "macOS（Apple Silicon）",
+        dl_mac_amd64: "macOS（Intel）",
         dl_win_ready: "下载 Windows 版",
         hero_chrome: "Ottr — 回放与转录",
         badge_top: "本地优先处理",
@@ -953,8 +964,10 @@
       const t = copy[lang] || copy.en;
       const status = document.getElementById("release-status");
       const macEl = document.getElementById("dl-mac");
+      const intelEl = document.getElementById("dl-mac-intel");
       const winEl = document.getElementById("dl-win");
       const macLbl = document.getElementById("dl-mac-label");
+      const intelLbl = document.getElementById("dl-mac-intel-label");
       const winLbl = document.getElementById("dl-win-label");
 
       if (!latestRelease) {
@@ -965,13 +978,17 @@
       }
       const tag = latestRelease.tag_name || "";
       const assets = latestRelease.assets || [];
-      const dmg = assets.find((a) => /\.dmg$/i.test(a.name));
+      const armDmg = assets.find((a) => /-arm64\.dmg$/i.test(a.name));
+      const intelDmg = assets.find((a) => /-amd64\.dmg$/i.test(a.name));
       const exe = assets.find((a) => /\.exe$/i.test(a.name)) || assets.find((a) => /\.msix/i.test(a.name));
 
       status.textContent = (lang === "zh" ? "最新版本 " : "Latest release ") + tag;
-      macEl.href = dmg ? dmg.browser_download_url : latestRelease.html_url;
+      macEl.href = armDmg ? armDmg.browser_download_url : latestRelease.html_url;
+      intelEl.hidden = !intelDmg;
+      if (intelDmg) intelEl.href = intelDmg.browser_download_url;
       winEl.href = exe ? exe.browser_download_url : latestRelease.html_url;
-      macLbl.textContent = t.dl_mac_ready + " (" + tag + ")";
+      macLbl.textContent = (armDmg ? t.dl_mac_arm64 : t.dl_mac_ready) + " (" + tag + ")";
+      intelLbl.textContent = t.dl_mac_amd64 + " (" + tag + ")";
       winLbl.textContent = t.dl_win_ready + " (" + tag + ")";
     }
 

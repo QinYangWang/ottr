@@ -71,11 +71,16 @@ jobs:
       contents: write
     strategy:
       fail-fast: false
+      # MyGo merges each platform's digests into the same release SHA256SUMS.
+      max-parallel: 1
       matrix:
         include:
-          - name: macOS
+          - name: macOS (Apple Silicon)
             os: macos-latest
             platform: darwin/arm64
+          - name: macOS (Intel)
+            os: macos-15-intel
+            platform: darwin/amd64
           - name: Windows
             os: windows-latest
             platform: windows/amd64
@@ -144,6 +149,7 @@ jobs:
       - name: Build and upload release + updater artifacts
         env:
           CGO_ENABLED: "1"
+          MACOSX_DEPLOYMENT_TARGET: ${{ runner.os == 'macOS' && '13.0' || '' }}
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: go tool mygo build -platform "${{ matrix.platform }}" -upload
@@ -153,11 +159,11 @@ jobs:
         with:
           name: dist-${{ matrix.name }}
           path: |
-            dist/*.dmg
-            dist/*.exe
-            dist/*.tar.gz
-            dist/*.json
-            dist/install.*
+            dist/*/*.dmg
+            dist/*/*.exe
+            dist/*/*.tar.gz
+            dist/*/*.json
+            dist/*/install.*
             dist/SHA256SUMS
           if-no-files-found: ignore
 
