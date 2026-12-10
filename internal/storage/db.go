@@ -2,22 +2,72 @@
 package storage
 
 import (
+	"context"
 	"database/sql"
+	"database/sql/driver"
 	"fmt"
 	"io/fs"
 	"sort"
 	"strings"
+	"sync/atomic"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 
 	"ottr/migrations"
 )
 
+func sqliteConnector(path string) (driver.Connector, error) {
+	return sqlite.NewConnector(path + "?_pragma=journal_mode(wal)&_pragma=foreign_keys(on)")
+}
+
 func Open(path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(wal)&_pragma=foreign_keys(on)")
+	target, err := sqliteConnector(path)
 	if err != nil {
 		return nil, err
 	}
+	return open(target)
+}
+
+// Database keeps a single pool that follows the live database when it moves.
+type Database struct {
+	*sql.DB
+	connector *dbConnector
+}
+
+type dbConnector struct {
+	target atomic.Pointer[dbTarget]
+}
+
+type dbTarget struct {
+	path string
+	driver.Connector
+}
+
+func (c *dbConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	return c.target.Load().Connect(ctx)
+}
+
+func (c *dbConnector) Driver() driver.Driver {
+	return c.target.Load().Driver()
+}
+
+// OpenDatabase opens a database that can later be moved without replacing its pool.
+func OpenDatabase(path string) (*Database, error) {
+	target, err := sqliteConnector(path)
+	if err != nil {
+		return nil, err
+	}
+	c := &dbConnector{}
+	c.target.Store(&dbTarget{path, target})
+	db, err := open(c)
+	if err != nil {
+		return nil, err
+	}
+	return &Database{DB: db, connector: c}, nil
+}
+
+func open(c driver.Connector) (*sql.DB, error) {
+	db := sql.OpenDB(c)
 	// modernc sqlite allows many writers on one connection to interleave
 	// poorly; one connection keeps it serialized.
 	db.SetMaxOpenConns(1)

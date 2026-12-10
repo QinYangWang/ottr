@@ -6,6 +6,81 @@ import (
 	"testing"
 )
 
+func TestMoveDataPreservesEditsBeforeRestart(t *testing.T) {
+	home, dst := t.TempDir(), t.TempDir()
+	from := DatabasePath(home)
+	db, err := OpenDatabase(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err := db.Exec(`INSERT INTO media (name, source, path, created_at) VALUES ('before', 'recording', 'recording.mp4', '2026-01-01')`); err != nil {
+		t.Fatal(err)
+	}
+	to, err := db.MoveData(home, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE media SET name = 'after' WHERE path = 'recording.mp4'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	restartedPath := DatabasePath(home)
+	if restartedPath != to {
+		t.Fatalf("restarted on %s, want %s", restartedPath, to)
+	}
+	restarted, err := Open(restartedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restarted.Close()
+	if err := AfterStart(home, restartedPath); err != nil {
+		t.Fatal(err)
+	}
+	var name string
+	if err := restarted.QueryRow(`SELECT name FROM media WHERE path = 'recording.mp4'`).Scan(&name); err != nil {
+		t.Fatal(err)
+	}
+	_, oldErr := os.Stat(from)
+	if name != "after" || !os.IsNotExist(oldErr) {
+		t.Fatalf("after restart: recording name = %q (want after), old database stat error = %v (want not exist)", name, oldErr)
+	}
+}
+
+func TestMoveDataKeepsSourceOnLocationWriteFailure(t *testing.T) {
+	home, dst := t.TempDir(), t.TempDir()
+	from := DatabasePath(home)
+	db, err := OpenDatabase(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := os.Mkdir(filepath.Join(home, locationFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.MoveData(home, dst); err == nil {
+		t.Fatal("move succeeded without writing the location")
+	}
+	if _, err := os.Stat(filepath.Join(dst, DBName)); !os.IsNotExist(err) {
+		t.Fatalf("destination stat error = %v, want not exist", err)
+	}
+	if _, err := db.Exec(`INSERT INTO settings (key, value) VALUES ('ui_language', 'zh')`); err != nil {
+		t.Fatal(err)
+	}
+	source, err := Open(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	var lang string
+	if err := source.QueryRow(`SELECT value FROM settings WHERE key = 'ui_language'`).Scan(&lang); err != nil || lang != "zh" {
+		t.Fatalf("source setting = %q, %v; want zh", lang, err)
+	}
+}
+
 // Moving the database copies it whole into the new folder, which the next
 // start opens; that start deletes the old file, and a folder holding a
 // database already is refused.
@@ -15,14 +90,14 @@ func TestMoveData(t *testing.T) {
 	if from != filepath.Join(home, DBName) {
 		t.Fatalf("the first start opens %s", from)
 	}
-	db, err := Open(from)
+	db, err := OpenDatabase(from)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO settings (key, value) VALUES ('ui_language', 'zh')`); err != nil {
 		t.Fatal(err)
 	}
-	to, err := MoveData(db, home, from, dst)
+	to, err := db.MoveData(home, dst)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +105,7 @@ func TestMoveData(t *testing.T) {
 	if to != filepath.Join(dst, DBName) || DatabasePath(home) != to {
 		t.Fatalf("moved to %s; the next start opens %s", to, DatabasePath(home))
 	}
-	moved, err := Open(to)
+	moved, err := OpenDatabase(to)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,14 +126,14 @@ func TestMoveData(t *testing.T) {
 	if loc := ReadLocation(home); loc.DataDir != dst || loc.DeleteAfterStart != "" {
 		t.Errorf("the location reads %+v", loc)
 	}
-	if _, err := MoveData(moved, home, to, dst); err != nil {
+	if _, err := moved.MoveData(home, dst); err != nil {
 		t.Errorf("moving to the folder it is in: %v", err)
 	}
 	other := t.TempDir()
 	if err := os.WriteFile(filepath.Join(other, DBName), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := MoveData(moved, home, to, other); err == nil {
+	if _, err := moved.MoveData(home, other); err == nil {
 		t.Error("moved onto another database")
 	}
 }

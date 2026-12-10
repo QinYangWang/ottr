@@ -1,7 +1,9 @@
 package storage
 
 import (
+	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -82,11 +84,19 @@ func AfterStart(home, opened string) error {
 	return writeLocation(home, loc)
 }
 
-// MoveData copies the open database db, which is the file from, into dir as
-// one consistent file (VACUUM INTO), checks the copy, and points home's
-// location file at it. Ottr uses it from its next start, which deletes from.
-// It returns the new database's path.
-func MoveData(db *sql.DB, home, from, dir string) (string, error) {
+// MoveData copies the live database into dir and switches the pool to it.
+// The old file is left in place until startup opens the new one.
+func (db *Database) MoveData(home, dir string) (string, error) {
+	ctx := context.Background()
+	// Hold the pool's only connection so no other operation can use the
+	// source between the snapshot and the cutover.
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer conn.Close()
+
+	from := db.connector.target.Load().path
 	dir = filepath.Clean(dir)
 	to := filepath.Join(dir, DBName)
 	if filepath.Clean(from) == to {
@@ -98,12 +108,23 @@ func MoveData(db *sql.DB, home, from, dir string) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	if _, err := db.Exec(`VACUUM INTO ?`, to); err != nil {
+	if _, err := conn.ExecContext(ctx, `VACUUM INTO ?`, to); err != nil {
 		os.Remove(to)
 		return "", fmt.Errorf("copy the database: %w", err)
 	}
-	if err := check(to); err != nil {
-		os.Remove(to)
+	committed := false
+	defer func() {
+		if !committed {
+			for _, suffix := range []string{"", "-wal", "-shm"} {
+				os.Remove(to + suffix)
+			}
+		}
+	}()
+	target, err := sqliteConnector(to)
+	if err != nil {
+		return "", err
+	}
+	if err := check(target); err != nil {
 		return "", err
 	}
 	loc := ReadLocation(home)
@@ -113,18 +134,19 @@ func MoveData(db *sql.DB, home, from, dir string) (string, error) {
 	}
 	loc.DeleteAfterStart = from
 	if err := writeLocation(home, loc); err != nil {
-		os.Remove(to)
 		return "", err
 	}
+	committed = true
+	db.connector.target.Store(&dbTarget{to, target})
+	// Discard this connection instead of letting the pool hand it to a
+	// waiting operation. Its replacement opens on the destination.
+	_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 	return to, nil
 }
 
 // check opens a copied database and asks SQLite whether it is whole.
-func check(path string) error {
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		return err
-	}
+func check(target driver.Connector) error {
+	db := sql.OpenDB(target)
 	defer db.Close()
 	var result string
 	if err := db.QueryRow(`PRAGMA quick_check`).Scan(&result); err != nil {
