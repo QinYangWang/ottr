@@ -332,6 +332,26 @@ func (s *Service) SetKeys(googleKey, bingKey, bingRegion string) (Settings, erro
 	})
 }
 
+// GetSaved returns the preferred saved translation with subtitles, or the
+// most recently saved one if that language is unavailable.
+func (s *Service) GetSaved(mediaID int64, preferredLang string) (Translation, error) {
+	db, err := s.store()
+	if err != nil {
+		return Translation{}, err
+	}
+	var lang string
+	err = db.QueryRow(`SELECT target_lang FROM translation AS t
+		WHERE media_id = ? AND EXISTS (SELECT 1 FROM translation_segment WHERE translation_id = t.id)
+		ORDER BY (target_lang = ?) DESC, id DESC LIMIT 1`, mediaID, preferredLang).Scan(&lang)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Translation{}, nil
+	}
+	if err != nil {
+		return Translation{}, err
+	}
+	return s.Get(mediaID, lang)
+}
+
 // Get retrieves an existing translation by media ID and target language.
 func (s *Service) Get(mediaID int64, targetLang string) (Translation, error) {
 	db, err := s.store()

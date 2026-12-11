@@ -249,6 +249,7 @@ type App struct {
 	trans             translate.Translation
 	transLang         string
 	transLoading      bool
+	transLookupGen    int
 	showTranslation   bool
 	segSearchOpen     bool
 	defaultLanguage   string
@@ -960,6 +961,9 @@ func (a *App) selectMedia(id int64) {
 	if lang, ok := a.mediaLang[id]; ok {
 		a.lang = lang
 	}
+	if a.Trans != nil && id != 0 {
+		a.loadSavedTranslation(id)
+	}
 }
 
 // closeDetail goes back to the grid, and drops what was loaded for the media.
@@ -984,6 +988,8 @@ func (a *App) forget() {
 	a.trans, a.sum = translate.Translation{}, summary.Summary{}
 	a.transLang, a.segQuery, a.segSearchOpen, a.segHit, a.scrollToSegID = "", "", false, 0, 0
 	a.sumLoading = false
+	a.transLoading = false
+	a.transLookupGen++
 	a.showTranslation = false
 	a.lang = langCode(a.defaultLanguage)
 	a.exportOpen, a.failedOpen, a.trErr = false, false, ""

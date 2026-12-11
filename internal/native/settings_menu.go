@@ -102,10 +102,11 @@ func (a *App) translationMenu(c *ui.Context, t *ui.Theme, m library.Media) {
 			}
 			sub.Separator()
 			for _, l := range langs {
-				on := a.showTranslation && l.code == a.trLang
+				on := a.showTranslation && l.code == a.transLang
 				if kit.MenuChoice(sub, t, l.name, on).Chosen() && !on {
-					if l.code != a.trLang {
-						a.trLang = l.code
+					a.trLang = l.code
+					if l.code != a.transLang {
+						a.transLang = ""
 						a.trans = translate.Translation{}
 					}
 					a.setTranslationVisible(m, true)
