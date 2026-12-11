@@ -289,6 +289,8 @@ type App struct {
 	onboardLater      bool
 	onboardStep       int
 	onboardMic        onboardMicStatus
+	onboardCamChecked bool
+	onboardCamErr     error
 	onboardRequesting bool
 	onboardTransMode  string // "", "offline", or "online" in onboarding step 3
 	onboardASCII      asciiArtState
