@@ -240,3 +240,23 @@ type ScreenAccessor interface {
 	// the app in System Settings; a grant there applies after a relaunch.
 	RequestScreenAccess() bool
 }
+
+type CaptureDevice uint8
+
+const (
+	MicrophoneDevice CaptureDevice = iota
+	CameraDevice
+)
+
+type DeviceAccess uint8
+
+const (
+	DeviceAccessUndetermined DeviceAccess = iota
+	DeviceAccessDenied
+	DeviceAccessGranted
+)
+
+type DeviceAccessor interface {
+	DeviceAccess(CaptureDevice) DeviceAccess
+	RequestDeviceAccess(CaptureDevice)
+}

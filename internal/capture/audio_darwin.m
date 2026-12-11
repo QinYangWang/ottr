@@ -13,6 +13,27 @@
 
 #include "audio_darwin.h"
 
+int ottr_darwin_device_access(int camera) {
+	AVMediaType media = camera ? AVMediaTypeVideo : AVMediaTypeAudio;
+	switch ([AVCaptureDevice authorizationStatusForMediaType:media]) {
+	case AVAuthorizationStatusNotDetermined: return OTTR_DEVICE_UNDETERMINED;
+	case AVAuthorizationStatusAuthorized: return OTTR_DEVICE_GRANTED;
+	default: return OTTR_DEVICE_DENIED;
+	}
+}
+
+void ottr_darwin_request_device_access(int camera) {
+	@autoreleasepool {
+		if (ottr_darwin_device_access(camera) != OTTR_DEVICE_UNDETERMINED) return;
+		AVMediaType media = camera ? AVMediaTypeVideo : AVMediaTypeAudio;
+		dispatch_semaphore_t done = dispatch_semaphore_create(0);
+		[AVCaptureDevice requestAccessForMediaType:media completionHandler:^(BOOL granted) {
+			dispatch_semaphore_signal(done);
+		}];
+		dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+	}
+}
+
 static void set_audio_err(char *buf, int len, const char *msg) {
 	if (!buf || len <= 0)
 		return;
