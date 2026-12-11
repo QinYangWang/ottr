@@ -4,8 +4,8 @@ on:
   push:
     branches: [master, main]
   schedule:
-    - cron: "23 2 * * *" # Nightly
-    - cron: "43 2 * * 1" # Stable, Mondays (UTC)
+    - cron: "23 18 * * *" # Nightly, 02:23 Hong Kong time daily
+    - cron: "43 18 * * 0" # Stable, 02:43 Mondays Hong Kong time (Sunday UTC)
   workflow_dispatch:
     inputs:
       channel:
@@ -16,7 +16,7 @@ on:
         options: [nightly, stable]
 
 concurrency:
-  group: release-${{ github.event_name == 'push' && 'prepare' || inputs.channel || (github.event.schedule == '43 2 * * 1' && 'stable' || 'nightly') }}
+  group: release-${{ github.event_name == 'push' && 'prepare' || inputs.channel || (github.event.schedule == '43 18 * * 0' && 'stable' || 'nightly') }}
   cancel-in-progress: false
 
 permissions:
@@ -45,7 +45,7 @@ jobs:
         name: Resolve an unpublished commit for the channel
         env:
           GH_TOKEN: ${{ github.token }}
-          CHANNEL: ${{ inputs.channel || (github.event.schedule == '43 2 * * 1' && 'stable' || 'nightly') }}
+          CHANNEL: ${{ inputs.channel || (github.event.schedule == '43 18 * * 0' && 'stable' || 'nightly') }}
         run: |
           releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
           version=$(jq -er '.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' mygo.json)
