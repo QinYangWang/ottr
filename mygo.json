@@ -10,7 +10,9 @@
   },
   "macos": {
     "minimumSystemVersion": "13.0",
+    "entitlements": "resources/macos-entitlements.plist",
     "infoPlist": {
+      "NSCameraUsageDescription": "Ottr requests camera access for optional camera overlay recording.",
       "NSMicrophoneUsageDescription": "Ottr uses the microphone to record your voice and generate live subtitles.",
       "NSScreenCaptureUsageDescription": "Ottr uses screen recording to capture your display and system audio."
     }
