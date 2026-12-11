@@ -208,10 +208,17 @@ func (a *App) onboardPermissionsStep(c *ui.Context, t *ui.Theme) {
 			a.tr("Screen recording"), a.tr("Capture your display or a specific meeting window"))
 		// The ScreenCaptureKit loopback stream uses the same permission as screen capture.
 		a.onboardScreenCaptureRow(c.Key("perm-audio"), t, false, iconSpeaker, a.tr("System audio"), speakerDetail)
-		a.onboardDeviceRow(c.Key("perm-mic"), t, iconMic, capture.MicrophoneDevice,
-			a.tr("Microphone"), micDetail, micSettings, micReady)
-		a.onboardDeviceRow(c.Key("perm-camera"), t, barCamera.outline, capture.CameraDevice,
-			a.tr("Camera"), a.tr("Optional · for future camera overlay recording"), permissionSettingsURL("camera"), false)
+		if runtime.GOOS == "windows" && a.Monitor != nil {
+			var allow func()
+			if a.onboardMic == onboardMicUnchecked || a.onboardMic == onboardMicChecking {
+				allow = a.checkOnboardMicrophone
+			}
+			a.onboardPermRow(c.Key("perm-mic"), t, false, iconMic, a.tr("Microphone"), micDetail, micSettings, micReady, allow)
+		} else {
+			a.onboardDeviceRow(c.Key("perm-mic"), t, iconMic, capture.MicrophoneDevice,
+				a.tr("Microphone"), micDetail, micSettings, micReady)
+		}
+		a.onboardCameraRow(c.Key("perm-camera"), t)
 	})
 	if runtime.GOOS == "windows" && a.Monitor != nil {
 		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
@@ -222,7 +229,7 @@ func (a *App) onboardPermissionsStep(c *ui.Context, t *ui.Theme) {
 			if checking {
 				label = a.tr("Checking microphone…")
 			}
-			if kit.Button(c.Key("check-mic"), t, kit.Secondary, nil, label, false).Disabled(checking).Clicked() {
+			if kit.Button(c.Key("check-mic"), t, kit.Secondary, nil, label, false).Disabled(a.onboardRequesting || checking).Clicked() {
 				a.checkOnboardMicrophone()
 			}
 		})
@@ -230,20 +237,46 @@ func (a *App) onboardPermissionsStep(c *ui.Context, t *ui.Theme) {
 }
 
 func (a *App) checkOnboardMicrophone() {
-	if a.onboardMic == onboardMicChecking {
+	if a.onboardRequesting || a.onboardMic == onboardMicChecking {
 		return
 	}
 	a.onboardMic = onboardMicChecking
 	id := a.microphone.ID
-	go func() {
+	a.requestOnboardAccess(func() func() {
 		stop, err := a.Monitor(false, id, func(float32) {})
 		status := onboardMicUnavailable
 		if err == nil {
 			stop()
 			status = onboardMicReady
 		}
-		a.update(func() { a.onboardMic = status })
-	}()
+		return func() { a.onboardMic = status }
+	})
+}
+
+func (a *App) onboardCameraRow(c *ui.Context, t *ui.Theme) {
+	title, detail := a.tr("Camera"), a.tr("Optional · for future camera overlay recording")
+	settingsURL := permissionSettingsURL("camera")
+	if a.Rec != nil {
+		if camera, ok := a.Rec.Backend.(interface{ ProbeCamera() error }); ok {
+			var allow func()
+			if !a.onboardCamChecked {
+				allow = func() { a.checkOnboardCamera(camera.ProbeCamera) }
+			} else if a.onboardCamErr != nil {
+				detail = a.tr("Camera unavailable")
+			}
+			a.onboardPermRow(c, t, false, barCamera.outline, title, detail, settingsURL,
+				a.onboardCamChecked && a.onboardCamErr == nil, allow)
+			return
+		}
+	}
+	a.onboardDeviceRow(c, t, barCamera.outline, capture.CameraDevice, title, detail, settingsURL, false)
+}
+
+func (a *App) checkOnboardCamera(probe func() error) {
+	a.requestOnboardAccess(func() func() {
+		err := probe()
+		return func() { a.onboardCamChecked, a.onboardCamErr = true, err }
+	})
 }
 
 func (a *App) onboardDeviceRow(c *ui.Context, t *ui.Theme, icon *ui.SVG, device capture.CaptureDevice, title, detail, settingsURL string, ready bool) {

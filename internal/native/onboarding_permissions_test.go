@@ -1,6 +1,8 @@
 package native
 
 import (
+	"errors"
+	"runtime"
 	"sync/atomic"
 	"testing"
 
@@ -14,6 +16,50 @@ type onboardingPermissionBackend struct {
 	screenRequests atomic.Int32
 	deviceRequests chan capture.CaptureDevice
 	deviceAccess   [2]atomic.Uint32
+}
+
+type onboardingCameraBackend struct {
+	stubBackend
+	requests atomic.Int32
+	err      error
+}
+
+func (b *onboardingCameraBackend) ProbeCamera() error {
+	b.requests.Add(1)
+	return b.err
+}
+
+func TestOnboardingProbesCameraOnClick(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		text string
+	}{
+		{name: "ready", text: "Ready"},
+		{name: "unavailable", err: errors.New("camera access denied"), text: "Camera unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &onboardingCameraBackend{err: tc.err}
+			a := &App{Rec: &capture.Recorder{Backend: b}}
+			tt := ui.NewTester(func(c *ui.Context) {
+				a.drain()
+				a.onboardCameraRow(c, a.applyTheme(c))
+			}, WideWidth, WideHeight)
+			if b.requests.Load() != 0 {
+				t.Fatal("onboarding opened the camera before a click")
+			}
+			if err := tt.Click("Allow"); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, tt, tc.text)
+			if b.requests.Load() != 1 || tt.HasText("Allow") {
+				t.Fatalf("unexpected camera state after %d requests: %q", b.requests.Load(), tt.Texts())
+			}
+			if runtime.GOOS == "windows" && tc.err != nil && !tt.HasText("Open Settings") {
+				t.Fatalf("missing camera privacy settings action: %q", tt.Texts())
+			}
+		})
+	}
 }
 
 func (b *onboardingPermissionBackend) ScreenAccess() bool { return b.screenRequests.Load() > 0 }
