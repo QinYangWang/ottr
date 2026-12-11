@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
@@ -34,6 +35,7 @@ func main() {
 		debug.SetMemoryLimit(160 << 20)
 	}
 	mygo.App.SetName("Ottr")
+	configureUpdater(mygo.App.Version())
 	mygo.Use(updater.Plugin)
 
 	lib := &library.Service{}
@@ -160,4 +162,10 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func configureUpdater(version string) {
+	version, _, _ = strings.Cut(version, "+")
+	_, prerelease, _ := strings.Cut(version, "-")
+	mygo.Updater.SetPrereleases(strings.HasPrefix(prerelease, "nightly."))
 }
