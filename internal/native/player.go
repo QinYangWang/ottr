@@ -85,10 +85,16 @@ func (a *App) openPlayback(m library.Media) {
 }
 
 func (a *App) seekPlayback(m library.Media, position time.Duration) {
-	if a.playback.loading || m.DurationMs <= 0 {
+	if m.DurationMs <= 0 {
 		return
 	}
 	position = max(0, min(position, time.Duration(m.DurationMs)*time.Millisecond))
+	if a.playback.id == m.ID && a.playback.loading {
+		a.playback.offset = position
+		a.playback.seekSeconds = position.Seconds()
+		a.playback.seeking = false
+		return
+	}
 	if p := a.playback; p.id == m.ID && (p.video != nil || p.audio != nil) {
 		// Both players seek natively and keep their play state.
 		if p.video != nil {
@@ -147,6 +153,7 @@ func (a *App) openPlaybackAt(m library.Media, position time.Duration, resume boo
 				}
 				return
 			}
+			position := a.playback.offset
 			a.playback = playback{id: m.ID, video: video, audio: sound, offset: position, seekSeconds: position.Seconds(), paused: !resume}
 			a.applyVolume() // the level and mute chosen hold for the next media too
 			if video != nil {
