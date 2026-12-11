@@ -52,15 +52,6 @@ static SCShareableContent *fetch_shareable_content(int *code, char *err, int err
 	return nil;
 }
 
-int ottr_sck_screen_access(void) {
-	return CGPreflightScreenCaptureAccess() ? 1 : 0;
-}
-
-int ottr_sck_request_screen_access(void) {
-	if (CGPreflightScreenCaptureAccess()) return 1;
-	return CGRequestScreenCaptureAccess() ? 1 : 0;
-}
-
 int ottr_sck_list(ottr_sck_source_cb cb, uintptr_t ctx, char *err, int errlen) {
 	@autoreleasepool {
 		int code = 0;

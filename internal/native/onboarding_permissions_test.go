@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/egoist/mygo/plugins/permissionflow"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/capture"
@@ -14,8 +15,9 @@ import (
 type onboardingPermissionBackend struct {
 	stubBackend
 	screenRequests atomic.Int32
-	deviceRequests chan capture.CaptureDevice
-	deviceAccess   [2]atomic.Uint32
+	deviceRequests chan permissionflow.Permission
+	deviceAccess   atomic.Int32
+	deviceResult   permissionflow.Status
 }
 
 type onboardingCameraBackend struct {
@@ -69,27 +71,29 @@ func (b *onboardingPermissionBackend) RequestScreenAccess() bool {
 	return true
 }
 
-func (b *onboardingPermissionBackend) DeviceAccess(device capture.CaptureDevice) capture.DeviceAccess {
-	return capture.DeviceAccess(b.deviceAccess[device].Load())
+func (b *onboardingPermissionBackend) DeviceAccess(permissionflow.Permission) permissionflow.Status {
+	return permissionflow.Status(b.deviceAccess.Load())
 }
 
-func (b *onboardingPermissionBackend) RequestDeviceAccess(device capture.CaptureDevice) {
-	b.deviceAccess[device].Store(uint32(capture.DeviceAccessGranted))
+func (b *onboardingPermissionBackend) RequestDeviceAccess(device permissionflow.Permission) error {
+	b.deviceAccess.Store(int32(b.deviceResult))
 	b.deviceRequests <- device
+	return nil
 }
 
 func TestOnboardingRequestsCapturePermissionsOnClick(t *testing.T) {
 	for _, tc := range []struct {
 		title  string
 		screen bool
-		device capture.CaptureDevice
+		device permissionflow.Permission
 	}{
 		{title: "System audio", screen: true},
-		{title: "Microphone", device: capture.MicrophoneDevice},
-		{title: "Camera", device: capture.CameraDevice},
+		{title: "Microphone", device: permissionflow.Microphone},
+		{title: "Camera", device: permissionflow.Camera},
 	} {
 		t.Run(tc.title, func(t *testing.T) {
-			b := &onboardingPermissionBackend{deviceRequests: make(chan capture.CaptureDevice, 2)}
+			b := &onboardingPermissionBackend{deviceRequests: make(chan permissionflow.Permission, 2), deviceResult: permissionflow.Granted}
+			b.deviceAccess.Store(int32(permissionflow.NotDetermined))
 			a := &App{Rec: &capture.Recorder{Backend: b}, screenGranted: !tc.screen}
 			tt := ui.NewTester(func(c *ui.Context) {
 				a.drain()
@@ -121,5 +125,27 @@ func TestOnboardingRequestsCapturePermissionsOnClick(t *testing.T) {
 				t.Fatalf("requested device %v, want %v and no screen request", got, tc.device)
 			}
 		})
+	}
+}
+
+func TestOnboardingDoesNotRequestDeniedPermissionAgain(t *testing.T) {
+	b := &onboardingPermissionBackend{deviceRequests: make(chan permissionflow.Permission, 2), deviceResult: permissionflow.Denied}
+	b.deviceAccess.Store(int32(permissionflow.NotDetermined))
+	a := &App{Rec: &capture.Recorder{Backend: b}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.drain()
+		a.onboardCameraRow(c, a.applyTheme(c))
+	}, WideWidth, WideHeight)
+	if err := tt.Click("Allow"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, tt, "camera is still requesting after denial", func() bool {
+		return len(b.deviceRequests) == 1 && !a.onboardRequesting
+	})
+	if tt.HasText("Allow") || tt.HasText("Ready") {
+		t.Fatalf("denied permission offered an invalid action: %q", tt.Texts())
+	}
+	if (runtime.GOOS == "darwin" || runtime.GOOS == "windows") && !tt.HasText("Open Settings") {
+		t.Fatalf("denied permission did not offer system settings: %q", tt.Texts())
 	}
 }
