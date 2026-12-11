@@ -231,7 +231,7 @@ func (a *App) exportDialog(c *ui.Context, t *ui.Theme) {
 					transWhy = a.tr("Translate the transcript first")
 				}
 				transLabel := a.tr("Include translation")
-				if name := langName(a.trLang); name != "" {
+				if name := langName(a.transLang); name != "" {
 					transLabel = a.trf("Include %s under each line", name)
 				}
 				a.exportSwitch(c, t, transLabel, &a.exportTranslation, transWhy)
@@ -343,7 +343,7 @@ func (a *App) exportSwitch(c *ui.Context, t *ui.Theme, label string, on *bool, w
 
 // exportTranslated saves the translation in the format chosen.
 func (a *App) exportTranslated(m library.Media) {
-	lang, format := a.trLang, a.exportTransFormat
+	lang, format := a.transLang, a.exportTransFormat
 	go func() {
 		if _, err := a.Trans.Export(context.Background(), m.ID, lang, format); err != nil {
 			a.update(func() { a.setError(err) })

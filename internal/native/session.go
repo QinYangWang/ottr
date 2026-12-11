@@ -278,20 +278,27 @@ func (a *App) transcriptRow(c *ui.Context, t *ui.Theme, m library.Media, seg asr
 			a.scrollToSegID = 0
 		}
 	}
-	row.Children(func() {
-		a.lineContent(c, t, fmt.Sprint(seg.ID), seg.Speaker, at, seg.Text, translation, active, currentHit)
-	})
-	if row.Clicked() {
+	seek := func() {
 		a.seekPlayback(m, time.Duration(seg.StartMs)*time.Millisecond)
 	}
+	row.Children(func() {
+		a.lineContent(c, t, at, seg.Text, translation, active, currentHit, seek)
+	})
+	row.OnClick(seek)
 }
 
 // lineContent is a transcript line, set like a live caption: its timestamp,
 // then the text and its translation.
-func (a *App) lineContent(c *ui.Context, t *ui.Theme, key string, speaker int, at, text, translation string, active, current bool) {
-	_ = key
-	_ = speaker
+func (a *App) lineContent(c *ui.Context, t *ui.Theme, at, text, translation string, active, current bool, seek func()) {
 	p := pal(t)
+	seekFromText := func(el ui.Element) {
+		el.OnClick(func() {
+			start, end := el.TextSelection()
+			if start == end {
+				seek()
+			}
+		})
+	}
 	ui.Row(c).FillWidth().AlignItems(ui.Start).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).MinHeight(20).Children(func() {
@@ -301,9 +308,9 @@ func (a *App) lineContent(c *ui.Context, t *ui.Theme, key string, speaker int, a
 				}
 				ui.Text(c, at).FontSize(11).FontFeatures("tnum").TextColor(ink)
 			})
-			a.highlightedText(c, t, text, a.subtitleSize(), p.Label, current)
+			seekFromText(a.highlightedText(c, t, text, a.subtitleSize(), p.Label, current))
 			if translation != "" {
-				ui.Text(c, translation).FontSize(max(a.subtitleSize()-0.5, 10)).TextColor(p.Label3).Selectable()
+				seekFromText(ui.Text(c, translation).FontSize(max(a.subtitleSize()-0.5, 10)).TextColor(p.Label3).Selectable())
 			}
 		})
 	})
@@ -311,12 +318,11 @@ func (a *App) lineContent(c *ui.Context, t *ui.Theme, key string, speaker int, a
 
 // highlightedText draws text with the search query marked: amber-soft with an
 // amber underline, and solid amber on the match shown.
-func (a *App) highlightedText(c *ui.Context, t *ui.Theme, text string, size float32, ink ui.Color, current bool) {
+func (a *App) highlightedText(c *ui.Context, t *ui.Theme, text string, size float32, ink ui.Color, current bool) ui.Element {
 	p := pal(t)
 	q := strings.TrimSpace(a.segQuery)
 	if !a.segSearchOpen || q == "" {
-		ui.Text(c, text).FontSize(size).TextColor(ink).Selectable()
-		return
+		return ui.Text(c, text).FontSize(size).TextColor(ink).Selectable()
 	}
 	lower, lq := strings.ToLower(text), strings.ToLower(q)
 	var spans []ui.Span
@@ -340,7 +346,7 @@ func (a *App) highlightedText(c *ui.Context, t *ui.Theme, text string, size floa
 			break
 		}
 	}
-	ui.RichText(c, spans...).Selectable()
+	return ui.RichText(c, spans...).Selectable()
 }
 
 // searchHits are the transcript lines that contain the query, in order.
@@ -818,7 +824,7 @@ func (a *App) setTranslationVisible(m library.Media, visible bool) {
 	if !visible {
 		return
 	}
-	if a.transLang != a.trLang {
+	if a.transLang == "" {
 		a.transLang = a.trLang
 		a.loadTranslation()
 		return
@@ -994,13 +1000,35 @@ func langNames() []string {
 	return out
 }
 
+func (a *App) loadSavedTranslation(id int64) {
+	preferred, gen := a.trLang, a.transLookupGen
+	go func() {
+		tr, err := a.Trans.GetSaved(id, preferred)
+		a.update(func() {
+			if gen != a.transLookupGen || id != a.sel || a.transLang != "" || a.showTranslation {
+				return
+			}
+			if err != nil {
+				a.setError(err)
+				return
+			}
+			if len(tr.Segments) > 0 {
+				a.trans, a.transLang, a.showTranslation = tr, tr.TargetLang, true
+			}
+		})
+	}()
+}
+
 func (a *App) loadTranslation() {
-	id, lang := a.sel, a.trLang
+	if a.transLang == "" {
+		a.transLang = a.trLang
+	}
+	id, lang, gen := a.sel, a.transLang, a.transLookupGen
 	a.transLoading = true
 	go func() {
 		tr, err := a.Trans.Get(id, lang)
 		a.update(func() {
-			if id != a.sel || lang != a.trLang {
+			if id != a.sel || lang != a.transLang || gen != a.transLookupGen {
 				return
 			}
 			a.transLoading = false
@@ -1008,7 +1036,7 @@ func (a *App) loadTranslation() {
 				a.setError(err)
 				return
 			}
-			a.trans = tr
+			a.trans, a.transLang = tr, tr.TargetLang
 			if a.showTranslation && len(tr.Segments) == 0 && !a.jobRunning(jobs.KindTranslate) {
 				a.startTranslate(id)
 			}
@@ -1017,7 +1045,7 @@ func (a *App) loadTranslation() {
 }
 
 func (a *App) startTranslate(id int64) {
-	if _, err := a.Trans.StartTranslate(id, a.trLang); err != nil {
+	if _, err := a.Trans.StartTranslate(id, a.transLang); err != nil {
 		a.setError(err)
 	}
 }
