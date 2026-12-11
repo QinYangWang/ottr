@@ -123,11 +123,16 @@ jobs:
       - name: Fetch pinned runtime assets
         run: go run ./cmd/setup -platform ${{ matrix.platform }}
 
-      - name: Isolate the nightly updater feed
+      - name: Configure the nightly updater feed and release notes
         if: needs.resolve.outputs.channel == 'nightly'
         shell: bash
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
         run: |
-          jq '.updates.tagPrefix = "nightly-v"' mygo.json > mygo-nightly.json
+          printf '## %s\n\n[View nightly release notes](%s/%s/releases/tag/%s).\n' \
+            "${TAG#nightly-v}" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$TAG" > CHANGELOG-nightly.md
+          jq '.updates |= (.tagPrefix = "nightly-v" | .changelog = "CHANGELOG-nightly.md")' \
+            mygo.json > mygo-nightly.json
           mv mygo-nightly.json mygo.json
 
       - name: Configure macOS Developer ID signing and notarization
