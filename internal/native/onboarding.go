@@ -5,6 +5,7 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/permissionflow"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/capture"
@@ -195,7 +196,7 @@ func (a *App) onboardPermissionsStep(c *ui.Context, t *ui.Theme) {
 	if a.microphone.Name != "" {
 		micDetail = a.microphone.Name
 	}
-	micSettings := permissionSettingsURL("mic")
+	micSettings := onboardSettingsPermission(permissionflow.Microphone)
 	micReady := runtime.GOOS == "windows" && a.onboardMic == onboardMicReady
 	if micReady {
 		micSettings = ""
@@ -215,8 +216,8 @@ func (a *App) onboardPermissionsStep(c *ui.Context, t *ui.Theme) {
 			}
 			a.onboardPermRow(c.Key("perm-mic"), t, false, iconMic, a.tr("Microphone"), micDetail, micSettings, micReady, allow)
 		} else {
-			a.onboardDeviceRow(c.Key("perm-mic"), t, iconMic, capture.MicrophoneDevice,
-				a.tr("Microphone"), micDetail, micSettings, micReady)
+			a.onboardDeviceRow(c.Key("perm-mic"), t, iconMic, permissionflow.Microphone,
+				a.tr("Microphone"), micDetail)
 		}
 		a.onboardCameraRow(c.Key("perm-camera"), t)
 	})
@@ -255,7 +256,7 @@ func (a *App) checkOnboardMicrophone() {
 
 func (a *App) onboardCameraRow(c *ui.Context, t *ui.Theme) {
 	title, detail := a.tr("Camera"), a.tr("Optional · for future camera overlay recording")
-	settingsURL := permissionSettingsURL("camera")
+	settings := onboardSettingsPermission(permissionflow.Camera)
 	if a.Rec != nil {
 		if camera, ok := a.Rec.Backend.(interface{ ProbeCamera() error }); ok {
 			var allow func()
@@ -264,12 +265,12 @@ func (a *App) onboardCameraRow(c *ui.Context, t *ui.Theme) {
 			} else if a.onboardCamErr != nil {
 				detail = a.tr("Camera unavailable")
 			}
-			a.onboardPermRow(c, t, false, barCamera.outline, title, detail, settingsURL,
+			a.onboardPermRow(c, t, false, barCamera.outline, title, detail, settings,
 				a.onboardCamChecked && a.onboardCamErr == nil, allow)
 			return
 		}
 	}
-	a.onboardDeviceRow(c, t, barCamera.outline, capture.CameraDevice, title, detail, settingsURL, false)
+	a.onboardDeviceRow(c, t, barCamera.outline, permissionflow.Camera, title, detail)
 }
 
 func (a *App) checkOnboardCamera(probe func() error) {
@@ -279,27 +280,32 @@ func (a *App) checkOnboardCamera(probe func() error) {
 	})
 }
 
-func (a *App) onboardDeviceRow(c *ui.Context, t *ui.Theme, icon *ui.SVG, device capture.CaptureDevice, title, detail, settingsURL string, ready bool) {
+func (a *App) onboardDeviceRow(c *ui.Context, t *ui.Theme, icon *ui.SVG, device permissionflow.Permission, title, detail string) {
+	ready := false
 	var allow func()
 	if a.Rec != nil {
 		if access, ok := a.Rec.Backend.(capture.DeviceAccessor); ok {
 			switch access.DeviceAccess(device) {
-			case capture.DeviceAccessGranted:
+			case permissionflow.Granted:
 				ready = true
-			case capture.DeviceAccessUndetermined:
+			case permissionflow.NotDetermined:
 				allow = func() {
 					a.requestOnboardAccess(func() func() {
-						access.RequestDeviceAccess(device)
-						return nil
+						err := access.RequestDeviceAccess(device)
+						return func() {
+							if err != nil {
+								a.setError(err)
+							}
+						}
 					})
 				}
 			}
 		}
 	}
-	a.onboardPermRow(c, t, false, icon, title, detail, settingsURL, ready, allow)
+	a.onboardPermRow(c, t, false, icon, title, detail, onboardSettingsPermission(device), ready, allow)
 }
 
-func (a *App) onboardPermRow(c *ui.Context, t *ui.Theme, first bool, icon *ui.SVG, title, detail, settingsURL string, ready bool, allow func()) {
+func (a *App) onboardPermRow(c *ui.Context, t *ui.Theme, first bool, icon *ui.SVG, title, detail string, settings permissionflow.Permission, ready bool, allow func()) {
 	p := pal(t)
 	row := ui.Row(c).FillWidth().Padding(12, 16).Gap(12).AlignItems(ui.Center)
 	if !first {
@@ -322,9 +328,11 @@ func (a *App) onboardPermRow(c *ui.Context, t *ui.Theme, first bool, icon *ui.SV
 			if kit.Button(c.Key("allow"), t, kit.Primary, nil, a.tr("Allow"), false).Disabled(a.onboardRequesting).Clicked() {
 				allow()
 			}
-		case settingsURL != "":
+		case settings != "":
 			if kit.Button(c.Key("open"), t, kit.Secondary, nil, a.tr("Open Settings"), false).Clicked() {
-				_ = mygo.Shell.OpenExternal(settingsURL)
+				if err := permissionflow.OpenSettings(settings); err != nil {
+					a.setError(err)
+				}
 			}
 		default:
 			ui.Text(c, a.tr("Optional")).FontSize(12).TextColor(p.Label3)
@@ -340,14 +348,14 @@ func (a *App) onboardScreenCaptureRow(c *ui.Context, t *ui.Theme, first bool, ic
 		}
 	}
 	var allow func()
-	var settingsURL string
+	var settings permissionflow.Permission
 	if !ready && a.screenRequested {
 		detail = a.tr("Turn on Ottr in System Settings, then reopen Ottr.")
-		settingsURL = permissionSettingsURL("screen")
+		settings = onboardSettingsPermission(permissionflow.ScreenRecording)
 	} else if !ready {
 		allow = a.requestScreenAccess
 	}
-	a.onboardPermRow(c, t, first, icon, title, detail, settingsURL, ready, allow)
+	a.onboardPermRow(c, t, first, icon, title, detail, settings, ready, allow)
 }
 
 // requestScreenAccess shows the macOS Screen Recording prompt off the UI
@@ -383,24 +391,9 @@ func (a *App) requestOnboardAccess(request func() func()) {
 	}()
 }
 
-func permissionSettingsURL(kind string) string {
-	switch runtime.GOOS {
-	case "darwin":
-		switch kind {
-		case "screen":
-			return "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
-		case "mic":
-			return "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
-		case "camera":
-			return "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera"
-		}
-	case "windows":
-		switch kind {
-		case "mic":
-			return "ms-settings:privacy-microphone"
-		case "camera":
-			return "ms-settings:privacy-webcam"
-		}
+func onboardSettingsPermission(p permissionflow.Permission) permissionflow.Permission {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" && p != permissionflow.ScreenRecording {
+		return p
 	}
 	return ""
 }

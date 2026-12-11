@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo/plugins/permissionflow"
 	"golang.org/x/image/draw"
 )
 
@@ -241,22 +242,7 @@ type ScreenAccessor interface {
 	RequestScreenAccess() bool
 }
 
-type CaptureDevice uint8
-
-const (
-	MicrophoneDevice CaptureDevice = iota
-	CameraDevice
-)
-
-type DeviceAccess uint8
-
-const (
-	DeviceAccessUndetermined DeviceAccess = iota
-	DeviceAccessDenied
-	DeviceAccessGranted
-)
-
 type DeviceAccessor interface {
-	DeviceAccess(CaptureDevice) DeviceAccess
-	RequestDeviceAccess(CaptureDevice)
+	DeviceAccess(permissionflow.Permission) permissionflow.Status
+	RequestDeviceAccess(permissionflow.Permission) error
 }

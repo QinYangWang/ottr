@@ -23,6 +23,8 @@ import (
 	"sync"
 	"time"
 	"unsafe"
+
+	"github.com/egoist/mygo/plugins/permissionflow"
 )
 
 type darwinBackend struct{}
@@ -209,10 +211,23 @@ func goSCKList(handle C.uintptr_t, id, kind, name *C.char, width, height C.int) 
 	fn(src)
 }
 
-func (b *darwinBackend) ScreenAccess() bool { return C.ottr_sck_screen_access() == 1 }
+func (b *darwinBackend) ScreenAccess() bool {
+	return permissionflow.Allowed(permissionflow.ScreenRecording)
+}
 
 func (b *darwinBackend) RequestScreenAccess() bool {
-	return C.ottr_sck_request_screen_access() == 1
+	st, _ := permissionflow.Request(context.Background(), permissionflow.ScreenRecording)
+	return st == permissionflow.Granted
+}
+
+func (*darwinBackend) DeviceAccess(p permissionflow.Permission) permissionflow.Status {
+	st, _ := permissionflow.Check(p)
+	return st
+}
+
+func (*darwinBackend) RequestDeviceAccess(p permissionflow.Permission) error {
+	_, err := permissionflow.Request(context.Background(), p)
+	return err
 }
 
 func classifyDarwinCode(msg string, code int) error {

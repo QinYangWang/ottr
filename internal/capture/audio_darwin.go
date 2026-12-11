@@ -28,28 +28,6 @@ type audioStream struct {
 	stop     func()
 }
 
-func (*darwinBackend) DeviceAccess(device CaptureDevice) DeviceAccess {
-	switch C.ottr_darwin_device_access(darwinCameraFlag(device)) {
-	case C.OTTR_DEVICE_UNDETERMINED:
-		return DeviceAccessUndetermined
-	case C.OTTR_DEVICE_GRANTED:
-		return DeviceAccessGranted
-	default:
-		return DeviceAccessDenied
-	}
-}
-
-func (*darwinBackend) RequestDeviceAccess(device CaptureDevice) {
-	C.ottr_darwin_request_device_access(darwinCameraFlag(device))
-}
-
-func darwinCameraFlag(device CaptureDevice) C.int {
-	if device == CameraDevice {
-		return 1
-	}
-	return 0
-}
-
 func audioDevices() (speakers, microphones []AudioDevice, err error) {
 	// ScreenCaptureKit captures macOS system audio natively without any virtual
 	// audio driver (macOS 13+).

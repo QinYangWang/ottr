@@ -21,12 +21,6 @@ typedef void (*ottr_sck_pb_cb)(uintptr_t ctx, void *cv_pixel_buffer, int width,
 /* ottr_sck_list returns 0, or an OTTR_SCK_ERR_* code with err filled in. */
 int ottr_sck_list(ottr_sck_source_cb cb, uintptr_t ctx, char *err, int errlen);
 
-/* Screen Recording (TCC) access: preflight never prompts; request shows the
- * system prompt once and registers the app in System Settings. Both return 1
- * when access is granted. */
-int ottr_sck_screen_access(void);
-int ottr_sck_request_screen_access(void);
-
 void *ottr_sck_open(const char *id, int cursor, int max_fps,
 	ottr_sck_pb_cb pbcb, ottr_sck_frame_cb fcb, uintptr_t ctx,
 	int *width, int *height, int *code, char *err, int errlen);
