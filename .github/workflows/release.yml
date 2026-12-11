@@ -42,7 +42,7 @@ jobs:
         with:
           fetch-depth: 0
       - id: tag
-        name: Resolve an unpublished commit for the channel
+        name: Resolve the release tag for the channel
         env:
           GH_TOKEN: ${{ github.token }}
           CHANNEL: ${{ inputs.channel || (github.event.schedule == '43 18 * * 0' && 'stable' || 'nightly') }}
@@ -65,15 +65,17 @@ jobs:
             tag="nightly-v$version-nightly.$(git show -s --format=%ct "$target").g${target:0:12}"
           fi
 
-          previous=$(jq -r --arg channel "$CHANNEL" --arg pattern "$pattern" '
-            [.[][] | select((.draft | not) and (.prerelease == ($channel == "nightly")) and (.tag_name | test($pattern)))]
-            | max_by(.published_at) | .tag_name // empty
-          ' <<< "$releases")
-          if [[ -n "$previous" ]]; then
-            base=$(git rev-parse --verify "refs/tags/$previous^{commit}")
-            if [[ $(git rev-list --count "$base..$target") == 0 ]]; then
-              echo "No new commits since $previous on the $CHANNEL channel."
-              exit 0
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            previous=$(jq -r --arg channel "$CHANNEL" --arg pattern "$pattern" '
+              [.[][] | select((.draft | not) and (.prerelease == ($channel == "nightly")) and (.tag_name | test($pattern)))]
+              | max_by(.published_at) | .tag_name // empty
+            ' <<< "$releases")
+            if [[ -n "$previous" ]]; then
+              base=$(git rev-parse --verify "refs/tags/$previous^{commit}")
+              if git merge-base --is-ancestor "$target" "$base"; then
+                echo "No new commits since $previous on the $CHANNEL channel."
+                exit 0
+              fi
             fi
           fi
 
