@@ -775,5 +775,6 @@ var zhCN = map[string]string{
 	"Check microphone":       "检查麦克风",
 	"Checking microphone…":   "正在检查麦克风…",
 	"Microphone unavailable": "麦克风不可用",
+	"Camera unavailable":     "摄像头不可用",
 	"Windows may not list every desktop app in microphone settings.": "Windows 的麦克风设置可能不会列出所有桌面应用。",
 }
