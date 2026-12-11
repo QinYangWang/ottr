@@ -2,6 +2,23 @@
 
 All notable changes to Ottr are documented in this file.
 
+## [0.2.0](https://github.com/QinYangWang/ottr/compare/v0.1.0...v0.2.0) (2026-12-11)
+
+
+### Features
+
+* **playback:** restore translations and seek from transcript text ([ceb7737](https://github.com/QinYangWang/ottr/commit/ceb77373b897aba8cfb4ab440f6db7a4b2579dee))
+
+
+### Bug Fixes
+
+* **onboarding:** probe Windows microphone and camera access ([670d5ab](https://github.com/QinYangWang/ottr/commit/670d5abea6422dde5968a28c673679777d8c2a0b))
+* **onboarding:** request macOS capture permissions ([f0dc16d](https://github.com/QinYangWang/ottr/commit/f0dc16d73bdb509e0432ed15739d64d7749594d4))
+* **release:** move builds to early Hong Kong hours ([861347b](https://github.com/QinYangWang/ottr/commit/861347bac3543ec17347f6ff27d98a051c9841fa))
+* **release:** provide changelog notes for nightly builds ([d8738cc](https://github.com/QinYangWang/ottr/commit/d8738cc09c74fc6e7b1f6bf2e41054bcfa96fcd8))
+* **release:** scope unchanged-commit gate to scheduled builds ([2e82b4b](https://github.com/QinYangWang/ottr/commit/2e82b4bd84c6854caf496d12cc630a33ee4d70cb))
+* **updater:** allow prereleases on nightly builds ([7b3025b](https://github.com/QinYangWang/ottr/commit/7b3025b412a281aca56911ca3171c41f90fb2849))
+
 ## [0.1.0](https://github.com/QinYangWang/ottr/compare/v0.0.1...v0.1.0) (2026-12-10)
 
 
