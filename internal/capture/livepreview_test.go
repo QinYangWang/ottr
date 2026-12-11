@@ -1,9 +1,48 @@
 package capture
 
 import (
+	"context"
+	"errors"
 	"image"
+	"image/color"
 	"testing"
 )
+
+type snapshotBackend struct {
+	fakeBackend
+	img *image.RGBA
+}
+
+func (b *snapshotBackend) Snapshot(string, int) (*image.RGBA, error) { return b.img, nil }
+
+func TestCaptureSnapshotRetriesBlankWindow(t *testing.T) {
+	black := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	black.SetRGBA(0, 0, color.RGBA{A: 255})
+	b := &snapshotBackend{fakeBackend: fakeBackend{frames: 1}, img: black}
+	p := NewPreviewer(b)
+	img, err := p.CaptureSnapshot(context.Background(), "window:1", 32)
+	if err != nil || img == black || img == nil || b.opened != 1 || b.closed != 1 {
+		t.Fatalf("blank window should use and close a capture stream: image=%v err=%v opens=%d closes=%d", img != nil, err, b.opened, b.closed)
+	}
+	if got := img.RGBAAt(0, 0); got.R == 0 {
+		t.Fatalf("expected the fallback picture, got %v", got)
+	}
+	if img, err := p.CaptureSnapshot(context.Background(), "display:1", 32); err != nil || img != black || b.opened != 1 {
+		t.Fatalf("a black display should keep its snapshot: err=%v opens=%d", err, b.opened)
+	}
+	black.SetRGBA(0, 0, color.RGBA{B: 1, A: 255})
+	if img, err := p.CaptureSnapshot(context.Background(), "window:1", 32); err != nil || img != black || b.opened != 1 {
+		t.Fatalf("a visible window should keep its snapshot: err=%v opens=%d", err, b.opened)
+	}
+}
+
+func TestCaptureSnapshotReturnsErrorWhenBlankWindowCannotBeCaptured(t *testing.T) {
+	b := &snapshotBackend{fakeBackend: fakeBackend{err: ErrNoFrame}, img: image.NewRGBA(image.Rect(0, 0, 1, 1))}
+	img, err := NewPreviewer(b).CaptureSnapshot(context.Background(), "window:1", 32)
+	if img != nil || !errors.Is(err, ErrNoFrame) {
+		t.Fatalf("expected no image when the fallback fails: image=%v err=%v", img != nil, err)
+	}
+}
 
 func TestScaleFrameIntoReusesBuffer(t *testing.T) {
 	f := Frame{

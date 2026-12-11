@@ -60,7 +60,7 @@ func (a *App) pickerSources(mode string) []capture.Source {
 // loadSourceThumbs captures a single 320px thumbnail snapshot sequentially for
 // each source in the active picker tab (one OS capture session at a time to
 // keep GPU/staging memory flat), reusing the live preview bitmap for the active
-// source and skipping sources already captured unless force is true.
+// display and skipping sources already captured unless force is true.
 func (a *App) loadSourceThumbs(force bool) {
 	if a.sourceThumbCancel != nil {
 		a.sourceThumbCancel()
@@ -72,10 +72,6 @@ func (a *App) loadSourceThumbs(force bool) {
 	if force || a.sourceThumbs == nil {
 		a.sourceThumbs = make(map[string]*ui.Bitmap)
 	}
-	if a.sourceID != "" && a.preview != nil {
-		a.sourceThumbs[a.sourceID] = a.preview
-	}
-
 	sources := a.pickerSources(a.sourcePickerMode)
 	if a.Preview == nil || len(sources) == 0 {
 		a.sourceThumbLoading = nil
@@ -85,6 +81,9 @@ func (a *App) loadSourceThumbs(force bool) {
 	var pending []capture.Source
 	a.sourceThumbLoading = make(map[string]bool)
 	for _, src := range sources {
+		if a.sourcePickerMode != "window" && src.ID == a.sourceID && a.preview != nil {
+			a.sourceThumbs[src.ID] = a.preview
+		}
 		if !force && a.sourceThumbs[src.ID] != nil {
 			continue
 		}
@@ -249,7 +248,7 @@ func (a *App) sourcePickerCard(c *ui.Context, t *ui.Theme, src capture.Source, t
 	thumb := a.sourceThumbs[src.ID]
 	loading := a.sourceThumbLoading[src.ID]
 
-	card := ui.Column(c.Key("src-card-"+src.ID)).
+	card := ui.Column(c.Key("src-card-" + src.ID)).
 		Grow(1).MinWidth(0).Padding(8).Gap(8).Radius(12).
 		Label(src.Name).Role(ui.RoleButton).Cursor(ui.CursorPointer)
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"strings"
 	"sync"
 	"time"
 
@@ -245,7 +246,8 @@ func (p *Previewer) Stop() {
 
 // CaptureSnapshot grabs a single scaled RGBA frame of sourceID for visual
 // source-picker thumbnails. When the backend implements Snapshotter it uses
-// the lightweight OS one-shot snapshot API (no video stream / GPU device).
+// the lightweight OS one-shot snapshot API first. A blank window snapshot
+// may still have a picture through the recording backend.
 func (p *Previewer) CaptureSnapshot(ctx context.Context, sourceID string, maxWidth int) (*image.RGBA, error) {
 	if p == nil || p.backend == nil {
 		return nil, errors.New("capture backend unavailable")
@@ -253,11 +255,15 @@ func (p *Previewer) CaptureSnapshot(ctx context.Context, sourceID string, maxWid
 	if maxWidth <= 0 {
 		maxWidth = 320
 	}
+	window := strings.HasPrefix(sourceID, "window:")
 	if s, ok := p.backend.(Snapshotter); ok {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		return s.Snapshot(sourceID, maxWidth)
+		img, err := s.Snapshot(sourceID, maxWidth)
+		if err != nil || !window || windowSnapshotVisible(img) {
+			return img, err
+		}
 	}
 	snapCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
 	defer cancel()
@@ -273,7 +279,27 @@ func (p *Previewer) CaptureSnapshot(ctx context.Context, sourceID string, maxWid
 	if f.Data == nil || f.Width <= 0 || f.Height <= 0 {
 		return nil, errors.New("empty snapshot frame")
 	}
-	return scaleFrame(f, maxWidth), nil
+	img := scaleFrame(f, maxWidth)
+	if window && !windowSnapshotVisible(img) {
+		return nil, ErrNoFrame
+	}
+	return img, nil
+}
+
+func windowSnapshotVisible(img *image.RGBA) bool {
+	if img == nil || img.Rect.Empty() {
+		return false
+	}
+	for y := img.Rect.Min.Y; y < img.Rect.Max.Y; y++ {
+		i := img.PixOffset(img.Rect.Min.X, y)
+		row := img.Pix[i : i+img.Rect.Dx()*4]
+		for x := 0; x < len(row); x += 4 {
+			if row[x+3] != 0 && row[x]|row[x+1]|row[x+2] != 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (p *Previewer) stopLocked() {
