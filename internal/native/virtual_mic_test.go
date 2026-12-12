@@ -1,0 +1,280 @@
+package native
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"ottr/internal/asr"
+	"ottr/internal/providers"
+)
+
+func TestVirtualMicLiveSpeechToSpeechChineseToJapanese(t *testing.T) {
+	a, _ := newTestApp(t)
+
+	transStarted := make(chan struct{})
+	transRelease := make(chan struct{})
+	playStarted := make(chan struct{})
+	playRelease := make(chan struct{})
+	var gotTranslatePrompt string
+
+	// Real translate.Service -> OpenAI-compatible AI provider HTTP server.
+	aiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		if len(req.Messages) > 0 {
+			gotTranslatePrompt = req.Messages[len(req.Messages)-1].Content
+		}
+		close(transStarted)
+		select {
+		case <-transRelease:
+		case <-r.Context().Done():
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"message":{"content":"1. こんにちは、はじめまして。"}}]}`)
+	}))
+	t.Cleanup(aiServer.Close)
+
+	p, err := a.Trans.AI().Save(providers.Provider{
+		Name:    "Local Translator",
+		BaseURL: aiServer.URL,
+		Model:   "translator-model",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Trans.UseProvider(p.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Real practice.OpenAITTSClient -> OpenAI-compatible TTS HTTP server.
+	var gotTTSInput, gotTTSModel, gotTTSVoice string
+	ttsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Model          string `json:"model"`
+			Input          string `json:"input"`
+			Voice          string `json:"voice"`
+			ResponseFormat string `json:"response_format"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		gotTTSModel, gotTTSInput, gotTTSVoice = req.Model, req.Input, req.Voice
+		io.WriteString(w, "WAV-JA-AUDIO")
+	}))
+	t.Cleanup(ttsServer.Close)
+
+	var playedWAV, playedDevice string
+	a.VoiceOutput = voiceTestSink(func(ctx context.Context, wav []byte, device string) error {
+		playedWAV, playedDevice = string(wav), device
+		close(playStarted)
+		select {
+		case <-playRelease:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+
+	emitCh := make(chan func(asr.LiveSubtitle), 1)
+	var micStopped atomic.Bool
+	a.ListenMicrophone = func(_ string, emit func(asr.LiveSubtitle)) (func(), error) {
+		emitCh <- emit
+		return func() { micStopped.Store(true) }, nil
+	}
+	t.Cleanup(a.stopVirtualMic)
+
+	tt := ui.NewTester(a.view, 1100, 800)
+	voiceClick(t, tt, "Virtual Mic")
+
+	if a.virtualMic.sourceLang != "zh" || a.virtualMic.targetLang != "ja" {
+		t.Fatalf("default languages = (%q, %q), want (zh, ja)", a.virtualMic.sourceLang, a.virtualMic.targetLang)
+	}
+	if !tt.HasText("中文") || !tt.HasText("日本語") || !tt.HasText("Idle") {
+		t.Fatalf("expected default Chinese -> Japanese and Idle status, got %q", tt.Texts())
+	}
+
+	a.virtualMic.endpoint = ttsServer.URL
+	a.virtualMic.model = "cosyvoice"
+	a.virtualMic.voice = "ja-voice"
+	a.virtualMic.device = "BlackHole 2ch"
+	tt.Frame()
+
+	voiceClick(t, tt, "Start Virtual Mic")
+	waitFor(t, tt, "Stop Virtual Mic")
+	waitFor(t, tt, "Listening")
+
+	var emit func(asr.LiveSubtitle)
+	select {
+	case emit = <-emitCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("ListenMicrophone was never called")
+	}
+
+	// Partial Chinese utterance displays live while staying in Listening.
+	emit(asr.LiveSubtitle{Utterance: 1, Text: "你好", Final: false})
+	waitFor(t, tt, "你好")
+
+	// Finalized Chinese utterance flows through Translate -> TTS -> AudioSink.
+	emit(asr.LiveSubtitle{Utterance: 1, Text: "你好，很高兴认识你。", Final: true})
+
+	select {
+	case <-transStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("translator was never called")
+	}
+	waitFor(t, tt, "Translating")
+	waitFor(t, tt, "你好，很高兴认识你。")
+	close(transRelease)
+
+	select {
+	case <-playStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("audio sink was never called")
+	}
+	waitFor(t, tt, "Speaking")
+	waitFor(t, tt, "こんにちは、はじめまして。")
+	close(playRelease)
+
+	waitFor(t, tt, "Listening")
+
+	if !strings.Contains(gotTranslatePrompt, "Simplified Chinese") || !strings.Contains(gotTranslatePrompt, "Japanese") || !strings.Contains(gotTranslatePrompt, "你好，很高兴认识你。") {
+		t.Fatalf("unexpected translation prompt: %q", gotTranslatePrompt)
+	}
+	if gotTTSModel != "cosyvoice" || gotTTSVoice != "ja-voice" || gotTTSInput != "こんにちは、はじめまして。" {
+		t.Fatalf("unexpected TTS request: model=%q voice=%q input=%q", gotTTSModel, gotTTSVoice, gotTTSInput)
+	}
+	if playedWAV != "WAV-JA-AUDIO" || playedDevice != "BlackHole 2ch" {
+		t.Fatalf("unexpected AudioSink call: wav=%q device=%q", playedWAV, playedDevice)
+	}
+
+	// Stop Virtual Mic stops mic capture and returns to Idle while keeping latest text visible.
+	voiceClick(t, tt, "Stop Virtual Mic")
+	waitFor(t, tt, "Start Virtual Mic")
+	waitFor(t, tt, "Idle")
+	if !tt.HasText("你好，很高兴认识你。") || !tt.HasText("こんにちは、はじめまして。") {
+		t.Fatal("last recognized and translated text should remain visible after stopping")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for !micStopped.Load() && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !micStopped.Load() {
+		t.Fatal("stopping Virtual Mic did not stop microphone capture")
+	}
+}
+
+func TestVirtualMicLiveValidationAndErrors(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.VoiceOutput = voiceTestSink(func(context.Context, []byte, string) error { return nil })
+	tt := ui.NewTester(a.view, 1100, 800)
+	voiceClick(t, tt, "Virtual Mic")
+
+	// Missing microphone listener.
+	voiceClick(t, tt, "Start Virtual Mic")
+	waitFor(t, tt, "Microphone or live speech recognition is unavailable.")
+
+	// Missing TTS endpoint/model.
+	a.ListenMicrophone = func(string, func(asr.LiveSubtitle)) (func(), error) {
+		return nil, errors.New("no mic")
+	}
+	voiceClick(t, tt, "Start Virtual Mic")
+	waitFor(t, tt, "Enter a TTS endpoint and model to start Virtual Mic.")
+
+	// Mic startup error.
+	a.virtualMic.endpoint, a.virtualMic.model = "http://127.0.0.1:8080/v1", "tts"
+	tt.Frame()
+	voiceClick(t, tt, "Start Virtual Mic")
+	waitFor(t, tt, "Microphone or live speech recognition is unavailable. no mic")
+}
+
+func TestVirtualMicLiveLayoutNonOverlap(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.showVoiceMode(modeVirtualMic)
+	tt := ui.NewTester(a.view, 900, 900)
+	tt.Frame()
+
+	bounds := func(name string) ui.Rect {
+		t.Helper()
+		r, ok := tt.Find(name)
+		if !ok || r.W <= 0 || r.H <= 0 {
+			t.Fatalf("missing or empty %q: %+v", name, r)
+		}
+		return r
+	}
+	rectsOverlap := func(a, b ui.Rect) bool {
+		return a.X < b.X+b.W && b.X < a.X+a.W && a.Y < b.Y+b.H && b.Y < a.Y+a.H
+	}
+
+	speechHeader := bounds("Speech translation")
+	srcLabel := bounds("Source language")
+	dstLabel := bounds("Target language")
+	startBtn := bounds("Start Virtual Mic")
+	statusLbl := bounds("Idle")
+	recLabel := bounds("Recognized speech")
+	trLabel := bounds("Translated speech")
+	outHeader := bounds("Output routing")
+	ttsHeader := bounds("TTS & Voice Cloning")
+	testBtn := bounds("Test Voice")
+
+	// Horizontal row controls must not overlap each other.
+	rowItems := []struct {
+		name string
+		r    ui.Rect
+	}{
+		{"Source language", srcLabel},
+		{"Target language", dstLabel},
+		{"Start Virtual Mic", startBtn},
+		{"Idle", statusLbl},
+	}
+	for i := 0; i < len(rowItems); i++ {
+		for j := i + 1; j < len(rowItems); j++ {
+			if rectsOverlap(rowItems[i].r, rowItems[j].r) {
+				t.Errorf("%q %+v overlaps %q %+v", rowItems[i].name, rowItems[i].r, rowItems[j].name, rowItems[j].r)
+			}
+		}
+	}
+
+	// Side-by-side caption boxes must not overlap.
+	if rectsOverlap(recLabel, trLabel) {
+		t.Errorf("Recognized speech %+v overlaps Translated speech %+v", recLabel, trLabel)
+	}
+
+	// Vertical ordering across sections must be strictly non-overlapping.
+	verticalOrder := []struct {
+		name string
+		r    ui.Rect
+	}{
+		{"Speech translation", speechHeader},
+		{"Source language", srcLabel},
+		{"Recognized speech", recLabel},
+		{"Output routing", outHeader},
+		{"TTS & Voice Cloning", ttsHeader},
+		{"Test Voice", testBtn},
+	}
+	for i := 0; i+1 < len(verticalOrder); i++ {
+		cur, next := verticalOrder[i], verticalOrder[i+1]
+		if cur.r.Y+cur.r.H > next.r.Y {
+			t.Errorf("%q %+v overlaps or sits below %q %+v", cur.name, cur.r, next.name, next.r)
+		}
+	}
+}

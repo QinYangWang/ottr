@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"log"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"ottr/internal/library"
 	"ottr/internal/models"
 	"ottr/internal/native"
+	"ottr/internal/practice"
 	"ottr/internal/settings"
 	"ottr/internal/storage"
 	"ottr/internal/summary"
@@ -82,9 +84,22 @@ func main() {
 		})
 	}
 
+	translateSpeech := func(ctx context.Context, text, sourceLang, targetLang string) (string, error) {
+		out, err := trSvc.TranslateLive(ctx, []string{text}, sourceLang, targetLang)
+		if err != nil {
+			return "", err
+		}
+		if len(out) == 0 {
+			return "", nil
+		}
+		return out[0], nil
+	}
+
 	app := &native.App{
 		Listen:           listen,
 		ListenMicrophone: listenMicrophone,
+		VoiceTranslate:   translateSpeech,
+		VoiceTTS:         practice.OpenAITTSClient{},
 		VoiceOutput:      defaultVoiceOutput{},
 		Monitor:          capture.MonitorAudio,
 		Lib:              lib, Rec: rec, ASR: asrSvc, Trans: trSvc, Sum: sumSvc, Jobs: js, MM: mm,
