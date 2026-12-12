@@ -323,14 +323,23 @@ func (a *App) virtualMicPage(c *ui.Context, t *ui.Theme) {
 		}, nil)
 		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(8, 16, 12, 16).Gap(8).Children(func() {
-				ui.Text(c, a.tr("Speech translation")).TextColor(p.Label).FontWeight(600)
 				kit.Group(c, t, func() {
 					ui.Column(c).FillWidth().Padding(10).Gap(8).Children(func() {
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+							ui.Text(c, a.tr("Live Translation")).Grow(1).MinWidth(0).TextColor(p.Label).FontWeight(600)
+							voiceStatusPill(c, t, status, liveActive)
+						})
 						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.End).Children(func() {
-							practiceSelect(c, t, a.tr("Source language"), &s.sourceLang, a.virtualMicLanguageOptions(true), busy, func() {})
-							practiceSelect(c, t, a.tr("Target language"), &s.targetLang, a.virtualMicLanguageOptions(false), busy, func() {})
+							clearCaptions := func() { s.lastSource, s.lastTarget = "", "" }
+							practiceSelect(c, t, a.tr("Source language"), &s.sourceLang, a.virtualMicLanguageOptions(true), busy, clearCaptions)
+							if kit.Button(c.Key("swap-virtual-mic"), t, kit.Secondary, nil, a.tr("Swap ⇄"), false).
+								Disabled(busy || s.sourceLang == "auto" || s.sourceLang == s.targetLang).Clicked() {
+								s.sourceLang, s.targetLang = s.targetLang, s.sourceLang
+								clearCaptions()
+							}
+							practiceSelect(c, t, a.tr("Target language"), &s.targetLang, a.virtualMicLanguageOptions(false), busy, clearCaptions)
 							if liveActive {
-								if kit.Button(c.Key("stop-virtual-mic"), t, kit.Secondary, iconStopSolid, a.tr("Stop Virtual Mic"), false).Clicked() {
+								if kit.Button(c.Key("stop-virtual-mic"), t, kit.Primary, iconStopSolid, a.tr("Stop Virtual Mic"), false).Clicked() {
 									a.stopVirtualMic()
 								}
 							} else {
@@ -338,13 +347,10 @@ func (a *App) virtualMicPage(c *ui.Context, t *ui.Theme) {
 									a.startVirtualMic()
 								}
 							}
-							ui.Row(c).Height(kit.ControlHeight).AlignItems(ui.Center).Children(func() {
-								ui.Text(c, status).TextColor(p.Label2).FontWeight(500).FontSize(13).SingleLine()
-							})
 						})
-						ui.Row(c).FillWidth().Gap(8).Children(func() {
-							a.virtualMicCaptionBox(c, t, "vm-source-box", a.tr("Recognized speech"), sourceText, a.tr("Speak into your microphone to translate in real time."))
-							a.virtualMicCaptionBox(c, t, "vm-target-box", a.tr("Translated speech"), targetText, a.tr("Translated speech will appear here and play to your virtual mic."))
+						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Stretch).Children(func() {
+							a.virtualMicCaptionBox(c, t, "vm-source-box", a.tr("You spoke"), sourceText, a.tr("Speak into your microphone to translate in real time."), p.Label2)
+							a.virtualMicCaptionBox(c, t, "vm-target-box", a.tr("Meeting hears"), targetText, a.tr("Translated speech will appear here and play to your virtual mic."), p.AccentInk)
 						})
 						if liveNotice != "" {
 							ui.Text(c, liveNotice).TextColor(p.Label2).FontSize(12)
@@ -397,11 +403,11 @@ func (a *App) virtualMicPage(c *ui.Context, t *ui.Theme) {
 	})
 }
 
-func (a *App) virtualMicCaptionBox(c *ui.Context, t *ui.Theme, key, label, value, placeholder string) {
+func (a *App) virtualMicCaptionBox(c *ui.Context, t *ui.Theme, key, label, value, placeholder string, headingInk ui.Color) {
 	p := pal(t)
-	ui.Column(c.Key(key)).Grow(1).Basis(0).MinWidth(0).Radius(kit.RadiusCard).Background(p.Hover).
+	ui.Column(c.Key(key)).Grow(1).Basis(0).MinWidth(0).Radius(kit.RadiusCard).Background(p.Cell).
 		Border(1, p.Separator).Padding(8, 10).Gap(4).Children(func() {
-		ui.Text(c, label).FontSize(11).FontWeight(600).TextColor(p.Label2).SingleLine()
+		ui.Text(c, label).FontSize(11).FontWeight(600).TextColor(headingInk).SingleLine()
 		if value != "" {
 			ui.Text(c, value).FontSize(13).TextColor(p.Label)
 		} else {
