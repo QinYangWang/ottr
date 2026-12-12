@@ -122,6 +122,9 @@ func TestVirtualMicLiveSpeechToSpeechChineseToJapanese(t *testing.T) {
 	voiceClick(t, tt, "Start Virtual Mic")
 	waitFor(t, tt, "Stop Virtual Mic")
 	waitFor(t, tt, "Listening")
+	if swap, ok := tt.AccessByRole(ui.RoleButton, "Swap ⇄"); !ok || !swap.Disabled {
+		t.Fatal("Swap should be disabled during live translation")
+	}
 
 	var emit func(asr.LiveSubtitle)
 	select {
@@ -207,6 +210,33 @@ func TestVirtualMicLiveValidationAndErrors(t *testing.T) {
 	waitFor(t, tt, "Microphone or live speech recognition is unavailable. no mic")
 }
 
+func TestVirtualMicSwapLanguages(t *testing.T) {
+	a, _ := newTestApp(t)
+	tt := ui.NewTester(a.view, 1100, 800)
+	voiceClick(t, tt, "Virtual Mic")
+	s := &a.virtualMic
+	s.lastSource, s.lastTarget = "Previous source", "Previous translation"
+	tt.Frame()
+	voiceClick(t, tt, "Swap ⇄")
+	if s.sourceLang != "ja" || s.targetLang != "zh" {
+		t.Fatalf("swapped languages = (%q, %q), want (ja, zh)", s.sourceLang, s.targetLang)
+	}
+	if tt.HasText("Previous source") || tt.HasText("Previous translation") {
+		t.Fatal("captions from the old direction are still displayed")
+	}
+	voiceClick(t, tt, "Swap ⇄")
+	if s.sourceLang != "zh" || s.targetLang != "ja" {
+		t.Fatalf("restored languages = (%q, %q), want (zh, ja)", s.sourceLang, s.targetLang)
+	}
+	for _, source := range []string{"auto", s.targetLang} {
+		s.sourceLang = source
+		tt.Frame()
+		if swap, ok := tt.AccessByRole(ui.RoleButton, "Swap ⇄"); !ok || !swap.Disabled {
+			t.Fatalf("Swap should be disabled with source %q and target %q", source, s.targetLang)
+		}
+	}
+}
+
 func TestVirtualMicLiveLayoutNonOverlap(t *testing.T) {
 	a, _ := newTestApp(t)
 	a.showVoiceMode(modeVirtualMic)
@@ -225,13 +255,14 @@ func TestVirtualMicLiveLayoutNonOverlap(t *testing.T) {
 		return a.X < b.X+b.W && b.X < a.X+a.W && a.Y < b.Y+b.H && b.Y < a.Y+a.H
 	}
 
-	speechHeader := bounds("Speech translation")
+	speechHeader := bounds("Live Translation")
 	srcLabel := bounds("Source language")
 	dstLabel := bounds("Target language")
 	startBtn := bounds("Start Virtual Mic")
+	swapBtn := bounds("Swap ⇄")
 	statusLbl := bounds("Idle")
-	recLabel := bounds("Recognized speech")
-	trLabel := bounds("Translated speech")
+	recLabel := bounds("You spoke")
+	trLabel := bounds("Meeting hears")
 	outHeader := bounds("Output routing")
 	ttsHeader := bounds("TTS & Voice Cloning")
 	testBtn := bounds("Test Voice")
@@ -242,6 +273,7 @@ func TestVirtualMicLiveLayoutNonOverlap(t *testing.T) {
 		r    ui.Rect
 	}{
 		{"Source language", srcLabel},
+		{"Swap ⇄", swapBtn},
 		{"Target language", dstLabel},
 		{"Start Virtual Mic", startBtn},
 		{"Idle", statusLbl},
@@ -255,8 +287,8 @@ func TestVirtualMicLiveLayoutNonOverlap(t *testing.T) {
 	}
 
 	// Side-by-side caption boxes must not overlap.
-	if rectsOverlap(recLabel, trLabel) {
-		t.Errorf("Recognized speech %+v overlaps Translated speech %+v", recLabel, trLabel)
+	if recLabel.X+recLabel.W > trLabel.X || recLabel.Y != trLabel.Y {
+		t.Errorf("You spoke %+v and Meeting hears %+v are not side-by-side", recLabel, trLabel)
 	}
 
 	// Vertical ordering across sections must be strictly non-overlapping.
@@ -264,9 +296,9 @@ func TestVirtualMicLiveLayoutNonOverlap(t *testing.T) {
 		name string
 		r    ui.Rect
 	}{
-		{"Speech translation", speechHeader},
+		{"Live Translation", speechHeader},
 		{"Source language", srcLabel},
-		{"Recognized speech", recLabel},
+		{"You spoke", recLabel},
 		{"Output routing", outHeader},
 		{"TTS & Voice Cloning", ttsHeader},
 		{"Test Voice", testBtn},
