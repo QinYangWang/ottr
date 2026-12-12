@@ -11,6 +11,7 @@ import (
 
 	"ottr/internal/library"
 	"ottr/internal/native/kit"
+	"ottr/internal/native/kit/orb"
 	"ottr/internal/sysres"
 )
 
@@ -382,6 +383,7 @@ func navLabel(t *ui.Theme, text string) {
 func (a *App) navFilter(t *ui.Theme, icon *ui.SVG, label, filter string) {
 	on := a.libraryLit(filter)
 	if a.navRow(t, icon, label, strconv.Itoa(a.countOf(filter)), on, false) {
+		a.leaveVoiceMode()
 		a.closeSettings()
 		a.subtitlesOpen = false
 		a.filter = filter
@@ -433,6 +435,7 @@ func (a *App) navRow(t *ui.Theme, icon *ui.SVG, label, count string, on, live bo
 // showRecorder opens the recorder: the capture page, or the live page while
 // recording.
 func (a *App) showRecorder() {
+	a.leaveVoiceMode()
 	a.subtitlesOpen = false
 	a.audioNotesOpen = false
 	a.closeSettings()
@@ -517,7 +520,8 @@ func (a *App) tabBar(t *ui.Theme) {
 				open()
 			})
 		}
-		tab(iconLibrary, "Library", !a.recorderOpen && !a.settingsOpen, func() {
+		tab(iconLibrary, "Library", a.voiceMode == 0 && !a.recorderOpen && !a.settingsOpen, func() {
+			a.leaveVoiceMode()
 			a.closeSettings()
 			a.filter = filterAll
 			a.recorderOpen = false
@@ -525,6 +529,8 @@ func (a *App) tabBar(t *ui.Theme) {
 			a.reload()
 		})
 		tab(nil, "Record", recorder, a.showRecorder)
+		tab(railPractice.outline, "Practice", a.voiceMode == modePractice, func() { a.showVoiceMode(modePractice) })
+		tab(iconMic, "Virtual Mic", a.voiceMode == modeVirtualMic, func() { a.showVoiceMode(modeVirtualMic) })
 		tab(iconSettings, "Settings", a.settingsOpen, func() {
 			a.openSettings()
 			a.closeDetail()
@@ -627,10 +633,15 @@ func (a *App) railSidebar(t *ui.Theme) {
 		if a.railButton(t, railMic, "Voice Note", false, free && (a.audioNotesOpen || (a.recording && a.audioRecording))) {
 			a.showAudioNotes()
 		}
-		a.railButton(t, railPractice, "Practice", true, false)
-		a.railButton(t, railMic, "Virtual Mic", true, false)
+		if a.railButton(t, railPractice, "Practice", false, free && a.voiceMode == modePractice) {
+			a.showVoiceMode(modePractice)
+		}
+		if a.railButton(t, railMic, "Virtual Mic", false, free && a.voiceMode == modeVirtualMic) {
+			a.showVoiceMode(modeVirtualMic)
+		}
 		ui.Box().Style(s.Width(24), s.Height(1), s.Margin(4, 0), s.Background(p.Separator2))
 		if a.railButton(t, railLibrary, "All Media", false, a.libraryLit(a.filter)) {
+			a.leaveVoiceMode()
 			a.closeSettings()
 			a.closeDetail()
 			a.subtitlesOpen, a.recorderOpen, a.audioNotesOpen = false, false, false
@@ -669,7 +680,11 @@ func (a *App) railButton(t *ui.Theme, icon iconPair, label string, soon, on bool
 		hoverInk = p.Label
 	}
 	b.Children(func() {
-		ui.Icon(shape).Style(s.FontSize(22), s.TextColor(ink), s.GroupHover(s.TextColor(hoverInk)))
+		if label == "Practice" {
+			orb.Icon(ui.Current(), 27)
+		} else {
+			ui.Icon(shape).Style(s.FontSize(22), s.TextColor(ink), s.GroupHover(s.TextColor(hoverInk)))
+		}
 	})
 	return kit.Clicked(b, "rail-"+label) && !soon
 }
@@ -772,5 +787,5 @@ func (a *App) recordLit() bool {
 
 func (a *App) libraryLit(filter string) bool {
 	_, detail := a.current()
-	return !a.settingsOpen && !a.subtitlesOpen && !a.audioNotesOpen && (detail || !a.recorderOpen) && a.filter == filter
+	return a.voiceMode == 0 && !a.settingsOpen && !a.subtitlesOpen && !a.audioNotesOpen && (detail || !a.recorderOpen) && a.filter == filter
 }

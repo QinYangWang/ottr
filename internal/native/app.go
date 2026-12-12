@@ -22,6 +22,7 @@ import (
 	"ottr/internal/models"
 	"ottr/internal/native/kit"
 	"ottr/internal/native/kit/effort"
+	"ottr/internal/practice"
 	"ottr/internal/providers"
 	"ottr/internal/settings"
 	"ottr/internal/summary"
@@ -35,7 +36,9 @@ type App struct {
 	Rec *capture.Recorder
 	// Listen streams system audio to live recognition with nothing recorded:
 	// Live Subtitles. emit is called off the UI thread.
-	Listen func(deviceID string, emit func(asr.LiveSubtitle)) (stop func(), err error)
+	Listen           func(deviceID string, emit func(asr.LiveSubtitle)) (stop func(), err error)
+	ListenMicrophone func(deviceID string, emit func(asr.LiveSubtitle)) (stop func(), err error)
+	VoiceOutput      practice.AudioSink
 	// Monitor reports an endpoint's live RMS without recording its audio.
 	Monitor func(loopback bool, deviceID string, emit func(float32)) (stop func(), err error)
 	ASR     *asr.Service
@@ -51,7 +54,10 @@ type App struct {
 	MoveData     func(dir string) (string, error)
 	CheckUpdates func() // opens the MyGo updater check dialog when built with updates
 
-	win *mygo.Window
+	win        *mygo.Window
+	voiceMode  voiceMode
+	practice   practicePageState
+	virtualMic virtualMicState
 	// sidebarToggled flips the sidebar from what the layout shows by default:
 	// hidden in the wide window, shown in the mid one.
 	sidebarToggled bool
@@ -419,6 +425,9 @@ func (a *App) Begin(win *mygo.Window) {
 		// audio monitors so background idle stays near 0% CPU and low RAM.
 		pause := func() {
 			a.update(func() {
+				if a.practice.mic != nil {
+					a.cancelPractice()
+				}
 				a.syncPreview()
 				a.syncAudioMonitors()
 			})
@@ -434,6 +443,7 @@ func (a *App) Begin(win *mygo.Window) {
 		win.OnHide(pause)
 		win.OnShow(resume)
 		win.OnFocus(resume)
+		win.OnClosed(a.leaveVoiceMode)
 	}
 	a.trLang = "en"
 	if a.Prefs != nil {
@@ -543,6 +553,7 @@ func layoutOf(width float32) string {
 // toggleLibrary switches between the recorder and the library where only one
 // of them fits.
 func (a *App) toggleLibrary(float32) {
+	a.leaveVoiceMode()
 	a.recorderOpen = !a.recorderOpen
 	if !a.recorderOpen {
 		a.closeDetail()
@@ -658,6 +669,10 @@ func (a *App) frame(t *ui.Theme) {
 						a.subtitlesPage(t)
 					case a.audioNotesOpen:
 						a.audioNotesPage(t)
+					case a.voiceMode == modePractice:
+						a.practicePage(ui.Current(), t)
+					case a.voiceMode == modeVirtualMic:
+						a.virtualMicPage(ui.Current(), t)
 					case !a.recorderOpen:
 						a.libraryPage(t)
 					default:
@@ -979,6 +994,7 @@ func (a *App) selectMedia(id int64) {
 	if a.sel == id {
 		return
 	}
+	a.leaveVoiceMode()
 	a.forget()
 	a.sel = id
 	if lang, ok := a.mediaLang[id]; ok {

@@ -72,11 +72,22 @@ func main() {
 			return asrSvc.StartLive(rate, channels, emit)
 		})
 	}
+	listenMicrophone := func(deviceID string, emit func(asr.LiveSubtitle)) (func(), error) {
+		return capture.ListenMicrophone(deviceID, func(rate, channels int) (capture.LiveWriter, error) {
+			w, err := asrSvc.StartLive(rate, channels, emit)
+			if err != nil {
+				emit(asr.LiveSubtitle{Error: err.Error()})
+			}
+			return w, err
+		})
+	}
 
 	app := &native.App{
-		Listen:  listen,
-		Monitor: capture.MonitorAudio,
-		Lib:     lib, Rec: rec, ASR: asrSvc, Trans: trSvc, Sum: sumSvc, Jobs: js, MM: mm,
+		Listen:           listen,
+		ListenMicrophone: listenMicrophone,
+		VoiceOutput:      defaultVoiceOutput{},
+		Monitor:          capture.MonitorAudio,
+		Lib:              lib, Rec: rec, ASR: asrSvc, Trans: trSvc, Sum: sumSvc, Jobs: js, MM: mm,
 		Preview:      capture.NewPreviewer(backend), // the picture of a source, before recording
 		Prefs:        prefs,
 		Logs:         native.DefaultLogs,

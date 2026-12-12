@@ -1048,6 +1048,7 @@ func (a *App) pickSource() {
 }
 
 func (a *App) startRecording() {
+	a.leaveVoiceMode()
 	a.stopAudioMonitors()
 	a.stopSubtitles() // one listener at a time: the recording takes the sound
 	a.subtitlesOpen = false

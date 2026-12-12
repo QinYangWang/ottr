@@ -1,0 +1,115 @@
+package practice
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"strings"
+	"time"
+)
+
+type TTSClient interface {
+	Synthesize(ctx context.Context, text string, cfg Config) ([]byte, error)
+}
+
+type AudioSink interface {
+	PlayWAV(ctx context.Context, wav []byte, deviceID string) error
+}
+
+type OpenAITTSClient struct{}
+
+var speechClient = newHTTPClient(2 * time.Minute)
+
+const (
+	maxReferenceBytes = 10 << 20
+	maxSpeechBytes    = 32 << 20
+)
+
+func (OpenAITTSClient) Synthesize(ctx context.Context, text string, cfg Config) ([]byte, error) {
+	if strings.TrimSpace(text) == "" || strings.TrimSpace(cfg.TTSModel) == "" {
+		return nil, errors.New("practice speech: text and a TTS model are required")
+	}
+	endpoint, err := apiEndpoint(cfg.TTSBaseURL, "/audio/speech")
+	if err != nil {
+		return nil, err
+	}
+	speed := cfg.TTSSpeed
+	if speed == 0 {
+		speed = 1
+	}
+	if speed < 0 || math.IsNaN(speed) || math.IsInf(speed, 0) {
+		return nil, errors.New("practice speech: speed must be positive and finite")
+	}
+	request := struct {
+		Model          string  `json:"model"`
+		Input          string  `json:"input"`
+		Voice          string  `json:"voice"`
+		Speed          float64 `json:"speed"`
+		ResponseFormat string  `json:"response_format"`
+		ReferenceAudio string  `json:"reference_audio,omitempty"`
+	}{Model: cfg.TTSModel, Input: text, Voice: cfg.TTSVoice, Speed: speed, ResponseFormat: "wav"}
+	if cfg.VoiceCloneRefPath != "" {
+		if !cfg.VoiceCloneAuthorized {
+			return nil, errors.New("practice speech: voice cloning requires authorization")
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		ref, err := readReference(cfg.VoiceCloneRefPath)
+		if err != nil {
+			return nil, err
+		}
+		request.ReferenceAudio = base64.StdEncoding.EncodeToString(ref)
+	}
+	resp, err := postJSON(ctx, speechClient, endpoint, cfg.TTSAPIKey, nil, request)
+	if err != nil {
+		return nil, fmt.Errorf("practice speech: %w", err)
+	}
+	defer resp.Body.Close()
+	wav, err := readAudio(resp.Body, maxSpeechBytes)
+	if err != nil {
+		return nil, fmt.Errorf("practice speech: %w", err)
+	}
+	return wav, nil
+}
+
+func readReference(path string) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, errors.New("practice speech: reference audio must be a readable regular file")
+	}
+	if info.Size() > maxReferenceBytes {
+		return nil, errors.New("practice speech: reference audio is too large")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, errors.New("practice speech: cannot open reference audio")
+	}
+	defer f.Close()
+	data, err := readAudio(f, maxReferenceBytes)
+	if err != nil {
+		if _, ok := errors.AsType[*os.PathError](err); ok {
+			return nil, errors.New("practice speech: cannot read reference audio")
+		}
+		return nil, fmt.Errorf("practice speech: reference audio: %w", err)
+	}
+	return data, nil
+}
+
+func readAudio(r io.Reader, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, fmt.Errorf("could not read audio: %w", err)
+	}
+	if len(data) == 0 {
+		return nil, errors.New("empty audio")
+	}
+	if int64(len(data)) > limit {
+		return nil, errors.New("audio is too large")
+	}
+	return data, nil
+}

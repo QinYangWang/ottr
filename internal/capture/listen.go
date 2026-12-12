@@ -5,8 +5,18 @@ package capture
 // recorded: the engine of Live Subtitles. The returned stop ends the stream
 // and closes the sink, which decodes what it still holds.
 func ListenSystem(deviceID string, live LiveStarter) (stop func(), err error) {
+	return listenAudio(true, deviceID, live)
+}
+
+// ListenMicrophone streams microphone audio to the live sink without recording.
+// An empty deviceID selects the default microphone.
+func ListenMicrophone(deviceID string, starter LiveStarter) (stop func(), err error) {
+	return listenAudio(false, deviceID, starter)
+}
+
+func listenAudio(loopback bool, deviceID string, live LiveStarter) (stop func(), err error) {
 	feed := newLiveFeed(live)
-	as, err := startAudioStream(true, deviceID, feed, func(string, []float32, int, int) {})
+	as, err := startAudioStream(loopback, deviceID, feed, func(string, []float32, int, int) {})
 	if err != nil {
 		return nil, err
 	}
