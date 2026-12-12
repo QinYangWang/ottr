@@ -33,7 +33,7 @@ func addPracticeProvider(t *testing.T, a *App, baseURL string) {
 	}
 }
 
-func TestPracticeTextStreamingAndReset(t *testing.T) {
+func TestPracticeVoiceOnlyStreamingAndReset(t *testing.T) {
 	a, _ := newTestApp(t)
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -64,17 +64,28 @@ func TestPracticeTextStreamingAndReset(t *testing.T) {
 	t.Cleanup(server.Close)
 	t.Cleanup(a.cancelPractice)
 	addPracticeProvider(t, a, server.URL)
+	a.ListenMicrophone = func(_ string, emit func(asr.LiveSubtitle)) (func(), error) {
+		return func() {
+			emit(asr.LiveSubtitle{Utterance: 1, Text: "Hello tutor", Final: true})
+		}, nil
+	}
 	tt := ui.NewTester(a.view, 1100, 720)
 	voiceClick(t, tt, "Practice")
-	if a.voiceMode != modePractice || !tt.HasText("Speak or type to start the conversation.") {
+	if a.voiceMode != modePractice || !tt.HasText("Press Speak to start the conversation.") {
 		t.Fatalf("Practice did not open: %q", tt.Texts())
 	}
 	if !tt.HasText("Local tutor") {
 		t.Fatal("Practice did not load the configured provider")
 	}
-	voiceClick(t, tt, "Type a message")
-	tt.Type("Hello tutor")
-	voiceClick(t, tt, "Send")
+	if control, ok := tt.AccessByRole(ui.RoleTextField, ""); ok {
+		t.Fatalf("voice-only Practice has a text field: %+v", control)
+	}
+	if tt.HasText("Send") {
+		t.Fatal("voice-only Practice has a Send button")
+	}
+	voiceClick(t, tt, "Speak")
+	waitFor(t, tt, "Stop")
+	voiceClick(t, tt, "Stop")
 	waitFor(t, tt, "Welcome!")
 	if !tt.HasText("Cancel") || !tt.HasText("Thinking…") {
 		t.Fatal("no in-flight state or cancel control during streaming")
@@ -118,8 +129,8 @@ func TestPracticeMicrophoneFinalUtterances(t *testing.T) {
 	tt := ui.NewTester(a.view, 1100, 720)
 	voiceClick(t, tt, "Practice")
 	voiceClick(t, tt, "Speak")
-	waitFor(t, tt, "Finish")
-	voiceClick(t, tt, "Finish")
+	waitFor(t, tt, "Stop")
+	voiceClick(t, tt, "Stop")
 	waitFor(t, tt, "Nice to meet you.")
 	select {
 	case got := <-heard:
@@ -152,8 +163,8 @@ func TestPracticeMicrophoneUnavailableAndEmpty(t *testing.T) {
 			voiceClick(t, tt, "Practice")
 			voiceClick(t, tt, "Speak")
 			if tc.name == "empty" {
-				waitFor(t, tt, "Finish")
-				voiceClick(t, tt, "Finish")
+				waitFor(t, tt, "Stop")
+				voiceClick(t, tt, "Stop")
 			}
 			waitFor(t, tt, tc.want)
 		})

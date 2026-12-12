@@ -25,14 +25,14 @@ const (
 )
 
 type practicePageState struct {
-	session       *practice.Session
-	cfg           practice.Config
-	providers     []providers.Provider
-	providerErr   error
-	input, notice string
-	cancel        context.CancelFunc
-	turn          uint64
-	mic           *practiceMic
+	session     *practice.Session
+	cfg         practice.Config
+	providers   []providers.Provider
+	providerErr error
+	notice      string
+	cancel      context.CancelFunc
+	turn        uint64
+	mic         *practiceMic
 }
 
 type practiceMic struct {
@@ -99,7 +99,7 @@ func (a *App) loadPracticeProviders() {
 func (a *App) resetPractice() {
 	a.cancelPractice()
 	a.practice.session = nil
-	a.practice.input, a.practice.notice = "", ""
+	a.practice.notice = ""
 }
 
 func (a *App) cancelPractice() {
@@ -132,10 +132,9 @@ func (a *App) practiceSession() *practice.Session {
 	return nil
 }
 
-func (a *App) sendPractice(text string) {
+func (a *App) sendPracticeUtterance(text string) {
 	s := &a.practice
-	text = strings.TrimSpace(text)
-	if text == "" || s.cancel != nil || s.mic != nil {
+	if s.cancel != nil || s.mic != nil {
 		return
 	}
 	session := a.practiceSession()
@@ -159,7 +158,7 @@ func (a *App) sendPractice(text string) {
 	s.cancel = cancel
 	s.turn++
 	turn := s.turn
-	s.notice, s.input = "", ""
+	s.notice = ""
 	go func() {
 		err := session.SendText(ctx, text)
 		a.update(func() {
@@ -262,7 +261,7 @@ func (a *App) finishPracticeMic(m *practiceMic) {
 				s.notice = a.tr("No speech was recognized. Try again.")
 				return
 			}
-			a.sendPractice(text)
+			a.sendPracticeUtterance(text)
 		})
 	}()
 }
@@ -341,7 +340,7 @@ func (a *App) practicePage(c *ui.Context, t *ui.Theme) {
 			if notice != "" {
 				ui.Text(c, notice).TextColor(p.Label2).FontSize(12)
 			}
-			a.practiceControls(c, t, busy)
+			a.practiceControls(c, t)
 		})
 	})
 }
@@ -396,7 +395,7 @@ func (a *App) practiceTranscript(c *ui.Context, t *ui.Theme, snap practice.Snaps
 	ui.Scroll(c.Key("practice-transcript")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Column(c).FillWidth().Padding(8, 16).Gap(8).Children(func() {
 			if len(snap.History) == 0 && heard == "" {
-				ui.Text(c, a.tr("Speak or type to start the conversation.")).TextColor(p.Label3).FontSize(13)
+				ui.Text(c, a.tr("Press Speak to start the conversation.")).TextColor(p.Label3).FontSize(13)
 			}
 			message := func(key any, role practice.Role, text, feedback string) {
 				label, fill := a.tr("Tutor"), p.Hover
@@ -425,28 +424,21 @@ func (a *App) practiceTranscript(c *ui.Context, t *ui.Theme, snap practice.Snaps
 	})
 }
 
-func (a *App) practiceControls(c *ui.Context, t *ui.Theme, busy bool) {
+func (a *App) practiceControls(c *ui.Context, t *ui.Theme) {
 	s := &a.practice
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+	ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
 		if s.cancel != nil || (s.mic != nil && (s.mic.stop == nil || s.mic.stopping)) {
 			if kit.Button(c.Key("cancel-practice"), t, kit.Secondary, nil, a.tr("Cancel"), false).Clicked() {
 				a.cancelPractice()
 			}
-		} else {
-			label := a.tr("Speak")
-			if s.mic != nil {
-				label = a.tr("Finish")
-			}
-			if kit.Button(c.Key("practice-mic"), t, kit.Secondary, iconMic, label, false).Clicked() {
-				a.togglePracticeMic()
-			}
+			return
 		}
-		input := kit.Field(c.Key("practice-input"), t, &s.input, a.tr("Type a message"), nil).
-			Placeholder(a.tr("Type a message")).Disabled(busy)
-		send := kit.Button(c.Key("send-practice"), t, kit.Primary, nil, a.tr("Send"), false).
-			Disabled(busy || strings.TrimSpace(s.input) == "")
-		if !busy && (send.Clicked() || input.Submitted()) {
-			a.sendPractice(s.input)
+		label, icon := a.tr("Speak"), iconMic
+		if s.mic != nil {
+			label, icon = a.tr("Stop"), iconStopSolid
+		}
+		if kit.Button(c.Key("practice-mic"), t, kit.Primary, icon, label, false).Clicked() {
+			a.togglePracticeMic()
 		}
 	})
 }
