@@ -38,6 +38,8 @@ type App struct {
 	// Live Subtitles. emit is called off the UI thread.
 	Listen           func(deviceID string, emit func(asr.LiveSubtitle)) (stop func(), err error)
 	ListenMicrophone func(deviceID string, emit func(asr.LiveSubtitle)) (stop func(), err error)
+	VoiceTranslate   practice.TextTranslator
+	VoiceTTS         practice.TTSClient
 	VoiceOutput      practice.AudioSink
 	// Monitor reports an endpoint's live RMS without recording its audio.
 	Monitor func(loopback bool, deviceID string, emit func(float32)) (stop func(), err error)
