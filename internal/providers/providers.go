@@ -30,6 +30,9 @@ type AI struct {
 	Headers map[string]string `json:"headers,omitempty"`
 }
 
+// Provider is a configured OpenAI-compatible AI endpoint.
+type Provider = AI
+
 // ErrIncomplete is a provider without an address or a model.
 var ErrIncomplete = errors.New("an AI provider needs an address and a model")
 

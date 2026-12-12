@@ -35,8 +35,12 @@ func (a *App) navModes(t *ui.Theme) {
 	if a.navMode(t, iconCaptions, style.Hex("#007AFF"), "Live Subtitles", "", free && a.subtitlesOpen, false) {
 		a.showSubtitles()
 	}
-	a.navMode(t, iconMessage, style.Hex("#34C759"), "Practice", "", false, true)
-	a.navMode(t, iconMic, style.Hex("#AF52DE"), "Virtual Mic", "", false, true)
+	if a.navMode(t, iconMessage, style.Hex("#34C759"), "Practice", "", free && a.voiceMode == modePractice, false) {
+		a.showVoiceMode(modePractice)
+	}
+	if a.navMode(t, iconMic, style.Hex("#AF52DE"), "Virtual Mic", "", free && a.voiceMode == modeVirtualMic, false) {
+		a.showVoiceMode(modeVirtualMic)
+	}
 }
 
 // navMode is one mode of the sidebar: its pastel line icon and name, and an
@@ -77,6 +81,7 @@ func (a *App) navMode(t *ui.Theme, icon *ui.SVG, tile style.Color, label, count 
 
 // showSubtitles opens Live Subtitles.
 func (a *App) showSubtitles() {
+	a.leaveVoiceMode()
 	a.closeSettings()
 	a.closeDetail()
 	a.recorderOpen = false

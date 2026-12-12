@@ -24,6 +24,7 @@ func (a *App) showAudioNotes() {
 	if a.recording && !a.audioRecording {
 		return
 	}
+	a.leaveVoiceMode()
 	a.closeSettings()
 	a.closeDetail()
 	a.subtitlesOpen = false
@@ -47,6 +48,7 @@ func (a *App) showAudioNotes() {
 // startAudioOnlyRecording begins a pure audio-only recording (WAV + live
 // transcription, no screen/video capture).
 func (a *App) startAudioOnlyRecording() {
+	a.leaveVoiceMode()
 	a.stopAudioMonitors()
 	a.stopSubtitles()
 	a.subtitlesOpen = false
