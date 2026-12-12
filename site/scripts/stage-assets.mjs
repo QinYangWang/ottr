@@ -6,7 +6,7 @@ const docs = new URL("../../docs/assets/", import.meta.url);
 await mkdir(assets, { recursive: true });
 await Promise.all([
   ...((await readdir(docs))
-    .filter((file) => /\.(gif|png|webp)$/.test(file))
+    .filter((file) => /\.(gif|mp4|png|webp)$/.test(file))
     .map((file) => copyFile(new URL(file, docs), new URL(file, assets)))),
   copyFile(new URL("../../internal/native/icon.png", import.meta.url), new URL("icon.png", assets)),
   copyFile(new URL("../PAYDAY-LICENSE.txt", import.meta.url), new URL("PAYDAY-LICENSE.txt", publicDir)),
