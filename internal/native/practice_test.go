@@ -222,3 +222,46 @@ func TestVirtualMicTestVoiceAndOptIn(t *testing.T) {
 		t.Fatal("enabling the opt-in did not apply the reference path")
 	}
 }
+
+func TestVirtualMicFormFieldsFitCards(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.showVoiceMode(modeVirtualMic)
+	tt := ui.NewTester(a.view, 900, 900)
+	tt.Frame()
+
+	bounds := func(name string) ui.Rect {
+		t.Helper()
+		r, ok := tt.Find(name)
+		if !ok || r.H <= 0 {
+			t.Fatalf("missing or empty %q: %+v", name, r)
+		}
+		return r
+	}
+	input := func(name string) ui.Rect {
+		t.Helper()
+		field, ok := tt.AccessByRole(ui.RoleTextField, name)
+		if !ok {
+			t.Fatalf("missing text input %q", name)
+		}
+		return field.Bounds
+	}
+	model := input("TTS model")
+	if model.H <= 0 {
+		t.Fatal("the model input is not visible")
+	}
+	for _, pair := range [][2]string{
+		{"Virtual audio device name or ID", "The built-in player uses the system default. Leave the device field blank and set the virtual cable as your system output; explicit device IDs require a device-aware player."},
+		{"TTS endpoint URL", "Use an OpenAI-compatible speech endpoint, such as a local cosyvoice.cpp or PocketTTS.cpp server."},
+		{"TTS API key", "TTS model"},
+		{"Reference audio path", "Test Voice"},
+	} {
+		label, next := bounds(pair[0]), bounds(pair[1])
+		field := input(pair[0])
+		if field.H != model.H {
+			t.Errorf("%q input is clipped: height %.1f, want %.1f", pair[0], field.H, model.H)
+		}
+		if label.Y+label.H > field.Y || field.Y+field.H > next.Y {
+			t.Errorf("%q intersects its label or following content: label %+v, field %+v, next %+v", pair[0], label, field, next)
+		}
+	}
+}

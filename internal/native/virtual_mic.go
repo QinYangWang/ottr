@@ -120,9 +120,9 @@ func (a *App) virtualMicPage(c *ui.Context, t *ui.Theme) {
 						ui.Text(c, a.tr("Use an OpenAI-compatible speech endpoint, such as a local cosyvoice.cpp or PocketTTS.cpp server.")).TextColor(p.Label2).FontSize(12)
 						a.voiceField(c, t, &s.apiKey, a.tr("TTS API key"), "", busy, true)
 						ui.Row(c).FillWidth().Gap(8).Children(func() {
-							a.voiceField(c, t, &s.model, a.tr("TTS model"), "", busy, false)
-							a.voiceField(c, t, &s.voice, a.tr("TTS voice"), "", busy, false)
-							a.voiceField(c, t, &s.speed, a.tr("Speech speed"), "1", busy, false)
+							a.voiceField(c, t, &s.model, a.tr("TTS model"), "", busy, false).Grow(1).Basis(0)
+							a.voiceField(c, t, &s.voice, a.tr("TTS voice"), "", busy, false).Grow(1).Basis(0)
+							a.voiceField(c, t, &s.speed, a.tr("Speech speed"), "1", busy, false).Grow(1).Basis(0)
 						})
 						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 							label := a.tr("Authorized Voice Clone")
@@ -150,12 +150,14 @@ func (a *App) virtualMicPage(c *ui.Context, t *ui.Theme) {
 	})
 }
 
-func (a *App) voiceField(c *ui.Context, t *ui.Theme, value *string, label, placeholder string, disabled, secret bool) {
-	ui.Column(c.Key(label)).Grow(1).Basis(0).MinWidth(0).Gap(4).Children(func() {
+func (a *App) voiceField(c *ui.Context, t *ui.Theme, value *string, label, placeholder string, disabled, secret bool) ui.Element {
+	return ui.Column(c.Key(label)).FillWidth().MinWidth(0).Gap(4).Children(func() {
 		ui.Text(c, label).FontSize(12).TextColor(pal(t).Label2).SingleLine()
-		input := kit.Field(c, t, value, label, nil).Placeholder(placeholder).Disabled(disabled)
-		if secret {
-			input.Password()
-		}
+		ui.Row(c).FillWidth().Children(func() {
+			input := kit.Field(c, t, value, label, nil).Placeholder(placeholder).Disabled(disabled)
+			if secret {
+				input.Password()
+			}
+		})
 	})
 }
