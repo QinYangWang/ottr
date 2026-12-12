@@ -119,8 +119,8 @@ func TestVirtualMicLiveSpeechToSpeechChineseToJapanese(t *testing.T) {
 	a.virtualMic.device = "BlackHole 2ch"
 	tt.Frame()
 
-	voiceClick(t, tt, "Start Virtual Mic")
-	waitFor(t, tt, "Stop Virtual Mic")
+	voiceClick(t, tt, "Start")
+	waitFor(t, tt, "Stop")
 	waitFor(t, tt, "Listening")
 	if swap, ok := tt.AccessByRole(ui.RoleButton, "Swap ⇄"); !ok || !swap.Disabled {
 		t.Fatal("Swap should be disabled during live translation")
@@ -170,9 +170,9 @@ func TestVirtualMicLiveSpeechToSpeechChineseToJapanese(t *testing.T) {
 		t.Fatalf("unexpected AudioSink call: wav=%q device=%q", playedWAV, playedDevice)
 	}
 
-	// Stop Virtual Mic stops mic capture and returns to Idle while keeping latest text visible.
-	voiceClick(t, tt, "Stop Virtual Mic")
-	waitFor(t, tt, "Start Virtual Mic")
+	// Stop returns to Idle while keeping the latest captions visible.
+	voiceClick(t, tt, "Stop")
+	waitFor(t, tt, "Start")
 	waitFor(t, tt, "Idle")
 	if !tt.HasText("你好，很高兴认识你。") || !tt.HasText("こんにちは、はじめまして。") {
 		t.Fatal("last recognized and translated text should remain visible after stopping")
@@ -193,20 +193,20 @@ func TestVirtualMicLiveValidationAndErrors(t *testing.T) {
 	voiceClick(t, tt, "Virtual Mic")
 
 	// Missing microphone listener.
-	voiceClick(t, tt, "Start Virtual Mic")
+	voiceClick(t, tt, "Start")
 	waitFor(t, tt, "Microphone or live speech recognition is unavailable.")
 
 	// Missing TTS endpoint/model.
 	a.ListenMicrophone = func(string, func(asr.LiveSubtitle)) (func(), error) {
 		return nil, errors.New("no mic")
 	}
-	voiceClick(t, tt, "Start Virtual Mic")
+	voiceClick(t, tt, "Start")
 	waitFor(t, tt, "Enter a TTS endpoint and model to start Virtual Mic.")
 
 	// Mic startup error.
 	a.virtualMic.endpoint, a.virtualMic.model = "http://127.0.0.1:8080/v1", "tts"
 	tt.Frame()
-	voiceClick(t, tt, "Start Virtual Mic")
+	voiceClick(t, tt, "Start")
 	waitFor(t, tt, "Microphone or live speech recognition is unavailable. no mic")
 }
 
@@ -256,26 +256,37 @@ func TestVirtualMicLiveLayoutNonOverlap(t *testing.T) {
 	}
 
 	speechHeader := bounds("Live Translation")
-	srcLabel := bounds("Source language")
-	dstLabel := bounds("Target language")
-	startBtn := bounds("Start Virtual Mic")
+	srcLabel := bounds("Source")
+	dstLabel := bounds("Target")
+	startBtn := bounds("Start")
 	swapBtn := bounds("Swap ⇄")
 	statusLbl := bounds("Idle")
-	recLabel := bounds("You spoke")
-	trLabel := bounds("Meeting hears")
-	outHeader := bounds("Output routing")
-	ttsHeader := bounds("TTS & Voice Cloning")
-	testBtn := bounds("Test Voice")
+	recLabel := bounds("Original")
+	trLabel := bounds("Translated")
+	settings, ok := tt.AccessByRole(ui.RoleHeading, "Settings")
+	if !ok || settings.Bounds.W <= 0 || settings.Bounds.H <= 0 {
+		t.Fatalf("missing or empty Settings heading: %+v", settings)
+	}
+	testBtn := bounds("Test")
+	emptyCaptions := 0
+	for _, text := range tt.Texts() {
+		if text == "—" {
+			emptyCaptions++
+		}
+	}
+	if emptyCaptions != 2 {
+		t.Errorf("empty caption placeholders = %d, want 2", emptyCaptions)
+	}
 
 	// Horizontal row controls must not overlap each other.
 	rowItems := []struct {
 		name string
 		r    ui.Rect
 	}{
-		{"Source language", srcLabel},
+		{"Source", srcLabel},
 		{"Swap ⇄", swapBtn},
-		{"Target language", dstLabel},
-		{"Start Virtual Mic", startBtn},
+		{"Target", dstLabel},
+		{"Start", startBtn},
 		{"Idle", statusLbl},
 	}
 	for i := 0; i < len(rowItems); i++ {
@@ -288,7 +299,7 @@ func TestVirtualMicLiveLayoutNonOverlap(t *testing.T) {
 
 	// Side-by-side caption boxes must not overlap.
 	if recLabel.X+recLabel.W > trLabel.X || recLabel.Y != trLabel.Y {
-		t.Errorf("You spoke %+v and Meeting hears %+v are not side-by-side", recLabel, trLabel)
+		t.Errorf("Original %+v and Translated %+v are not side-by-side", recLabel, trLabel)
 	}
 
 	// Vertical ordering across sections must be strictly non-overlapping.
@@ -297,11 +308,10 @@ func TestVirtualMicLiveLayoutNonOverlap(t *testing.T) {
 		r    ui.Rect
 	}{
 		{"Live Translation", speechHeader},
-		{"Source language", srcLabel},
-		{"You spoke", recLabel},
-		{"Output routing", outHeader},
-		{"TTS & Voice Cloning", ttsHeader},
-		{"Test Voice", testBtn},
+		{"Source", srcLabel},
+		{"Original", recLabel},
+		{"Settings", settings.Bounds},
+		{"Test", testBtn},
 	}
 	for i := 0; i+1 < len(verticalOrder); i++ {
 		cur, next := verticalOrder[i], verticalOrder[i+1]
