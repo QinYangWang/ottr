@@ -26,11 +26,19 @@ export function initTabs() {
       panels.forEach((panel, i) => {
         const on = i === index;
         panel.hidden = !on;
+        const video = panel.querySelector("video");
+        if (video) {
+          if (on) {
+            video.loop = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          } else if (!video.paused) {
+            video.pause();
+          }
+        }
         if (on) {
-          const image = panel.querySelector<HTMLImageElement>("img[data-src]");
-          if (image?.dataset.src) {
-            image.src = image.dataset.src;
-            delete image.dataset.src;
+          const media = panel.querySelector<HTMLImageElement | HTMLVideoElement>("img[data-src], video[data-src]");
+          if (media?.dataset.src) {
+            media.src = media.dataset.src;
+            delete media.dataset.src;
           }
         }
       });

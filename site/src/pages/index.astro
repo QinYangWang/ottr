@@ -15,7 +15,10 @@ const stats = [
 const features = [
   ["f1_t", "f1_d"], ["f2_t", "f2_d"], ["f3_t", "f3_d"],
   ["f4_t", "f4_d"], ["f5_t", "f5_d"], ["f6_t", "f6_d"],
+  ["f7_t", "f7_d", "practice.png", "f7_alt"],
+  ["f8_t", "f8_d", "virtual-mic.png", "f8_alt"],
 ] as const;
+const assets = import.meta.env.BASE_URL.replace(/\/$/, "") + "/assets/";
 const questions = [["q1", "a1"], ["q2", "a2"], ["q3", "a3"]] as const;
 const github = "https://github.com/QinYangWang/ottr";
 ---
@@ -38,11 +41,14 @@ const github = "https://github.com/QinYangWang/ottr";
     <p class="mono-label mb-3 text-accent" data-i18n="feat_eyebrow">{copy.en.feat_eyebrow}</p>
     <h2 id="features-title" class="max-w-2xl text-display-md" data-i18n="feat_title">{copy.en.feat_title}</h2>
     <div class="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {features.map(([title, description], index) => (
+      {features.map(([title, description, screenshot, alt], index) => (
         <article class="rounded-card bg-wash p-6">
           <span class="mono-label text-accent">{String(index + 1).padStart(2, "0")}</span>
           <h3 class="mt-3 text-title" data-i18n={title}>{copy.en[title]}</h3>
           <p class="mt-2 text-sm text-ink-soft" data-i18n={description}>{copy.en[description]}</p>
+          {screenshot && (
+            <img src={assets + screenshot} width="1280" height="800" loading="lazy" decoding="async" class="mt-4 w-full rounded-card border border-line" alt={copy.en[alt]} data-i18n-alt={alt} />
+          )}
         </article>
       ))}
     </div>

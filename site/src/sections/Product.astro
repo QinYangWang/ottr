@@ -5,6 +5,7 @@ const assets = import.meta.env.BASE_URL.replace(/\/$/, "") + "/assets/";
 const views = [
   ["playback", "tab_playback"], ["recording", "tab_recording"], ["live-subtitles", "tab_live"],
   ["audio-notes", "tab_audio"], ["library", "tab_library"], ["onboarding", "tab_onboarding"],
+  ["practice", "tab_practice"],
 ] as const;
 ---
 
@@ -23,12 +24,16 @@ const views = [
       <section id={view + "-preview"} data-panel role="tabpanel" aria-labelledby={view + "-tab"} tabindex="0" hidden={index !== 0} class="overflow-hidden rounded-card border border-line bg-wash">
         <header class="flex justify-between gap-3 border-b border-line px-4 py-2 text-sm">
           <span data-i18n={key}>{copy.en[key]}</span>
-          <span class="mono-label self-center text-muted">{view}.gif</span>
+          <span class="mono-label self-center text-muted">{view === "practice" ? "practice-demo.mp4" : view + ".gif"}</span>
         </header>
-        <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset={assets + view + ".png"} />
-          <img src={index === 0 ? assets + view + ".gif" : undefined} data-src={index === 0 ? undefined : assets + view + ".gif"} loading="lazy" decoding="async" class="aspect-[8/5] w-full object-contain" alt={copy.en[key]} data-i18n-alt={key} />
-        </picture>
+        {view === "practice" ? (
+          <video controls muted loop playsinline preload="none" poster={assets + "practice.png"} data-src={assets + "practice-demo.mp4"} class="aspect-[8/5] w-full object-contain" aria-label={copy.en[key]} data-i18n-label={key}></video>
+        ) : (
+          <picture>
+            <source media="(prefers-reduced-motion: reduce)" srcset={assets + view + ".png"} />
+            <img src={index === 0 ? assets + view + ".gif" : undefined} data-src={index === 0 ? undefined : assets + view + ".gif"} loading="lazy" decoding="async" class="aspect-[8/5] w-full object-contain" alt={copy.en[key]} data-i18n-alt={key} />
+          </picture>
+        )}
       </section>
     ))}
   </div>
