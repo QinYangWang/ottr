@@ -487,6 +487,7 @@ type crispasrLiveSink struct {
 	readEnd            chan struct{}
 	stderr             *bytes.Buffer
 
+	writeMu sync.Mutex
 	mu      sync.Mutex
 	queued  int64
 	dropped int64
@@ -495,6 +496,11 @@ type crispasrLiveSink struct {
 }
 
 func (s *crispasrLiveSink) Write(pcm []byte) (int, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if s.closed {
+		return 0, io.ErrClosedPipe
+	}
 	samples := s.conv.Feed(f32le(pcm))
 	if len(samples) > 0 {
 		s.push(encodePCM16LE(samples))
@@ -564,18 +570,20 @@ func (s *crispasrLiveSink) readLoop(stdout io.Reader) {
 }
 
 func (s *crispasrLiveSink) Close() error {
+	s.writeMu.Lock()
+	if s.closed {
+		s.writeMu.Unlock()
+		<-s.readEnd
+		return nil
+	}
 	if flush := s.conv.Flush(); len(flush) > 0 {
 		s.push(encodePCM16LE(flush))
 	}
 	s.mu.Lock()
-	if s.closed {
-		s.mu.Unlock()
-		<-s.done
-		return nil
-	}
 	s.closed = true
 	s.mu.Unlock()
 	close(s.queue)
+	s.writeMu.Unlock()
 
 	// Give crispasr a brief moment after stdin EOF to emit its final utterance,
 	// then terminate immediately so memory returns to the OS without delay.

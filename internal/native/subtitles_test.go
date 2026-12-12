@@ -14,8 +14,7 @@ import (
 )
 
 // Live Subtitles opens from the Modes section, listens with nothing
-// recorded, shows what it heard and stops; Practice and Virtual Mic say they
-// are not built.
+// recorded, shows what it heard and stops.
 func TestLiveSubtitlesListenAndStop(t *testing.T) {
 	a, _ := newTestApp(t)
 	var emit func(asr.LiveSubtitle)

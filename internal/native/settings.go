@@ -23,6 +23,7 @@ import (
 
 // openSettings shows the Settings section in this window.
 func (a *App) openSettings() {
+	a.leaveVoiceMode()
 	a.settingsOpen = true
 }
 

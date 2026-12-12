@@ -5,14 +5,31 @@ import (
 	"archive/zip"
 	"compress/gzip"
 	"encoding/binary"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
 
 	"ottr/internal/models"
 	"ottr/internal/storage"
 )
+
+func TestCrispASRLiveWriteDuringClose(t *testing.T) {
+	done := make(chan struct{})
+	close(done)
+	s := &crispasrLiveSink{
+		conv: NewConverter(48000, 1), queue: make(chan []byte, 2), done: done, readEnd: done,
+	}
+	var workers sync.WaitGroup
+	workers.Go(func() { _, _ = s.Write(make([]byte, 480*4)) })
+	workers.Go(func() { _ = s.Close() })
+	workers.Wait()
+	if _, err := s.Write(make([]byte, 4)); err != io.ErrClosedPipe {
+		t.Fatalf("write after close returned %v", err)
+	}
+}
 
 func TestEncodePCM16LE(t *testing.T) {
 	in := []float32{0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5}
