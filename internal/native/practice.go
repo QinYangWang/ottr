@@ -61,6 +61,7 @@ func (a *App) leaveVoiceMode() {
 	case modePractice:
 		a.cancelPractice()
 	case modeVirtualMic:
+		a.stopVirtualMic()
 		a.stopVoiceTest()
 	}
 	a.voiceMode = 0
