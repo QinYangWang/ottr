@@ -636,7 +636,7 @@ func (a *App) railSidebar(t *ui.Theme) {
 		if a.railButton(t, railPractice, "Practice", false, free && a.voiceMode == modePractice) {
 			a.showVoiceMode(modePractice)
 		}
-		if a.railButton(t, railMic, "Virtual Mic", false, free && a.voiceMode == modeVirtualMic) {
+		if a.railButton(t, barSpeaker, "Virtual Mic", false, free && a.voiceMode == modeVirtualMic) {
 			a.showVoiceMode(modeVirtualMic)
 		}
 		ui.Box().Style(s.Width(24), s.Height(1), s.Margin(4, 0), s.Background(p.Separator2))
