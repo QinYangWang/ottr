@@ -204,20 +204,23 @@ func TestVirtualMicTestVoiceAndOptIn(t *testing.T) {
 	})
 	tt := ui.NewTester(a.view, 1100, 800)
 	voiceClick(t, tt, "Virtual Mic")
-	if a.voiceMode != modeVirtualMic || a.virtualMic.authorized || !tt.HasText("Output routing") {
+	if a.voiceMode != modeVirtualMic || a.virtualMic.authorized || !tt.HasText("Settings") {
 		t.Fatal("virtual mic page did not open with opt-in off")
 	}
-	voiceClick(t, tt, "Test Voice")
+	if field, ok := tt.AccessByRole(ui.RoleTextField, "Reference audio"); !ok || !field.Disabled {
+		t.Fatal("reference audio must be disabled until voice cloning is enabled")
+	}
+	voiceClick(t, tt, "Test")
 	waitFor(t, tt, "Enter a TTS endpoint and model to test the voice.")
 	a.virtualMic.endpoint, a.virtualMic.model, a.virtualMic.voice = server.URL, "tts", "speaker"
 	a.virtualMic.device, a.virtualMic.reference = "virtual-cable", "unused.wav"
 	a.virtualMic.speed = "NaN"
 	tt.Frame()
-	voiceClick(t, tt, "Test Voice")
+	voiceClick(t, tt, "Test")
 	waitFor(t, tt, "Enter a valid speech speed in Virtual Mic.")
 	a.virtualMic.speed = "1.1"
 	tt.Frame()
-	voiceClick(t, tt, "Test Voice")
+	voiceClick(t, tt, "Test")
 	waitFor(t, tt, "Voice test complete.")
 	select {
 	case got := <-sink:
@@ -227,7 +230,7 @@ func TestVirtualMicTestVoiceAndOptIn(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("voice test never played audio")
 	}
-	voiceClick(t, tt, "Authorized Voice Clone")
+	voiceClick(t, tt, "Voice Clone")
 	cfg, err := a.virtualMic.config()
 	if err != nil || !cfg.VoiceCloneAuthorized || !strings.HasSuffix(cfg.VoiceCloneRefPath, "unused.wav") {
 		t.Fatal("enabling the opt-in did not apply the reference path")
@@ -256,23 +259,33 @@ func TestVirtualMicFormFieldsFitCards(t *testing.T) {
 		}
 		return field.Bounds
 	}
-	model := input("TTS model")
+	model := input("Model")
 	if model.H <= 0 {
 		t.Fatal("the model input is not visible")
 	}
-	for _, pair := range [][2]string{
-		{"Virtual audio device name or ID", "The built-in player uses the system default. Leave the device field blank and set the virtual cable as your system output; explicit device IDs require a device-aware player."},
-		{"TTS endpoint URL", "Use an OpenAI-compatible speech endpoint, such as a local cosyvoice.cpp or PocketTTS.cpp server."},
-		{"TTS API key", "TTS model"},
-		{"Reference audio path", "Test Voice"},
+	for _, row := range []struct {
+		fields []string
+		next   string
+	}{
+		{[]string{"Output"}, "TTS URL"},
+		{[]string{"TTS URL", "API Key"}, "Model"},
+		{[]string{"Model", "Voice", "Speed"}, "Voice Clone"},
+		{[]string{"Reference audio"}, "Test"},
 	} {
-		label, next := bounds(pair[0]), bounds(pair[1])
-		field := input(pair[0])
-		if field.H != model.H {
-			t.Errorf("%q input is clipped: height %.1f, want %.1f", pair[0], field.H, model.H)
-		}
-		if label.Y+label.H > field.Y || field.Y+field.H > next.Y {
-			t.Errorf("%q intersects its label or following content: label %+v, field %+v, next %+v", pair[0], label, field, next)
+		next := bounds(row.next)
+		var prev ui.Rect
+		for i, name := range row.fields {
+			label, field := bounds(name), input(name)
+			if field.H != model.H || field.W <= 0 {
+				t.Errorf("%q input is clipped: %+v, want height %.1f", name, field, model.H)
+			}
+			if label.Y+label.H > field.Y || field.Y+field.H > next.Y {
+				t.Errorf("%q intersects its label or following content: label %+v, field %+v, next %+v", name, label, field, next)
+			}
+			if i > 0 && (prev.Y != field.Y || prev.X+prev.W > field.X) {
+				t.Errorf("%q does not fit beside the previous field: %+v and %+v", name, prev, field)
+			}
+			prev = field
 		}
 	}
 }

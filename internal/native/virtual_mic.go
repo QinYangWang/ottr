@@ -331,79 +331,72 @@ func (a *App) virtualMicPage(c *ui.Context, t *ui.Theme) {
 						})
 						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.End).Children(func() {
 							clearCaptions := func() { s.lastSource, s.lastTarget = "", "" }
-							practiceSelect(c, t, a.tr("Source language"), &s.sourceLang, a.virtualMicLanguageOptions(true), busy, clearCaptions)
+							practiceSelect(c, t, a.tr("Source"), &s.sourceLang, a.virtualMicLanguageOptions(true), busy, clearCaptions)
 							if kit.Button(c.Key("swap-virtual-mic"), t, kit.Secondary, nil, a.tr("Swap ⇄"), false).
 								Disabled(busy || s.sourceLang == "auto" || s.sourceLang == s.targetLang).Clicked() {
 								s.sourceLang, s.targetLang = s.targetLang, s.sourceLang
 								clearCaptions()
 							}
-							practiceSelect(c, t, a.tr("Target language"), &s.targetLang, a.virtualMicLanguageOptions(false), busy, clearCaptions)
+							practiceSelect(c, t, a.tr("Target"), &s.targetLang, a.virtualMicLanguageOptions(false), busy, clearCaptions)
 							if liveActive {
-								if kit.Button(c.Key("stop-virtual-mic"), t, kit.Primary, iconStopSolid, a.tr("Stop Virtual Mic"), false).Clicked() {
+								if kit.Button(c.Key("stop-virtual-mic"), t, kit.Primary, iconStopSolid, a.tr("Stop"), false).Clicked() {
 									a.stopVirtualMic()
 								}
 							} else {
-								if kit.Button(c.Key("start-virtual-mic"), t, kit.Primary, iconMic, a.tr("Start Virtual Mic"), testBusy).Clicked() {
+								if kit.Button(c.Key("start-virtual-mic"), t, kit.Primary, iconMic, a.tr("Start"), testBusy).Clicked() {
 									a.startVirtualMic()
 								}
 							}
 						})
 						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Stretch).Children(func() {
-							a.virtualMicCaptionBox(c, t, "vm-source-box", a.tr("You spoke"), sourceText, a.tr("Speak into your microphone to translate in real time."), p.Label2)
-							a.virtualMicCaptionBox(c, t, "vm-target-box", a.tr("Meeting hears"), targetText, a.tr("Translated speech will appear here and play to your virtual mic."), p.AccentInk)
+							a.virtualMicCaptionBox(c, t, "vm-source-box", a.tr("Original"), sourceText, p.Label2)
+							a.virtualMicCaptionBox(c, t, "vm-target-box", a.tr("Translated"), targetText, p.AccentInk)
 						})
 						if liveNotice != "" {
 							ui.Text(c, liveNotice).TextColor(p.Label2).FontSize(12)
 						}
 					})
 				})
-				ui.Text(c, a.tr("Output routing")).TextColor(p.Label).FontWeight(600)
 				kit.Group(c, t, func() {
 					ui.Column(c).FillWidth().Padding(10).Gap(6).Children(func() {
-						a.voiceField(c, t, &s.device, a.tr("Virtual audio device name or ID"), "", busy, false)
-						ui.Text(c, a.tr("The built-in player uses the system default. Leave the device field blank and set the virtual cable as your system output; explicit device IDs require a device-aware player.")).TextColor(p.Label2).FontSize(12)
-						ui.Text(c, a.tr("macOS: Install BlackHole 2ch separately. Select BlackHole 2ch as system output and as the microphone in your meeting app.")).TextColor(p.Label2).FontSize(12)
-						ui.Text(c, a.tr("Windows: Install VB-CABLE. Select CABLE Input as system output and CABLE Output as the microphone in your meeting app.")).TextColor(p.Label2).FontSize(12)
-					})
-				})
-				ui.Text(c, a.tr("TTS & Voice Cloning")).TextColor(p.Label).FontWeight(600)
-				kit.Group(c, t, func() {
-					ui.Column(c).FillWidth().Padding(10).Gap(6).Children(func() {
-						a.voiceField(c, t, &s.endpoint, a.tr("TTS endpoint URL"), "http://127.0.0.1:8080/v1", busy, false)
-						ui.Text(c, a.tr("Use an OpenAI-compatible speech endpoint, such as a local cosyvoice.cpp or PocketTTS.cpp server.")).TextColor(p.Label2).FontSize(12)
-						a.voiceField(c, t, &s.apiKey, a.tr("TTS API key"), "", busy, true)
+						ui.Text(c, a.tr("Settings")).Role(ui.RoleHeading).TextColor(p.Label).FontWeight(600)
+						a.voiceField(c, t, &s.device, a.tr("Output"), a.tr("System default (BlackHole / VB-CABLE)"), busy, false)
 						ui.Row(c).FillWidth().Gap(8).Children(func() {
-							a.voiceField(c, t, &s.model, a.tr("TTS model"), "", busy, false).Grow(1).Basis(0)
-							a.voiceField(c, t, &s.voice, a.tr("TTS voice"), "", busy, false).Grow(1).Basis(0)
-							a.voiceField(c, t, &s.speed, a.tr("Speech speed"), "1", busy, false).Grow(1).Basis(0)
+							a.voiceField(c, t, &s.endpoint, a.tr("TTS URL"), "http://127.0.0.1:8080/v1", busy, false).Grow(1).Basis(0)
+							a.voiceField(c, t, &s.apiKey, a.tr("API Key"), "", busy, true).Grow(1).Basis(0)
+						})
+						ui.Row(c).FillWidth().Gap(8).Children(func() {
+							a.voiceField(c, t, &s.model, a.tr("Model"), "", busy, false).Grow(1).Basis(0)
+							a.voiceField(c, t, &s.voice, a.tr("Voice"), "", busy, false).Grow(1).Basis(0)
+							a.voiceField(c, t, &s.speed, a.tr("Speed"), "1", busy, false).Grow(1).Basis(0)
 						})
 						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-							label := a.tr("Authorized Voice Clone")
-							kit.Switch(c.Key("authorize-voice-clone"), t, &s.authorized, label).Disabled(busy)
+							label := a.tr("Voice Clone")
+							kit.Switch(c.Key("authorize-voice-clone"), t, &s.authorized, label).
+								Tooltip(a.tr("Authorized voices only. Reference audio is sent to TTS.")).Disabled(busy)
 							ui.Text(c, label).FontSize(13).TextColor(p.Label)
 						})
-						ui.Text(c, a.tr("Only use a voice you own or have permission to clone. When enabled, the reference audio is sent to your configured TTS endpoint.")).TextColor(p.Label2).FontSize(12)
-						a.voiceField(c, t, &s.reference, a.tr("Reference audio path"), "", busy || !s.authorized, false)
+						a.voiceField(c, t, &s.reference, a.tr("Reference audio"), "", busy || !s.authorized, false)
+						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+							if testBusy {
+								if kit.Button(c.Key("cancel-voice-test"), t, kit.Secondary, nil, a.tr("Cancel"), false).Clicked() {
+									a.stopVoiceTest()
+								}
+							} else if kit.Button(c.Key("test-voice"), t, kit.Secondary, nil, a.tr("Test"), false).Disabled(liveActive).Clicked() {
+								a.testVoice()
+							}
+							if s.notice != "" {
+								ui.Text(c, s.notice).Grow(1).MinWidth(0).TextColor(p.Label2).FontSize(12)
+							}
+						})
 					})
-				})
-				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-					if testBusy {
-						if kit.Button(c.Key("cancel-voice-test"), t, kit.Secondary, nil, a.tr("Cancel"), false).Clicked() {
-							a.stopVoiceTest()
-						}
-					} else if kit.Button(c.Key("test-voice"), t, kit.Primary, nil, a.tr("Test Voice"), liveActive).Clicked() {
-						a.testVoice()
-					}
-					if s.notice != "" {
-						ui.Text(c, s.notice).Grow(1).MinWidth(0).TextColor(p.Label2).FontSize(12)
-					}
 				})
 			})
 		})
 	})
 }
 
-func (a *App) virtualMicCaptionBox(c *ui.Context, t *ui.Theme, key, label, value, placeholder string, headingInk ui.Color) {
+func (a *App) virtualMicCaptionBox(c *ui.Context, t *ui.Theme, key, label, value string, headingInk ui.Color) {
 	p := pal(t)
 	ui.Column(c.Key(key)).Grow(1).Basis(0).MinWidth(0).Radius(kit.RadiusCard).Background(p.Cell).
 		Border(1, p.Separator).Padding(8, 10).Gap(4).Children(func() {
@@ -411,7 +404,7 @@ func (a *App) virtualMicCaptionBox(c *ui.Context, t *ui.Theme, key, label, value
 		if value != "" {
 			ui.Text(c, value).FontSize(13).TextColor(p.Label)
 		} else {
-			ui.Text(c, placeholder).FontSize(12).TextColor(p.Label3)
+			ui.Text(c, "—").FontSize(13).TextColor(p.Label3)
 		}
 	})
 }
