@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type TTSClient interface {
@@ -18,6 +19,53 @@ type TTSClient interface {
 
 type AudioSink interface {
 	PlayWAV(ctx context.Context, wav []byte, deviceID string) error
+}
+
+type speechBuffer struct{ strings.Builder }
+
+func (b *speechBuffer) write(delta string, emit func(string)) {
+	const punctuation = ".!?。！？"
+	for {
+		i := strings.IndexAny(delta, punctuation+"\n")
+		if i < 0 {
+			b.WriteString(delta)
+			return
+		}
+		_, size := utf8.DecodeRuneInString(delta[i:])
+		b.WriteString(delta[:i+size])
+		if text := strings.TrimSpace(b.String()); strings.Trim(text, punctuation) != "" {
+			emit(text)
+		}
+		b.Reset()
+		delta = delta[i+size:]
+	}
+}
+
+func playSentences(ctx context.Context, sentences <-chan string, cfg Config, tts TTSClient, sink AudioSink, speaking func()) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case text, ok := <-sentences:
+			if !ok {
+				return ctx.Err()
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			wav, err := tts.Synthesize(ctx, text, cfg)
+			if err != nil {
+				return err
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			speaking()
+			if err := sink.PlayWAV(ctx, wav, cfg.OutputDeviceID); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 type OpenAITTSClient struct{}
