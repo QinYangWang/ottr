@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/audio"
@@ -19,11 +18,16 @@ const (
 )
 
 type voiceTTSClient struct {
-	localURL, japaneseURL, kokoroURL func(context.Context) (string, error)
-	voiceDir, voiceKey               string
+	local, japanese, kokoro localVoiceServer
+	voiceDir, voiceKey      string
 }
 
-func (c voiceTTSClient) localSpeech(cfg practice.Config) (func(context.Context) (string, error), string) {
+type localVoiceServer interface {
+	BaseURL(context.Context) (string, error)
+	Synthesize(context.Context, func(string) ([]byte, error)) ([]byte, error)
+}
+
+func (c voiceTTSClient) localSpeech(cfg practice.Config) (localVoiceServer, string) {
 	backend := cfg.TTSBackend
 	if backend == "" {
 		switch strings.ToLower(strings.TrimSpace(cfg.TargetLanguage)) {
@@ -33,11 +37,11 @@ func (c voiceTTSClient) localSpeech(cfg practice.Config) (func(context.Context) 
 	}
 	switch backend {
 	case japaneseTTSModel:
-		return c.japaneseURL, japaneseTTSModel
+		return c.japanese, japaneseTTSModel
 	case "kokoro":
-		return c.kokoroURL, "kokoro"
+		return c.kokoro, "kokoro"
 	default:
-		return c.localURL, englishTTSModel
+		return c.local, englishTTSModel
 	}
 }
 
@@ -45,14 +49,14 @@ func (c voiceTTSClient) Warm(ctx context.Context, cfg practice.Config) error {
 	if strings.TrimSpace(cfg.TTSBaseURL) != "" || cfg.VoiceCloneRefPath != "" {
 		return nil
 	}
-	resolve, _ := c.localSpeech(cfg)
-	_, err := resolve(ctx)
+	server, _ := c.localSpeech(cfg)
+	_, err := server.BaseURL(ctx)
 	return err
 }
 
 func (c voiceTTSClient) Synthesize(ctx context.Context, text string, cfg practice.Config) ([]byte, error) {
 	if strings.TrimSpace(cfg.TTSBaseURL) == "" {
-		resolve, model := c.localSpeech(cfg)
+		server, model := c.localSpeech(cfg)
 		cloning := cfg.VoiceCloneRefPath != ""
 		if cloning && !cfg.VoiceCloneAuthorized {
 			return nil, errors.New("voice cloning requires authorization")
@@ -60,21 +64,20 @@ func (c voiceTTSClient) Synthesize(ctx context.Context, text string, cfg practic
 		if cloning && (model != japaneseTTSModel || c.voiceDir == "") {
 			return nil, errors.New("built-in voice cloning requires an available Irodori voice server")
 		}
-		baseURL, err := resolve(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("start built-in TTS: %w", err)
-		}
-		cfg.TTSBaseURL, cfg.TTSAPIKey, cfg.TTSVoice = baseURL, "", ""
+		cfg.TTSAPIKey, cfg.TTSVoice = "", ""
 		if strings.TrimSpace(cfg.TTSModel) == "" {
 			cfg.TTSModel = model
 		}
 		if model == japaneseTTSModel {
 			cfg.TTSAPIKey = c.voiceKey
 		}
-		if cloning {
-			return (practice.CrispCloneTTSClient{VoiceDir: c.voiceDir}).Synthesize(ctx, text, cfg)
-		}
-		return (practice.CrispPresetTTSClient{}).Synthesize(ctx, text, cfg)
+		return server.Synthesize(ctx, func(baseURL string) ([]byte, error) {
+			cfg.TTSBaseURL = baseURL
+			if cloning {
+				return (practice.CrispCloneTTSClient{VoiceDir: c.voiceDir}).Synthesize(ctx, text, cfg)
+			}
+			return (practice.CrispPresetTTSClient{}).Synthesize(ctx, text, cfg)
+		})
 	}
 	return (practice.OpenAITTSClient{}).Synthesize(ctx, text, cfg)
 }
