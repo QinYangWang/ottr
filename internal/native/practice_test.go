@@ -282,7 +282,7 @@ func TestVirtualMicTestVoiceAndOptIn(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Error(err)
 		}
-		if r.URL.Path != "/v1/audio/speech" || req["response_format"] != "wav" || req["voice"] != "speaker" {
+		if r.URL.Path != "/v1/audio/speech" || req["response_format"] != "wav" || req["voice"] != "speaker" || req["input"] != "こんにちは！" {
 			t.Errorf("unexpected speech request: %s %v", r.URL.Path, req)
 		}
 		if _, sent := req["reference_audio"]; sent {
@@ -300,9 +300,9 @@ func TestVirtualMicTestVoiceAndOptIn(t *testing.T) {
 		sink <- device
 		return nil
 	})
-	tt := ui.NewTester(a.view, 1100, 800)
+	tt := ui.NewTester(a.view, 1100, 1320)
 	voiceClick(t, tt, "Virtual Mic")
-	if a.voiceMode != modeVirtualMic || a.tts.authorized {
+	if a.voiceMode != modeVirtualMic || a.tts.activeProvider().VoiceCloneAuthorized {
 		t.Fatal("virtual mic page did not open with opt-in off")
 	}
 	voiceClick(t, tt, "Settings")
@@ -310,20 +310,23 @@ func TestVirtualMicTestVoiceAndOptIn(t *testing.T) {
 	if a.settingsTab != tabTTS || !tt.HasText("Built-in CrispASR") {
 		t.Fatal("TTS settings did not open with the built-in provider selected")
 	}
-	selectExternalTTSForTest(t, tt)
+	openTTSProviderPreset(t, tt, "OpenAI TTS")
+	if f := a.tts.form; f.BaseURL != "https://api.openai.com/v1" || f.Model != "gpt-4o-mini-tts" || f.Voice != "alloy" {
+		t.Fatalf("unexpected preset: %+v", f)
+	}
 	if field, ok := tt.AccessByRole(ui.RoleTextField, "Reference audio"); !ok || !field.Disabled {
 		t.Fatal("reference audio must be disabled until voice cloning is enabled")
 	}
-	voiceClick(t, tt, "Test")
-	waitFor(t, tt, "Enter a TTS endpoint and model to test the voice.")
+	a.tts.form.BaseURL = ""
+	voiceClick(t, tt, "Save")
+	waitFor(t, tt, "Enter an HTTP(S) TTS URL and model.")
 	a.virtualMic.device = "virtual-cable"
-	for _, field := range []struct{ name, value string }{
-		{"TTS URL", server.URL}, {"API Key", "test-key"}, {"Model", "tts"}, {"Voice", "speaker"}, {"Speed", "NaN"},
-	} {
-		typeTTSSetting(t, tt, field.name, field.value)
-	}
+	a.tts.form.Model, a.tts.form.Voice = "tts", "speaker"
+	typeTTSSetting(t, tt, "TTS URL", server.URL)
+	typeTTSSetting(t, tt, "API Key", "test-key")
+	typeTTSSetting(t, tt, "Speed", "NaN")
 	tt.Frame()
-	voiceClick(t, tt, "Test")
+	voiceClick(t, tt, "Save")
 	waitFor(t, tt, "Enter a valid speech speed in TTS settings.")
 	clickTTSControl(t, tt, ui.RoleTextField, "Speed")
 	tt.Key(0, ui.KeyEnd)
@@ -331,7 +334,14 @@ func TestVirtualMicTestVoiceAndOptIn(t *testing.T) {
 		tt.Key(0, ui.KeyBackspace)
 	}
 	typeTTSSetting(t, tt, "Speed", "1.1")
-	voiceClick(t, tt, "Test")
+	voiceClick(t, tt, "Save")
+	if a.tts.activeProvider().ID != ttsBuiltin || len(a.tts.Providers) != 1 {
+		t.Fatal("saved provider should be available without replacing the built-in provider")
+	}
+	clickTTSControl(t, tt, ui.RolePopUpButton, "Language")
+	voiceClick(t, tt, "日本語")
+	typeTTSSetting(t, tt, "Sample text", "こんにちは！")
+	clickTTSControl(t, tt, ui.RoleButton, "Test OpenAI TTS")
 	waitFor(t, tt, "Voice test complete.")
 	select {
 	case got := <-sink:
@@ -341,26 +351,34 @@ func TestVirtualMicTestVoiceAndOptIn(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("voice test never played audio")
 	}
+	clickTTSControl(t, tt, ui.RoleButton, "Configure OpenAI TTS")
+	a.tts.form.Name = "Edited provider"
+	voiceClick(t, tt, "Save")
+	clickTTSControl(t, tt, ui.RoleButton, "Use Edited provider")
 	clickTTSControl(t, tt, ui.RoleSwitch, "Voice Clone")
 	typeTTSSetting(t, tt, "Reference audio", "unused.wav")
 	fresh := &App{Prefs: a.Prefs}
 	fresh.loadTTSSettings()
-	cfg, err := fresh.speechConfig("English")
+	cfg, err := fresh.activeTTSConfig("English")
 	if err != nil || !cfg.VoiceCloneAuthorized || !strings.HasSuffix(cfg.VoiceCloneRefPath, "unused.wav") ||
 		cfg.TTSBaseURL != server.URL || cfg.TTSAPIKey != "test-key" || cfg.TTSModel != "tts" || cfg.TTSVoice != "speaker" || cfg.TTSSpeed != 1.1 {
 		t.Fatal("enabling the opt-in did not apply the reference path")
 	}
-	clickTTSControl(t, tt, ui.RolePopUpButton, "TTS provider")
-	voiceClick(t, tt, "Built-in CrispASR")
+	clickTTSControl(t, tt, ui.RoleButton, "Use Built-in CrispASR")
 	fresh.loadTTSSettings()
-	if cfg, err := fresh.speechConfig("Japanese"); err != nil || cfg.TTSBaseURL != "" || cfg.VoiceCloneAuthorized ||
-		cfg.VoiceCloneRefPath != "" || cfg.TTSSpeed != 1 || fresh.tts.activeProvider() != ttsBuiltin || tt.HasText("TTS URL") {
+	if cfg, err := fresh.activeTTSConfig("Japanese"); err != nil || cfg.TTSBaseURL != "" || cfg.VoiceCloneAuthorized ||
+		cfg.VoiceCloneRefPath != "" || cfg.TTSSpeed != 1 || fresh.tts.activeProvider().ID != ttsBuiltin || tt.HasText("TTS URL") {
 		t.Fatal("switching to built-in should persist and ignore external settings")
 	}
-	selectExternalTTSForTest(t, tt)
+	clickTTSControl(t, tt, ui.RoleButton, "Use Edited provider")
 	fresh.loadTTSSettings()
-	if cfg, err := fresh.speechConfig("English"); err != nil || cfg.TTSBaseURL != server.URL || cfg.VoiceCloneRefPath != "unused.wav" {
+	if cfg, err := fresh.activeTTSConfig("English"); err != nil || cfg.TTSBaseURL != server.URL || cfg.VoiceCloneRefPath != "unused.wav" {
 		t.Fatal("switching providers should retain external configuration")
+	}
+	clickTTSControl(t, tt, ui.RoleButton, "Remove Edited provider")
+	fresh.loadTTSSettings()
+	if len(fresh.tts.Providers) != 0 || fresh.tts.activeProvider().ID != ttsBuiltin {
+		t.Fatal("deleting the active provider did not restore the built-in provider")
 	}
 }
 
@@ -401,7 +419,7 @@ func TestVirtualMicFormFieldsFitCards(t *testing.T) {
 	}
 	voiceClick(t, tt, "Settings")
 	voiceClick(t, tt, "TTS")
-	selectExternalTTSForTest(t, tt)
+	openTTSProviderPreset(t, tt, "Custom provider")
 	var prev ui.Rect
 	for _, name := range []string{"TTS URL", "API Key", "Model", "Voice", "Speed", "Reference audio"} {
 		label, field := bounds(name), input(name)

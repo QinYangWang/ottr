@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"io"
 	"log"
 	"os"
@@ -47,8 +48,15 @@ func main() {
 	defer asrSvc.Close()
 	crispTTS := asr.NewCrispTTSServer(asrSvc, englishTTSModel)
 	defer crispTTS.Close()
-	crispJapaneseTTS := asr.NewCrispTTSServer(asrSvc, japaneseTTSModel)
+	voiceDir, err := os.MkdirTemp("", "ottr-clone-voices-")
+	voiceKey := rand.Text()
+	if err == nil {
+		defer os.RemoveAll(voiceDir)
+	}
+	crispJapaneseTTS := asr.NewCrispTTSVoiceServer(asrSvc, japaneseTTSModel, voiceDir, voiceKey)
 	defer crispJapaneseTTS.Close()
+	crispKokoroTTS := asr.NewCrispTTSServer(asrSvc, "kokoro")
+	defer crispKokoroTTS.Close()
 	trSvc := translate.NewService(lib, asrSvc, js)
 	defer trSvc.Close()
 	sumSvc := summary.NewService(lib, asrSvc, js)
@@ -102,11 +110,14 @@ func main() {
 		Listen:           listen,
 		ListenMicrophone: listenMicrophone,
 		VoiceTranslate:   translateSpeech,
-		VoiceTTS:         voiceTTSClient{localURL: crispTTS.BaseURL, japaneseURL: crispJapaneseTTS.BaseURL},
-		VoiceOutput:      defaultVoiceOutput{},
-		OutputDevices:    capture.ListOutputDevices,
-		Monitor:          capture.MonitorAudio,
-		Lib:              lib, Rec: rec, ASR: asrSvc, Trans: trSvc, Sum: sumSvc, Jobs: js, MM: mm,
+		VoiceTTS: voiceTTSClient{
+			localURL: crispTTS.BaseURL, japaneseURL: crispJapaneseTTS.BaseURL, kokoroURL: crispKokoroTTS.BaseURL,
+			voiceDir: voiceDir, voiceKey: voiceKey,
+		},
+		VoiceOutput:   defaultVoiceOutput{},
+		OutputDevices: capture.ListOutputDevices,
+		Monitor:       capture.MonitorAudio,
+		Lib:           lib, Rec: rec, ASR: asrSvc, Trans: trSvc, Sum: sumSvc, Jobs: js, MM: mm,
 		Preview:      capture.NewPreviewer(backend), // the picture of a source, before recording
 		Prefs:        prefs,
 		Logs:         native.DefaultLogs,

@@ -55,6 +55,7 @@ type Config struct {
 	TTSBaseURL           string
 	TTSAPIKey            string
 	TTSModel             string
+	TTSBackend           string
 	TTSVoice             string
 	TTSSpeed             float64
 	VoiceCloneRefPath    string
