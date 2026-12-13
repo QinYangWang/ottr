@@ -85,9 +85,9 @@ func main() {
 			return asrSvc.StartLive(rate, channels, emit)
 		})
 	}
-	listenMicrophone := func(deviceID string, emit func(asr.LiveSubtitle)) (func(), error) {
+	listenMicrophone := func(deviceID, language string, emit func(asr.LiveSubtitle)) (func(), error) {
 		return capture.ListenMicrophone(deviceID, func(rate, channels int) (capture.LiveWriter, error) {
-			w, err := asrSvc.StartLive(rate, channels, emit)
+			w, err := asrSvc.StartLiveWithLanguage(rate, channels, language, emit)
 			if err != nil {
 				emit(asr.LiveSubtitle{Error: err.Error()})
 			}

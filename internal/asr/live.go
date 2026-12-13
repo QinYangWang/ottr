@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"io"
 	"math"
+	"strings"
 
 	"github.com/egoist/mygo"
 )
@@ -27,6 +28,12 @@ const (
 // and piped to stdin; JSON-Lines partial/final events are forwarded to emit.
 // Closing the sink flushes stdin and terminates the child immediately.
 func (s *Service) StartLive(rate, channels int, emit func(LiveSubtitle)) (io.WriteCloser, error) {
+	return s.StartLiveWithLanguage(rate, channels, "", emit)
+}
+
+// StartLiveWithLanguage sets the language for this live session only.
+// A blank language uses the saved default; "auto" requests detection.
+func (s *Service) StartLiveWithLanguage(rate, channels int, language string, emit func(LiveSubtitle)) (io.WriteCloser, error) {
 	crispPath, err := s.readyCrispASR()
 	if err != nil {
 		return nil, err
@@ -35,7 +42,10 @@ func (s *Service) StartLive(rate, channels int, emit func(LiveSubtitle)) (io.Wri
 	if err != nil {
 		return nil, err
 	}
-	return startCrispASRStream(crispPath, s.VADModel(), *mdl, s.defaultLanguage(), rate, channels, s.GetTuning(), emit, s.trackPID)
+	if strings.TrimSpace(language) == "" {
+		language = s.defaultLanguage()
+	}
+	return startCrispASRStream(crispPath, s.VADModel(), *mdl, language, rate, channels, s.GetTuning(), emit, s.trackPID)
 }
 
 // f32le decodes interleaved little-endian float samples.
