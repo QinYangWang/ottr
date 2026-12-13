@@ -19,6 +19,7 @@ type virtualMicState struct {
 	live                   *virtualMicLive
 	lastSource, lastTarget string
 	liveNotice             string
+	history                []practice.TranslationTurn
 }
 
 type virtualMicLive struct {
@@ -163,6 +164,7 @@ func (a *App) stopVirtualMic() {
 	run.stopped = true
 	s.live = nil
 	snap := run.translator.Snapshot()
+	s.history = append(s.history, snap.History...)
 	if snap.SourceText != "" {
 		s.lastSource = snap.SourceText
 	}
@@ -269,7 +271,6 @@ func (a *App) virtualMicPage(c *ui.Context, t *ui.Theme) {
 	s, p := &a.virtualMic, pal(t)
 	s.ensureDefaults()
 	liveActive := s.live != nil
-	busy := liveActive
 	var snap practice.VirtualMicSnapshot
 	if liveActive {
 		snap = s.live.translator.Snapshot()
@@ -292,7 +293,15 @@ func (a *App) virtualMicPage(c *ui.Context, t *ui.Theme) {
 	ui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		a.toolbar(c, t, func() {
 			toolbarTitle(c, t, a.tr("Virtual Mic"))
-		}, nil)
+		}, func() {
+			if kit.Button(c.Key("clear-virtual-mic-history"), t, kit.Ghost, nil, a.tr("Clear"), false).
+				Disabled(len(s.history)+len(snap.History) == 0).Clicked() {
+				s.history = nil
+				if liveActive {
+					s.live.translator.ClearHistory()
+				}
+			}
+		})
 		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(8, 16, 12, 16).Gap(8).Children(func() {
 				kit.Group(c, t, func() {
@@ -304,14 +313,22 @@ func (a *App) virtualMicPage(c *ui.Context, t *ui.Theme) {
 						ui.Text(c, a.tr("AI-generated audio. Notify meeting participants.")).TextColor(p.Label2).FontSize(11)
 						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.End).Children(func() {
 							clearCaptions := func() { s.lastSource, s.lastTarget = "", "" }
-							practiceSelect(c, t, a.tr("Source"), &s.sourceLang, a.virtualMicLanguageOptions(true), busy, clearCaptions)
-							if kit.Button(c.Key("swap-virtual-mic"), t, kit.Secondary, nil, a.tr("Swap ⇄"), false).
-								Disabled(busy || s.sourceLang == "auto" || s.sourceLang == s.targetLang).Clicked() {
+							practiceSelect(c, t, a.tr("Source"), &s.sourceLang, a.virtualMicLanguageOptions(true), liveActive, clearCaptions)
+							swap := kit.ButtonShell(c.Key("swap-virtual-mic"), a.tr("Swap languages")).Size(32, kit.ControlHeight).
+								Background(p.Fill).Disabled(liveActive || s.sourceLang == "auto" || s.sourceLang == s.targetLang)
+							swap.Children(func() {
+								ink := p.Label
+								if swap.IsDisabled() {
+									ink = p.Label3
+								}
+								ui.Text(c, "⇄").FontSize(16).TextColor(ink)
+							})
+							if swap.Clicked() {
 								s.sourceLang, s.targetLang = s.targetLang, s.sourceLang
 								clearCaptions()
 								a.warmVoice(s.targetLang)
 							}
-							practiceSelect(c, t, a.tr("Target"), &s.targetLang, a.virtualMicLanguageOptions(false), busy, func() {
+							practiceSelect(c, t, a.tr("Target"), &s.targetLang, a.virtualMicLanguageOptions(false), liveActive, func() {
 								clearCaptions()
 								a.warmVoice(s.targetLang)
 							})
@@ -325,6 +342,7 @@ func (a *App) virtualMicPage(c *ui.Context, t *ui.Theme) {
 								}
 							}
 						})
+						a.virtualMicOutputSelect(c, t, liveActive)
 						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Stretch).Children(func() {
 							a.virtualMicCaptionBox(c, t, "vm-source-box", a.tr("Original"), sourceText, p.Label2)
 							a.virtualMicCaptionBox(c, t, "vm-target-box", a.tr("Translated"), targetText, p.AccentInk)
@@ -334,19 +352,30 @@ func (a *App) virtualMicPage(c *ui.Context, t *ui.Theme) {
 						}
 					})
 				})
-				kit.Group(c, t, func() {
-					ui.Column(c).FillWidth().Padding(10).Gap(6).Children(func() {
-						ui.Text(c, a.tr("Settings")).Role(ui.RoleHeading).TextColor(p.Label).FontWeight(600)
-						a.virtualMicOutputSelect(c, t, busy)
-						if kit.Button(c.Key("open-tts-settings"), t, kit.Secondary, nil, a.tr("TTS Settings"), busy).Clicked() {
-							a.openSettings()
-							a.settingsTab = tabTTS
-						}
-					})
-				})
+				a.virtualMicHistory(c, t, s.history, snap.History)
 			})
 		})
 	})
+}
+
+func (a *App) virtualMicHistory(c *ui.Context, t *ui.Theme, saved, live []practice.TranslationTurn) {
+	p := pal(t)
+	ui.Text(c, a.tr("Session History")).Role(ui.RoleHeading).TextColor(p.Label).FontWeight(600)
+	if len(saved)+len(live) == 0 {
+		ui.Text(c, a.tr("No translations yet.")).TextColor(p.Label3).FontSize(13)
+		return
+	}
+	index := 0
+	for _, history := range [][]practice.TranslationTurn{saved, live} {
+		for _, turn := range history {
+			ui.Column(c.Key(index)).FillWidth().Radius(kit.RadiusCard).Background(p.Cell).
+				Border(1, p.Separator).Padding(10, 12).Gap(5).Children(func() {
+				ui.Text(c, turn.Original).FontSize(13).TextColor(p.Label2)
+				ui.Text(c, turn.Translated).FontSize(14).TextColor(p.AccentInk)
+			})
+			index++
+		}
+	}
 }
 
 func (a *App) virtualMicOutputSelect(c *ui.Context, t *ui.Theme, busy bool) {
