@@ -1,12 +1,83 @@
 package asr
 
 import (
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"testing"
 	"time"
 
 	"ottr/internal/models"
 	"ottr/internal/settings"
 )
+
+func TestStartLiveWithLanguageKeepsTranscriptionDefault(t *testing.T) {
+	svc, _ := setupTestASR(t)
+	db, err := svc.store()
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefs := &settings.Service{}
+	prefs.Open(db)
+	if err := prefs.Set(settings.TranscriptionLanguage, "ja"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(svc.models.ModelsDir(), "sensevoice.gguf"), []byte("model"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(svc.models.BinDir(), CrispASRBinaryName(runtime.GOOS))
+	// The test binary need not recognize CrispASR flags; inspect the launched
+	// command rather than depending on a native model or speech capture.
+	if err := os.Link(exe, bin); err != nil {
+		data, err := os.ReadFile(exe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(bin, data, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc.rtCache = Runtime{Path: bin, Version: "test"}
+
+	for _, tc := range []struct{ name, language, want string }{
+		{"override", " EN ", "en"},
+		{"explicit auto", "auto", ""},
+		{"blank", "", "ja"},
+		{"unsupported by model", "es", ""},
+		{"recording", "", "ja"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start := svc.StartLiveWithLanguage
+			if tc.name == "recording" {
+				start = func(rate, channels int, _ string, emit func(LiveSubtitle)) (io.WriteCloser, error) {
+					return svc.StartLive(rate, channels, emit)
+				}
+			}
+			writer, err := start(16000, 1, tc.language, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer writer.Close()
+			args := writer.(*crispasrLiveSink).cmd.Args
+			got := ""
+			if i := slices.Index(args, "-l"); i >= 0 {
+				got = args[i+1]
+			}
+			if got != tc.want {
+				t.Errorf("CrispASR language = %q, want %q; args: %v", got, tc.want, args)
+			}
+			if prefs.Get(settings.TranscriptionLanguage) != "ja" {
+				t.Error("live ASR changed the saved transcription language")
+			}
+		})
+	}
+}
 
 func TestDetectLanguage(t *testing.T) {
 	cases := []struct {

@@ -15,6 +15,7 @@ import (
 
 	"ottr/internal/asr"
 	"ottr/internal/native/kit"
+	"ottr/internal/practice"
 	"ottr/internal/providers"
 )
 
@@ -66,7 +67,7 @@ func TestPracticeVoiceOnlyStreamingAndReset(t *testing.T) {
 	t.Cleanup(a.cancelPractice)
 	addPracticeProvider(t, a, server.URL)
 	microphone := make(chan func(asr.LiveSubtitle), 1)
-	a.ListenMicrophone = func(_ string, emit func(asr.LiveSubtitle)) (func(), error) {
+	a.ListenMicrophone = func(_, _ string, emit func(asr.LiveSubtitle)) (func(), error) {
 		microphone <- emit
 		return func() {}, nil
 	}
@@ -161,7 +162,10 @@ func TestPracticeMicrophoneFinalUtterances(t *testing.T) {
 	})
 	microphone := make(chan func(asr.LiveSubtitle), 2)
 	stopped := make(chan struct{}, 1)
-	a.ListenMicrophone = func(_ string, emit func(asr.LiveSubtitle)) (func(), error) {
+	a.ListenMicrophone = func(_, language string, emit func(asr.LiveSubtitle)) (func(), error) {
+		if language != "en" {
+			t.Errorf("English Practice opened ASR in %q, want en", language)
+		}
 		microphone <- emit
 		return func() {
 			emit(asr.LiveSubtitle{Utterance: 5, Text: "Discard on stop.", Final: true})
@@ -240,16 +244,31 @@ func TestPracticeMicrophoneFinalUtterances(t *testing.T) {
 	}
 }
 
+func TestPracticeASRLanguage(t *testing.T) {
+	codes := map[string]string{
+		"English": "en", "Japanese": "ja", "Spanish": "es", "French": "fr", "Chinese": "zh",
+		"German": "de", "Korean": "ko", "Italian": "it", "Portuguese": "pt",
+	}
+	for _, target := range practice.TargetLanguages() {
+		if want := codes[target]; want == "" || practiceASRLanguage(target) != want {
+			t.Errorf("Practice ASR language for %q = %q, want %q", target, practiceASRLanguage(target), want)
+		}
+	}
+	if got := practiceASRLanguage(""); got != "auto" {
+		t.Errorf("unset Practice language = %q, want auto", got)
+	}
+}
+
 func TestPracticeMicrophoneUnavailableAndEmpty(t *testing.T) {
 	for _, tc := range []struct {
 		name, want string
-		listen     func(string, func(asr.LiveSubtitle)) (func(), error)
+		listen     func(string, string, func(asr.LiveSubtitle)) (func(), error)
 	}{
 		{name: "unavailable", want: "Microphone or live speech recognition is unavailable."},
-		{name: "startup error", want: "Microphone or live speech recognition is unavailable. no ASR model", listen: func(string, func(asr.LiveSubtitle)) (func(), error) {
+		{name: "startup error", want: "Microphone or live speech recognition is unavailable. no ASR model", listen: func(string, string, func(asr.LiveSubtitle)) (func(), error) {
 			return nil, errors.New("no ASR model")
 		}},
-		{name: "empty", want: "No speech was recognized. Try again.", listen: func(string, func(asr.LiveSubtitle)) (func(), error) {
+		{name: "empty", want: "No speech was recognized. Try again.", listen: func(string, string, func(asr.LiveSubtitle)) (func(), error) {
 			return func() {}, nil
 		}},
 	} {

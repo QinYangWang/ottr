@@ -138,7 +138,10 @@ func TestVirtualMicLiveSpeechToSpeechChineseToJapanese(t *testing.T) {
 
 	emitCh := make(chan func(asr.LiveSubtitle), 1)
 	var micStopped atomic.Bool
-	a.ListenMicrophone = func(_ string, emit func(asr.LiveSubtitle)) (func(), error) {
+	a.ListenMicrophone = func(_, language string, emit func(asr.LiveSubtitle)) (func(), error) {
+		if language != "zh" {
+			t.Errorf("Chinese-to-Japanese Virtual Mic opened ASR in %q, want zh", language)
+		}
 		emitCh <- emit
 		return func() { micStopped.Store(true) }, nil
 	}
@@ -236,7 +239,7 @@ func TestVirtualMicLiveValidationAndErrors(t *testing.T) {
 	waitFor(t, tt, "Microphone or live speech recognition is unavailable.")
 
 	// Missing TTS endpoint/model.
-	a.ListenMicrophone = func(string, func(asr.LiveSubtitle)) (func(), error) {
+	a.ListenMicrophone = func(string, string, func(asr.LiveSubtitle)) (func(), error) {
 		return nil, errors.New("no mic")
 	}
 	voiceClick(t, tt, "Start")
@@ -294,7 +297,7 @@ func TestPracticeAndVirtualMicPrewarmOnEntry(t *testing.T) {
 
 func TestVirtualMicBuiltInTTSWithoutEndpoint(t *testing.T) {
 	a, _ := newTestApp(t)
-	a.ListenMicrophone = func(_ string, emit func(asr.LiveSubtitle)) (func(), error) {
+	a.ListenMicrophone = func(_, _ string, emit func(asr.LiveSubtitle)) (func(), error) {
 		emit(asr.LiveSubtitle{Utterance: 1, Text: "你好", Final: true})
 		return func() {}, nil
 	}
@@ -384,7 +387,7 @@ func TestVirtualMicSwapLanguages(t *testing.T) {
 func TestVirtualMicSessionHistory(t *testing.T) {
 	a, _ := newTestApp(t)
 	mic := make(chan func(asr.LiveSubtitle), 1)
-	a.ListenMicrophone = func(_ string, emit func(asr.LiveSubtitle)) (func(), error) {
+	a.ListenMicrophone = func(_, _ string, emit func(asr.LiveSubtitle)) (func(), error) {
 		mic <- emit
 		return func() {}, nil
 	}

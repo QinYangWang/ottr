@@ -113,8 +113,9 @@ func (a *App) startVirtualMic() {
 	s.live = run
 	s.liveNotice = ""
 	device := a.microphone.ID
+	language := s.sourceLang
 	go func() {
-		stop, err := a.ListenMicrophone(device, func(sub asr.LiveSubtitle) {
+		stop, err := a.ListenMicrophone(device, language, func(sub asr.LiveSubtitle) {
 			if sub.Error != "" {
 				a.update(func() { a.virtualMicError(run, sub.Error) })
 				return

@@ -176,6 +176,31 @@ func (a *App) sendPracticeUtterance(m *practiceMic, text string) {
 	}()
 }
 
+func practiceASRLanguage(target string) string {
+	switch target {
+	case "English":
+		return "en"
+	case "Japanese":
+		return "ja"
+	case "Spanish":
+		return "es"
+	case "French":
+		return "fr"
+	case "Chinese":
+		return "zh"
+	case "German":
+		return "de"
+	case "Korean":
+		return "ko"
+	case "Italian":
+		return "it"
+	case "Portuguese":
+		return "pt"
+	default:
+		return "auto"
+	}
+}
+
 func (a *App) togglePracticeMic() {
 	s := &a.practice
 	if m := s.mic; m != nil {
@@ -215,8 +240,9 @@ func (a *App) togglePracticeMic() {
 	}
 	session.SetSpeech(cfg, tts, a.VoiceOutput)
 	device := a.microphone.ID
+	language := practiceASRLanguage(s.cfg.TargetLanguage)
 	go func() {
-		stop, err := a.ListenMicrophone(device, func(sub asr.LiveSubtitle) {
+		stop, err := a.ListenMicrophone(device, language, func(sub asr.LiveSubtitle) {
 			epoch := m.epoch.Load()
 			a.update(func() { a.practiceSubtitle(m, sub, epoch) })
 		})
