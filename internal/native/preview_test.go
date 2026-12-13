@@ -243,7 +243,7 @@ func TestPreview(t *testing.T) {
 		{ID: "ai2", Name: "Ollama", BaseURL: "http://localhost:11434/v1", Model: "qwen2.5:7b"},
 	}
 	a.sumCfg = summary.Settings{Provider: "ai1", Prompt: summary.DefaultPrompt}
-	for i, name := range []string{"12-settings-appearance", "13-settings-speech", "14-settings-translate", "16b-settings-logs", "16-settings-about"} {
+	for i, name := range []string{"12-settings-appearance", "13-settings-speech", "13b-settings-tts", "14-settings-translate", "16b-settings-logs", "16-settings-about"} {
 		a.settingsTab = i
 		a.settingsOpen = true
 		shoot(name, a.view, WideWidth, WideHeight, false)

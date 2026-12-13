@@ -106,7 +106,7 @@ func TestPracticeVoiceOnlyStreamingAndReset(t *testing.T) {
 }
 
 func TestPracticeMicrophoneFinalUtterances(t *testing.T) {
-	a, _ := newTestApp(t)
+	a := newTTSSettingsTestApp(t)
 	heard := make(chan string, 8)
 	spoken := make(chan string, 8)
 	firstAudio := make(chan struct{})
@@ -150,7 +150,7 @@ func TestPracticeMicrophoneFinalUtterances(t *testing.T) {
 	t.Cleanup(server.Close)
 	t.Cleanup(a.cancelPractice)
 	addPracticeProvider(t, a, server.URL)
-	a.virtualMic.endpoint, a.virtualMic.model = server.URL, "test-tts"
+	loadExternalTTSForTest(t, a, server.URL, "test-tts", "")
 	a.VoiceOutput = voiceTestSink(func(ctx context.Context, wav []byte, _ string) error {
 		select {
 		case spoken <- string(wav):
@@ -276,7 +276,7 @@ func (s voiceTestSink) PlayWAV(ctx context.Context, wav []byte, device string) e
 }
 
 func TestVirtualMicTestVoiceAndOptIn(t *testing.T) {
-	a, _ := newTestApp(t)
+	a := newTTSSettingsTestApp(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -302,22 +302,34 @@ func TestVirtualMicTestVoiceAndOptIn(t *testing.T) {
 	})
 	tt := ui.NewTester(a.view, 1100, 800)
 	voiceClick(t, tt, "Virtual Mic")
-	if a.voiceMode != modeVirtualMic || a.virtualMic.authorized || !tt.HasText("Settings") {
+	if a.voiceMode != modeVirtualMic || a.tts.authorized || !tt.HasText("Settings") {
 		t.Fatal("virtual mic page did not open with opt-in off")
 	}
+	voiceClick(t, tt, "TTS Settings")
+	if a.settingsTab != tabTTS || !tt.HasText("Built-in CrispASR") {
+		t.Fatal("shortcut did not open TTS settings with the built-in provider selected")
+	}
+	selectExternalTTSForTest(t, tt)
 	if field, ok := tt.AccessByRole(ui.RoleTextField, "Reference audio"); !ok || !field.Disabled {
 		t.Fatal("reference audio must be disabled until voice cloning is enabled")
 	}
 	voiceClick(t, tt, "Test")
 	waitFor(t, tt, "Enter a TTS endpoint and model to test the voice.")
-	a.virtualMic.endpoint, a.virtualMic.model, a.virtualMic.voice = server.URL, "tts", "speaker"
-	a.virtualMic.device, a.virtualMic.reference = "virtual-cable", "unused.wav"
-	a.virtualMic.speed = "NaN"
+	a.virtualMic.device = "virtual-cable"
+	for _, field := range []struct{ name, value string }{
+		{"TTS URL", server.URL}, {"API Key", "test-key"}, {"Model", "tts"}, {"Voice", "speaker"}, {"Speed", "NaN"},
+	} {
+		typeTTSSetting(t, tt, field.name, field.value)
+	}
 	tt.Frame()
 	voiceClick(t, tt, "Test")
-	waitFor(t, tt, "Enter a valid speech speed in Virtual Mic.")
-	a.virtualMic.speed = "1.1"
-	tt.Frame()
+	waitFor(t, tt, "Enter a valid speech speed in TTS settings.")
+	clickTTSControl(t, tt, ui.RoleTextField, "Speed")
+	tt.Key(0, ui.KeyEnd)
+	for range len("NaN") {
+		tt.Key(0, ui.KeyBackspace)
+	}
+	typeTTSSetting(t, tt, "Speed", "1.1")
 	voiceClick(t, tt, "Test")
 	waitFor(t, tt, "Voice test complete.")
 	select {
@@ -328,10 +340,26 @@ func TestVirtualMicTestVoiceAndOptIn(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("voice test never played audio")
 	}
-	voiceClick(t, tt, "Voice Clone")
-	cfg, err := a.virtualMic.config()
-	if err != nil || !cfg.VoiceCloneAuthorized || !strings.HasSuffix(cfg.VoiceCloneRefPath, "unused.wav") {
+	clickTTSControl(t, tt, ui.RoleSwitch, "Voice Clone")
+	typeTTSSetting(t, tt, "Reference audio", "unused.wav")
+	fresh := &App{Prefs: a.Prefs}
+	fresh.loadTTSSettings()
+	cfg, err := fresh.speechConfig("English")
+	if err != nil || !cfg.VoiceCloneAuthorized || !strings.HasSuffix(cfg.VoiceCloneRefPath, "unused.wav") ||
+		cfg.TTSBaseURL != server.URL || cfg.TTSAPIKey != "test-key" || cfg.TTSModel != "tts" || cfg.TTSVoice != "speaker" || cfg.TTSSpeed != 1.1 {
 		t.Fatal("enabling the opt-in did not apply the reference path")
+	}
+	clickTTSControl(t, tt, ui.RolePopUpButton, "TTS provider")
+	voiceClick(t, tt, "Built-in CrispASR")
+	fresh.loadTTSSettings()
+	if cfg, err := fresh.speechConfig("Japanese"); err != nil || cfg.TTSBaseURL != "" || cfg.VoiceCloneAuthorized ||
+		cfg.VoiceCloneRefPath != "" || cfg.TTSSpeed != 1 || fresh.tts.activeProvider() != ttsBuiltin || tt.HasText("TTS URL") {
+		t.Fatal("switching to built-in should persist and ignore external settings")
+	}
+	selectExternalTTSForTest(t, tt)
+	fresh.loadTTSSettings()
+	if cfg, err := fresh.speechConfig("English"); err != nil || cfg.TTSBaseURL != server.URL || cfg.VoiceCloneRefPath != "unused.wav" {
+		t.Fatal("switching providers should retain external configuration")
 	}
 }
 
@@ -361,37 +389,21 @@ func TestVirtualMicFormFieldsFitCards(t *testing.T) {
 		}
 		return field.Bounds
 	}
-	model := input("Model")
-	if model.H <= 0 {
-		t.Fatal("the model input is not visible")
+	label, field, next := bounds("Output"), input("Output"), bounds("TTS Settings")
+	if field.H != kit.ControlHeight || field.W <= 0 || label.Y+label.H > field.Y || field.Y+field.H > next.Y {
+		t.Fatalf("output is clipped or overlaps: label %+v, field %+v, next %+v", label, field, next)
 	}
-	for _, row := range []struct {
-		fields []string
-		next   string
-	}{
-		{[]string{"Output"}, "TTS URL"},
-		{[]string{"TTS URL", "API Key"}, "Model"},
-		{[]string{"Model", "Voice", "Speed"}, "Voice Clone"},
-		{[]string{"Reference audio"}, "Test"},
-	} {
-		next := bounds(row.next)
-		var prev ui.Rect
-		for i, name := range row.fields {
-			label, field := bounds(name), input(name)
-			height := model.H
-			if name == "Output" {
-				height = kit.ControlHeight
-			}
-			if field.H != height || field.W <= 0 {
-				t.Errorf("%q control is clipped: %+v, want height %.1f", name, field, height)
-			}
-			if label.Y+label.H > field.Y || field.Y+field.H > next.Y {
-				t.Errorf("%q intersects its label or following content: label %+v, field %+v, next %+v", name, label, field, next)
-			}
-			if i > 0 && (prev.Y != field.Y || prev.X+prev.W > field.X) {
-				t.Errorf("%q does not fit beside the previous field: %+v and %+v", name, prev, field)
-			}
-			prev = field
+	if tt.HasText("TTS URL") {
+		t.Fatal("Virtual Mic duplicates the TTS configuration form")
+	}
+	voiceClick(t, tt, "TTS Settings")
+	selectExternalTTSForTest(t, tt)
+	var prev ui.Rect
+	for _, name := range []string{"TTS URL", "API Key", "Model", "Voice", "Speed", "Reference audio"} {
+		label, field := bounds(name), input(name)
+		if field.H <= 0 || field.W <= 0 || label.X+label.W > field.X || prev.Y+prev.H > field.Y {
+			t.Errorf("%q input is clipped or overlaps: label %+v, field %+v, previous %+v", name, label, field, prev)
 		}
+		prev = field
 	}
 }

@@ -13,8 +13,52 @@ import (
 
 	"ottr/internal/models"
 	"ottr/internal/providers"
+	"ottr/internal/settings"
 	"ottr/internal/translate"
 )
+
+func newTTSSettingsTestApp(t *testing.T) *App {
+	t.Helper()
+	a, _, db := newTestAppDB(t)
+	a.Prefs = &settings.Service{}
+	a.Prefs.Open(db)
+	return a
+}
+
+func loadExternalTTSForTest(t *testing.T, a *App, endpoint, model, voice string) {
+	t.Helper()
+	for key, value := range map[string]string{
+		ttsProvider: ttsOpenAI, ttsBaseURL: endpoint, ttsModel: model, ttsVoice: voice,
+	} {
+		if err := a.Prefs.Set(key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.loadTTSSettings()
+}
+
+func selectExternalTTSForTest(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	clickTTSControl(t, tt, ui.RolePopUpButton, "TTS provider")
+	voiceClick(t, tt, "OpenAI-compatible")
+}
+
+func clickTTSControl(t *testing.T, tt *ui.Tester, role ui.Role, name string) {
+	t.Helper()
+	field, ok := tt.AccessByRole(role, name)
+	if !ok || field.Disabled {
+		t.Fatalf("TTS control %q unavailable", name)
+	}
+	tt.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	tt.Frame()
+}
+
+func typeTTSSetting(t *testing.T, tt *ui.Tester, name, value string) {
+	t.Helper()
+	clickTTSControl(t, tt, ui.RoleTextField, name)
+	tt.Type(value)
+	tt.Frame()
+}
 
 // Settings offers the design's pages. The Translate page offers
 // Index-Translate and no key fields — not Google's, Bing's or Microsoft's —

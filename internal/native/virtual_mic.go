@@ -2,10 +2,6 @@ package native
 
 import (
 	"context"
-	"errors"
-	"math"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -17,16 +13,12 @@ import (
 )
 
 type virtualMicState struct {
-	sourceLang, targetLang                                   string
-	device, endpoint, apiKey, model, voice, speed, reference string
-	outputs                                                  []capture.OutputDevice
-	authorized                                               bool
-	testCancel                                               context.CancelFunc
-	testID                                                   uint64
-	notice                                                   string
-	live                                                     *virtualMicLive
-	lastSource, lastTarget                                   string
-	liveNotice                                               string
+	sourceLang, targetLang string
+	device                 string
+	outputs                []capture.OutputDevice
+	live                   *virtualMicLive
+	lastSource, lastTarget string
+	liveNotice             string
 }
 
 type virtualMicLive struct {
@@ -42,26 +34,6 @@ func (s *virtualMicState) ensureDefaults() {
 	if s.targetLang == "" {
 		s.targetLang = "ja"
 	}
-}
-
-func (s *virtualMicState) config() (practice.Config, error) {
-	cfg := practice.Config{
-		TTSBaseURL: strings.TrimSpace(s.endpoint), TTSAPIKey: strings.TrimSpace(s.apiKey),
-		TTSModel: strings.TrimSpace(s.model), TTSVoice: strings.TrimSpace(s.voice),
-		OutputDeviceID: strings.TrimSpace(s.device), TTSSpeed: 1,
-	}
-	if strings.TrimSpace(s.speed) != "" {
-		n, err := strconv.ParseFloat(strings.TrimSpace(s.speed), 64)
-		if err != nil || n <= 0 || math.IsNaN(n) || math.IsInf(n, 0) {
-			return practice.Config{}, errors.New("invalid speech speed")
-		}
-		cfg.TTSSpeed = n
-	}
-	if s.authorized {
-		cfg.VoiceCloneAuthorized = true
-		cfg.VoiceCloneRefPath = strings.TrimSpace(s.reference)
-	}
-	return cfg, nil
 }
 
 func (a *App) virtualMicTranslator() practice.TextTranslator {
@@ -84,13 +56,6 @@ func (a *App) virtualMicTranslator() practice.TextTranslator {
 	}
 }
 
-func (a *App) virtualMicTTS() practice.TTSClient {
-	if a.VoiceTTS != nil {
-		return a.VoiceTTS
-	}
-	return practice.OpenAITTSClient{}
-}
-
 func needsTTSEndpoint(cfg practice.Config, tts practice.TTSClient) bool {
 	_, externalOnly := tts.(practice.OpenAITTSClient)
 	return (externalOnly && cfg.TTSBaseURL == "") ||
@@ -100,7 +65,7 @@ func needsTTSEndpoint(cfg practice.Config, tts practice.TTSClient) bool {
 func (a *App) startVirtualMic() {
 	s := &a.virtualMic
 	s.ensureDefaults()
-	if s.live != nil || s.testCancel != nil {
+	if s.live != nil {
 		return
 	}
 	if a.ListenMicrophone == nil {
@@ -116,17 +81,16 @@ func (a *App) startVirtualMic() {
 		s.liveNotice = a.tr("Audio playback is unavailable.")
 		return
 	}
-	cfg, err := s.config()
+	cfg, err := a.speechConfig(s.targetLang)
 	if err != nil {
-		s.liveNotice = a.tr("Enter a valid speech speed in Virtual Mic.")
+		s.liveNotice = a.tr("Enter a valid speech speed in TTS settings.")
 		return
 	}
-	tts := a.virtualMicTTS()
+	tts := a.speechTTS()
 	if needsTTSEndpoint(cfg, tts) {
 		s.liveNotice = a.tr("Enter a TTS endpoint and model to start Virtual Mic.")
 		return
 	}
-	cfg.TargetLanguage = s.targetLang
 
 	vm := practice.NewVirtualMicTranslator(
 		practice.VirtualMicConfig{
@@ -217,7 +181,7 @@ func (a *App) stopVirtualMic() {
 }
 
 func (a *App) stopVoiceTest() {
-	s := &a.virtualMic
+	s := &a.tts
 	if s.testCancel != nil {
 		s.testCancel()
 		s.testCancel = nil
@@ -227,8 +191,8 @@ func (a *App) stopVoiceTest() {
 }
 
 func (a *App) testVoice() {
-	s := &a.virtualMic
-	if s.testCancel != nil || s.live != nil {
+	s := &a.tts
+	if s.testCancel != nil {
 		return
 	}
 	sink := a.VoiceOutput
@@ -236,12 +200,12 @@ func (a *App) testVoice() {
 		s.notice = a.tr("Audio playback is unavailable.")
 		return
 	}
-	cfg, err := s.config()
+	cfg, err := a.speechConfig("English")
 	if err != nil {
-		s.notice = a.tr("Enter a valid speech speed in Virtual Mic.")
+		s.notice = a.tr("Enter a valid speech speed in TTS settings.")
 		return
 	}
-	tts := a.virtualMicTTS()
+	tts := a.speechTTS()
 	if needsTTSEndpoint(cfg, tts) {
 		s.notice = a.tr("Enter a TTS endpoint and model to test the voice.")
 		return
@@ -305,8 +269,7 @@ func (a *App) virtualMicPage(c *ui.Context, t *ui.Theme) {
 	s, p := &a.virtualMic, pal(t)
 	s.ensureDefaults()
 	liveActive := s.live != nil
-	testBusy := s.testCancel != nil
-	busy := liveActive || testBusy
+	busy := liveActive
 	var snap practice.VirtualMicSnapshot
 	if liveActive {
 		snap = s.live.translator.Snapshot()
@@ -357,7 +320,7 @@ func (a *App) virtualMicPage(c *ui.Context, t *ui.Theme) {
 									a.stopVirtualMic()
 								}
 							} else {
-								if kit.Button(c.Key("start-virtual-mic"), t, kit.Primary, iconMic, a.tr("Start"), testBusy).Clicked() {
+								if kit.Button(c.Key("start-virtual-mic"), t, kit.Primary, iconMic, a.tr("Start"), false).Clicked() {
 									a.startVirtualMic()
 								}
 							}
@@ -375,38 +338,10 @@ func (a *App) virtualMicPage(c *ui.Context, t *ui.Theme) {
 					ui.Column(c).FillWidth().Padding(10).Gap(6).Children(func() {
 						ui.Text(c, a.tr("Settings")).Role(ui.RoleHeading).TextColor(p.Label).FontWeight(600)
 						a.virtualMicOutputSelect(c, t, busy)
-						ui.Row(c).FillWidth().Gap(8).Children(func() {
-							placeholder := "http://127.0.0.1:8080/v1"
-							if a.VoiceTTS != nil {
-								placeholder = a.tr("Built-in CrispASR")
-							}
-							a.voiceField(c, t, &s.endpoint, a.tr("TTS URL"), placeholder, busy, false).Grow(1).Basis(0)
-							a.voiceField(c, t, &s.apiKey, a.tr("API Key"), "", busy, true).Grow(1).Basis(0)
-						})
-						ui.Row(c).FillWidth().Gap(8).Children(func() {
-							a.voiceField(c, t, &s.model, a.tr("Model"), "", busy, false).Grow(1).Basis(0)
-							a.voiceField(c, t, &s.voice, a.tr("Voice"), "", busy, false).Grow(1).Basis(0)
-							a.voiceField(c, t, &s.speed, a.tr("Speed"), "1", busy, false).Grow(1).Basis(0)
-						})
-						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-							label := a.tr("Voice Clone")
-							kit.Switch(c.Key("authorize-voice-clone"), t, &s.authorized, label).
-								Tooltip(a.tr("Authorized voices only. Reference audio is sent to TTS.")).Disabled(busy)
-							ui.Text(c, label).FontSize(13).TextColor(p.Label)
-						})
-						a.voiceField(c, t, &s.reference, a.tr("Reference audio"), "", busy || !s.authorized, false)
-						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-							if testBusy {
-								if kit.Button(c.Key("cancel-voice-test"), t, kit.Secondary, nil, a.tr("Cancel"), false).Clicked() {
-									a.stopVoiceTest()
-								}
-							} else if kit.Button(c.Key("test-voice"), t, kit.Secondary, nil, a.tr("Test"), false).Disabled(liveActive).Clicked() {
-								a.testVoice()
-							}
-							if s.notice != "" {
-								ui.Text(c, s.notice).Grow(1).MinWidth(0).TextColor(p.Label2).FontSize(12)
-							}
-						})
+						if kit.Button(c.Key("open-tts-settings"), t, kit.Secondary, nil, a.tr("TTS Settings"), busy).Clicked() {
+							a.openSettings()
+							a.settingsTab = tabTTS
+						}
 					})
 				})
 			})
@@ -453,17 +388,5 @@ func (a *App) virtualMicCaptionBox(c *ui.Context, t *ui.Theme, key, label, value
 		} else {
 			ui.Text(c, "—").FontSize(13).TextColor(p.Label3)
 		}
-	})
-}
-
-func (a *App) voiceField(c *ui.Context, t *ui.Theme, value *string, label, placeholder string, disabled, secret bool) ui.Element {
-	return ui.Column(c.Key(label)).FillWidth().MinWidth(0).Gap(4).Children(func() {
-		ui.Text(c, label).FontSize(12).TextColor(pal(t).Label2).SingleLine()
-		ui.Row(c).FillWidth().Children(func() {
-			input := kit.Field(c, t, value, label, nil).Placeholder(placeholder).Disabled(disabled)
-			if secret {
-				input.Password()
-			}
-		})
 	})
 }

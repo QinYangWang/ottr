@@ -43,7 +43,7 @@ func TestVirtualMicOutputSelection(t *testing.T) {
 	}
 	openOutput()
 	voiceClick(t, tt, "Ottr Virtual Mic")
-	cfg, err := a.virtualMic.config()
+	cfg, err := a.speechConfig("ja")
 	if err != nil || cfg.OutputDeviceID != "ottr-id" {
 		t.Fatalf("selected output ID = %q, err %v", cfg.OutputDeviceID, err)
 	}
@@ -60,7 +60,7 @@ func TestVirtualMicOutputSelection(t *testing.T) {
 }
 
 func TestVirtualMicLiveSpeechToSpeechChineseToJapanese(t *testing.T) {
-	a, _ := newTestApp(t)
+	a := newTTSSettingsTestApp(t)
 
 	transStarted := make(chan struct{})
 	transRelease := make(chan struct{})
@@ -154,9 +154,7 @@ func TestVirtualMicLiveSpeechToSpeechChineseToJapanese(t *testing.T) {
 		t.Fatalf("expected default Chinese -> Japanese and Idle status, got %q", tt.Texts())
 	}
 
-	a.virtualMic.endpoint = ttsServer.URL
-	a.virtualMic.model = "cosyvoice"
-	a.virtualMic.voice = "ja-voice"
+	loadExternalTTSForTest(t, a, ttsServer.URL, "cosyvoice", "ja-voice")
 	a.virtualMic.device = "BlackHole 2ch"
 	tt.Frame()
 
@@ -245,7 +243,7 @@ func TestVirtualMicLiveValidationAndErrors(t *testing.T) {
 	waitFor(t, tt, "Enter a TTS endpoint and model to start Virtual Mic.")
 
 	// Mic startup error.
-	a.virtualMic.endpoint, a.virtualMic.model = "http://127.0.0.1:8080/v1", "tts"
+	a.tts.provider, a.tts.endpoint, a.tts.model = ttsOpenAI, "http://127.0.0.1:8080/v1", "tts"
 	tt.Frame()
 	voiceClick(t, tt, "Start")
 	waitFor(t, tt, "Microphone or live speech recognition is unavailable. no mic")
@@ -318,8 +316,11 @@ func TestVirtualMicBuiltInTTSWithoutEndpoint(t *testing.T) {
 	t.Cleanup(a.stopVoiceTest)
 	tt := ui.NewTester(a.view, 1100, 1000)
 	voiceClick(t, tt, "Virtual Mic")
+	voiceClick(t, tt, "TTS Settings")
 	voiceClick(t, tt, "Test")
 	waitFor(t, tt, "Voice test complete.")
+	voiceClick(t, tt, "Close")
+	voiceClick(t, tt, "Virtual Mic")
 	voiceClick(t, tt, "Start")
 	waitFor(t, tt, "こんにちは")
 	want := []string{"Hello! Let's practice speaking together.", "こんにちは"}
@@ -393,7 +394,7 @@ func TestVirtualMicLiveLayoutNonOverlap(t *testing.T) {
 	if !ok || settings.Bounds.W <= 0 || settings.Bounds.H <= 0 {
 		t.Fatalf("missing or empty Settings heading: %+v", settings)
 	}
-	testBtn := bounds("Test")
+	ttsBtn := bounds("TTS Settings")
 	emptyCaptions := 0
 	for _, text := range tt.Texts() {
 		if text == "—" {
@@ -437,7 +438,7 @@ func TestVirtualMicLiveLayoutNonOverlap(t *testing.T) {
 		{"Source", srcLabel},
 		{"Original", recLabel},
 		{"Settings", settings.Bounds},
-		{"Test", testBtn},
+		{"TTS Settings", ttsBtn},
 	}
 	for i := 0; i+1 < len(verticalOrder); i++ {
 		cur, next := verticalOrder[i], verticalOrder[i+1]
