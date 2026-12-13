@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	piperTTSModel    = "piper"
+	englishTTSModel  = "piper"
 	japaneseTTSModel = "irodori-tts"
 )
 
@@ -22,24 +22,39 @@ type voiceTTSClient struct {
 	localURL, japaneseURL func(context.Context) (string, error)
 }
 
+func (c voiceTTSClient) localSpeech(language string) (func(context.Context) (string, error), string) {
+	switch strings.ToLower(strings.TrimSpace(language)) {
+	case "ja", "japanese":
+		return c.japaneseURL, japaneseTTSModel
+	default:
+		return c.localURL, englishTTSModel
+	}
+}
+
+func (c voiceTTSClient) Warm(ctx context.Context, cfg practice.Config) error {
+	if strings.TrimSpace(cfg.TTSBaseURL) != "" || cfg.VoiceCloneRefPath != "" {
+		return nil
+	}
+	resolve, _ := c.localSpeech(cfg.TargetLanguage)
+	_, err := resolve(ctx)
+	return err
+}
+
 func (c voiceTTSClient) Synthesize(ctx context.Context, text string, cfg practice.Config) ([]byte, error) {
 	if strings.TrimSpace(cfg.TTSBaseURL) == "" {
 		if cfg.VoiceCloneRefPath != "" {
 			return nil, errors.New("configure an external TTS endpoint to use voice cloning")
 		}
-		resolve, model := c.localURL, piperTTSModel
-		switch strings.ToLower(strings.TrimSpace(cfg.TargetLanguage)) {
-		case "ja", "japanese":
-			resolve, model = c.japaneseURL, japaneseTTSModel
-		}
+		resolve, model := c.localSpeech(cfg.TargetLanguage)
 		baseURL, err := resolve(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("start built-in TTS: %w", err)
 		}
-		cfg.TTSBaseURL, cfg.TTSAPIKey = baseURL, ""
+		cfg.TTSBaseURL, cfg.TTSAPIKey, cfg.TTSVoice = baseURL, "", ""
 		if strings.TrimSpace(cfg.TTSModel) == "" {
 			cfg.TTSModel = model
 		}
+		return (practice.CrispPresetTTSClient{}).Synthesize(ctx, text, cfg)
 	}
 	return (practice.OpenAITTSClient{}).Synthesize(ctx, text, cfg)
 }

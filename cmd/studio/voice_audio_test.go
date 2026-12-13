@@ -24,7 +24,11 @@ func TestVoiceTTSRouting(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				var req struct{ Input, Model string }
+				var req struct {
+					Input, Model       string
+					SpokenDisclaimer   *bool  `json:"spoken_disclaimer"`
+					MarkingAttestation string `json:"marking_attestation"`
+				}
 				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 					t.Error(err)
 					return
@@ -35,6 +39,12 @@ func TestVoiceTTSRouting(t *testing.T) {
 					if tc.language != "English" {
 						model = "irodori-tts"
 					}
+				}
+				switch {
+				case tc.external && (req.MarkingAttestation != "" || req.SpokenDisclaimer != nil):
+					t.Error("sent local disclosure settings to external endpoint")
+				case !tc.external && (req.MarkingAttestation == "" || req.SpokenDisclaimer == nil || *req.SpokenDisclaimer):
+					t.Error("built-in preset did not request visual disclosure")
 				}
 				if r.URL.Path != "/v1/audio/speech" || r.Header.Get("Authorization") != auth ||
 					req.Input != "Hello." || req.Model != model {
@@ -66,6 +76,30 @@ func TestVoiceTTSRouting(t *testing.T) {
 				t.Fatalf("built-in URL calls = %v", calls)
 			}
 		})
+	}
+}
+
+func TestVoiceTTSWarm(t *testing.T) {
+	calls := ""
+	client := voiceTTSClient{localURL: func(context.Context) (string, error) {
+		calls += "en "
+		return "http://127.0.0.1:37210/v1", nil
+	}, japaneseURL: func(context.Context) (string, error) {
+		calls += "ja "
+		return "http://127.0.0.1:37211/v1", nil
+	}}
+	for _, cfg := range []practice.Config{
+		{TargetLanguage: "English"},
+		{TargetLanguage: "Japanese"},
+		{TargetLanguage: "Japanese", TTSBaseURL: "http://example.test"},
+		{TargetLanguage: "Japanese", VoiceCloneRefPath: "reference.wav"},
+	} {
+		if err := client.Warm(context.Background(), cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls != "en ja " {
+		t.Fatalf("warm calls = %q", calls)
 	}
 }
 

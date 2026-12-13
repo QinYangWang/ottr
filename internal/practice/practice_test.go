@@ -392,6 +392,101 @@ func TestSessionStreamsSpeechBeforeChatEnds(t *testing.T) {
 	}
 }
 
+type synthFunc func(context.Context, string, Config) ([]byte, error)
+
+func (f synthFunc) Synthesize(ctx context.Context, text string, cfg Config) ([]byte, error) {
+	return f(ctx, text, cfg)
+}
+
+func TestSpeechPipelineSynthesizesWhilePlaying(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	firstPlaying, secondMade := make(chan struct{}), make(chan struct{})
+	sentences := make(chan string, 2)
+	sentences <- "First"
+	sentences <- "Second"
+	close(sentences)
+	var played []string
+	err := playSentences(ctx, sentences, Config{}, synthFunc(func(ctx context.Context, text string, _ Config) ([]byte, error) {
+		if text == "Second" {
+			select {
+			case <-firstPlaying:
+				close(secondMade)
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return []byte(text), nil
+	}), audioSinkFunc(func(ctx context.Context, wav []byte, _ string) error {
+		played = append(played, string(wav))
+		if string(wav) == "First" {
+			close(firstPlaying)
+			select {
+			case <-secondMade:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return nil
+	}), func() {})
+	if err != nil || !reflect.DeepEqual(played, []string{"First", "Second"}) {
+		t.Fatalf("playback = %v, %v", played, err)
+	}
+}
+
+func TestSpeechPipelinePlaybackErrorCancelsSynthesis(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	synthesizing, canceled := make(chan struct{}), make(chan struct{})
+	sentences := make(chan string, 2)
+	sentences <- "First"
+	sentences <- "Second"
+	close(sentences)
+	playErr := errors.New("output unavailable")
+	err := playSentences(ctx, sentences, Config{}, synthFunc(func(ctx context.Context, text string, _ Config) ([]byte, error) {
+		if text == "Second" {
+			close(synthesizing)
+			<-ctx.Done()
+			close(canceled)
+			return nil, ctx.Err()
+		}
+		return []byte(text), nil
+	}), audioSinkFunc(func(ctx context.Context, wav []byte, _ string) error {
+		select {
+		case <-synthesizing:
+			return playErr
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}), func() {})
+	if !errors.Is(err, playErr) {
+		t.Fatalf("playback error = %v, want %v", err, playErr)
+	}
+	select {
+	case <-canceled:
+	default:
+		t.Fatal("pending synthesis was not canceled")
+	}
+}
+
+func TestSpeechBufferSplitsOnlyTheFirstLongClause(t *testing.T) {
+	var buffer speechBuffer
+	var chunks []string
+	emit := func(text string) { chunks = append(chunks, text) }
+	buffer.write("；", emit)
+	buffer.write("短，", emit)
+	if len(chunks) != 0 {
+		t.Fatalf("short clause emitted: %v", chunks)
+	}
+	clause := strings.Repeat("あ", 24)
+	buffer.write(clause+"；", emit)
+	buffer.write(clause+", still the same sentence. ", emit)
+	want := []string{"；短，" + clause + "；", clause + ", still the same sentence."}
+	if !reflect.DeepEqual(chunks, want) || strings.TrimSpace(buffer.String()) != "" {
+		t.Fatalf("chunks = %q, rest = %q; want %q", chunks, buffer.String(), want)
+	}
+}
+
 func TestSessionCancelsSpeechDuringChat(t *testing.T) {
 	for _, stage := range []string{"synthesis", "playback"} {
 		t.Run(stage, func(t *testing.T) {
