@@ -82,7 +82,7 @@ func (a *App) startVirtualMic() {
 		s.liveNotice = a.tr("Audio playback is unavailable.")
 		return
 	}
-	cfg, err := a.speechConfig(s.targetLang)
+	cfg, err := a.activeTTSConfig(s.targetLang)
 	if err != nil {
 		s.liveNotice = a.tr("Enter a valid speech speed in TTS settings.")
 		return
@@ -192,7 +192,7 @@ func (a *App) stopVoiceTest() {
 	}
 }
 
-func (a *App) testVoice() {
+func (a *App) testVoice(provider ttsProvider) {
 	s := &a.tts
 	if s.testCancel != nil {
 		return
@@ -202,12 +202,14 @@ func (a *App) testVoice() {
 		s.notice = a.tr("Audio playback is unavailable.")
 		return
 	}
-	cfg, err := a.speechConfig("English")
+	language := a.ttsSampleLanguage()
+	text := a.ttsSample(language)
+	cfg, err := a.ttsConfig(provider, language)
 	if err != nil {
 		s.notice = a.tr("Enter a valid speech speed in TTS settings.")
 		return
 	}
-	tts := a.speechTTS()
+	tts := a.ttsClient(provider)
 	if needsTTSEndpoint(cfg, tts) {
 		s.notice = a.tr("Enter a TTS endpoint and model to test the voice.")
 		return
@@ -219,7 +221,7 @@ func (a *App) testVoice() {
 	s.notice = a.tr("Testing voice…")
 	go func() {
 		defer cancel()
-		wav, err := tts.Synthesize(ctx, "Hello! Let's practice speaking together.", cfg)
+		wav, err := tts.Synthesize(ctx, text, cfg)
 		if err == nil && ctx.Err() == nil {
 			err = sink.PlayWAV(ctx, wav, cfg.OutputDeviceID)
 		}

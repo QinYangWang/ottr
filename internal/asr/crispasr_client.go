@@ -27,12 +27,13 @@ import (
 
 // CrispTTSServer owns a single, lazily started local speech server.
 type CrispTTSServer struct {
-	backend string
-	resolve func() (string, error)
-	command func(string, ...string) *exec.Cmd
-	mu      sync.Mutex
-	run     *crispTTSRun
-	closed  bool
+	backend          string
+	voiceDir, apiKey string
+	resolve          func() (string, error)
+	command          func(string, ...string) *exec.Cmd
+	mu               sync.Mutex
+	run              *crispTTSRun
+	closed           bool
 }
 
 type crispTTSRun struct {
@@ -45,6 +46,12 @@ type crispTTSRun struct {
 
 func NewCrispTTSServer(service *Service, backend string) *CrispTTSServer {
 	return &CrispTTSServer{backend: backend, resolve: service.readyCrispASR, command: exec.Command}
+}
+
+func NewCrispTTSVoiceServer(service *Service, backend, voiceDir, apiKey string) *CrispTTSServer {
+	s := NewCrispTTSServer(service, backend)
+	s.voiceDir, s.apiKey = voiceDir, apiKey
+	return s
 }
 
 // BaseURL waits for the shared server. Canceling a request does not shut down
@@ -137,8 +144,12 @@ func (s *CrispTTSServer) start(ctx context.Context) (*exec.Cmd, string, error) {
 	if err := ln.Close(); err != nil {
 		return nil, "", err
 	}
-	cmd := s.command(bin, crispTTSArgs(s.backend, addr.Port)...)
-	cmd.Env = append(cmd.Environ(), "CRISPASR_API_KEYS=")
+	args := crispTTSArgs(s.backend, addr.Port)
+	if s.voiceDir != "" {
+		args = append(args, "--voice-dir", s.voiceDir)
+	}
+	cmd := s.command(bin, args...)
+	cmd.Env = append(cmd.Environ(), "CRISPASR_API_KEYS="+s.apiKey)
 	configureWorkerCmd(cmd)
 	if err := cmd.Start(); err != nil {
 		return nil, "", fmt.Errorf("local CrispASR TTS: start: %w", err)
