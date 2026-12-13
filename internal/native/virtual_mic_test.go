@@ -15,8 +15,48 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/asr"
+	"ottr/internal/capture"
 	"ottr/internal/providers"
 )
+
+func TestVirtualMicOutputSelection(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.OutputDevices = func() []capture.OutputDevice {
+		return []capture.OutputDevice{{ID: "physical", Name: "Speakers", Default: true}, {ID: "ottr-id", Name: "Ottr Virtual Mic"}}
+	}
+	a.showVoiceMode(modeVirtualMic)
+	tt := ui.NewTester(a.view, 900, 900)
+	tt.Frame()
+	if !tt.HasText("System default") || a.virtualMic.device != "" {
+		t.Fatal("system default was not the initial output")
+	}
+	openOutput := func() {
+		t.Helper()
+		picker, ok := tt.AccessByRole(ui.RolePopUpButton, "Output")
+		if !ok {
+			t.Fatal("missing output picker")
+		}
+		r := picker.Bounds
+		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		tt.Frame()
+	}
+	openOutput()
+	voiceClick(t, tt, "Ottr Virtual Mic")
+	cfg, err := a.virtualMic.config()
+	if err != nil || cfg.OutputDeviceID != "ottr-id" {
+		t.Fatalf("selected output ID = %q, err %v", cfg.OutputDeviceID, err)
+	}
+	openOutput()
+	voiceClick(t, tt, "System default")
+	if a.virtualMic.device != "" {
+		t.Fatalf("system default translated to %q, want empty ID", a.virtualMic.device)
+	}
+	a.virtualMic.device = "Previously selected output"
+	tt.Frame()
+	if !tt.HasText(a.virtualMic.device) {
+		t.Fatal("a device missing from enumeration was not shown")
+	}
+}
 
 func TestVirtualMicLiveSpeechToSpeechChineseToJapanese(t *testing.T) {
 	a, _ := newTestApp(t)

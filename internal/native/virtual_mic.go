@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/asr"
+	"ottr/internal/capture"
 	"ottr/internal/native/kit"
 	"ottr/internal/practice"
 )
@@ -18,6 +19,7 @@ import (
 type virtualMicState struct {
 	sourceLang, targetLang                                   string
 	device, endpoint, apiKey, model, voice, speed, reference string
+	outputs                                                  []capture.OutputDevice
 	authorized                                               bool
 	testCancel                                               context.CancelFunc
 	testID                                                   uint64
@@ -360,7 +362,7 @@ func (a *App) virtualMicPage(c *ui.Context, t *ui.Theme) {
 				kit.Group(c, t, func() {
 					ui.Column(c).FillWidth().Padding(10).Gap(6).Children(func() {
 						ui.Text(c, a.tr("Settings")).Role(ui.RoleHeading).TextColor(p.Label).FontWeight(600)
-						a.voiceField(c, t, &s.device, a.tr("Output"), a.tr("System default (BlackHole / VB-CABLE)"), busy, false)
+						a.virtualMicOutputSelect(c, t, busy)
 						ui.Row(c).FillWidth().Gap(8).Children(func() {
 							a.voiceField(c, t, &s.endpoint, a.tr("TTS URL"), "http://127.0.0.1:8080/v1", busy, false).Grow(1).Basis(0)
 							a.voiceField(c, t, &s.apiKey, a.tr("API Key"), "", busy, true).Grow(1).Basis(0)
@@ -393,6 +395,35 @@ func (a *App) virtualMicPage(c *ui.Context, t *ui.Theme) {
 				})
 			})
 		})
+	})
+}
+
+func (a *App) virtualMicOutputSelect(c *ui.Context, t *ui.Theme, busy bool) {
+	s := &a.virtualMic
+	label := a.tr("Output")
+	options := []kit.SelectOption[string]{{Label: a.tr("System default")}}
+	seen := map[string]bool{"": true}
+	for _, device := range s.outputs {
+		if !seen[device.ID] {
+			options = append(options, kit.SelectOption[string]{Value: device.ID, Label: device.Name})
+			seen[device.ID] = true
+		}
+	}
+	if !seen[s.device] {
+		options = append(options, kit.SelectOption[string]{Value: s.device, Label: s.device})
+	}
+	ui.Column(c.Key("virtual-mic-output")).FillWidth().MinWidth(0).Gap(4).Children(func() {
+		ui.Text(c, label).FontSize(12).TextColor(pal(t).Label2).SingleLine()
+		if busy {
+			for _, option := range options {
+				if option.Value == s.device {
+					ui.Text(c, option.Label).Height(kit.ControlHeight).FontSize(13).SingleLine()
+					break
+				}
+			}
+		} else {
+			kit.Select(c, t, &s.device, options, kit.SelectStyle{Name: label}, func(string) {})
+		}
 	})
 }
 
