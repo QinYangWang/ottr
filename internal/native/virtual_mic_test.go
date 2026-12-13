@@ -161,7 +161,7 @@ func TestVirtualMicLiveSpeechToSpeechChineseToJapanese(t *testing.T) {
 	voiceClick(t, tt, "Start")
 	waitFor(t, tt, "Stop")
 	waitFor(t, tt, "Listening")
-	if swap, ok := tt.AccessByRole(ui.RoleButton, "Swap ⇄"); !ok || !swap.Disabled {
+	if swap, ok := tt.AccessByRole(ui.RoleButton, "Swap languages"); !ok || !swap.Disabled {
 		t.Fatal("Swap should be disabled during live translation")
 	}
 
@@ -316,7 +316,8 @@ func TestVirtualMicBuiltInTTSWithoutEndpoint(t *testing.T) {
 	t.Cleanup(a.stopVoiceTest)
 	tt := ui.NewTester(a.view, 1100, 1000)
 	voiceClick(t, tt, "Virtual Mic")
-	voiceClick(t, tt, "TTS Settings")
+	voiceClick(t, tt, "Settings")
+	voiceClick(t, tt, "TTS")
 	voiceClick(t, tt, "Test")
 	waitFor(t, tt, "Voice test complete.")
 	voiceClick(t, tt, "Close")
@@ -344,23 +345,94 @@ func TestVirtualMicSwapLanguages(t *testing.T) {
 	s := &a.virtualMic
 	s.lastSource, s.lastTarget = "Previous source", "Previous translation"
 	tt.Frame()
-	voiceClick(t, tt, "Swap ⇄")
+	accessibleLabels := 0
+	for _, text := range tt.Texts() {
+		if text == "Swap languages" {
+			accessibleLabels++
+			continue
+		}
+		if strings.Contains(text, "Swap") {
+			t.Fatalf("icon-only swap draws text %q", text)
+		}
+	}
+	if accessibleLabels != 1 || !tt.HasText("⇄") {
+		t.Fatal("swap should have an accessible name and draw only the icon")
+	}
+	voiceClick(t, tt, "Swap languages")
 	if s.sourceLang != "ja" || s.targetLang != "zh" {
 		t.Fatalf("swapped languages = (%q, %q), want (ja, zh)", s.sourceLang, s.targetLang)
 	}
 	if tt.HasText("Previous source") || tt.HasText("Previous translation") {
 		t.Fatal("captions from the old direction are still displayed")
 	}
-	voiceClick(t, tt, "Swap ⇄")
+	voiceClick(t, tt, "Swap languages")
 	if s.sourceLang != "zh" || s.targetLang != "ja" {
 		t.Fatalf("restored languages = (%q, %q), want (zh, ja)", s.sourceLang, s.targetLang)
 	}
 	for _, source := range []string{"auto", s.targetLang} {
 		s.sourceLang = source
 		tt.Frame()
-		if swap, ok := tt.AccessByRole(ui.RoleButton, "Swap ⇄"); !ok || !swap.Disabled {
+		if swap, ok := tt.AccessByRole(ui.RoleButton, "Swap languages"); !ok || !swap.Disabled {
 			t.Fatalf("Swap should be disabled with source %q and target %q", source, s.targetLang)
 		}
+	}
+}
+
+func TestVirtualMicSessionHistory(t *testing.T) {
+	a, _ := newTestApp(t)
+	mic := make(chan func(asr.LiveSubtitle), 1)
+	a.ListenMicrophone = func(_ string, emit func(asr.LiveSubtitle)) (func(), error) {
+		mic <- emit
+		return func() {}, nil
+	}
+	a.VoiceTranslate = func(_ context.Context, text, _, _ string) (string, error) {
+		return "Translation of " + text, nil
+	}
+	a.VoiceTTS = virtualMicTestTTS(func(context.Context, string, practice.Config) ([]byte, error) { return nil, nil })
+	a.VoiceOutput = voiceTestSink(func(context.Context, []byte, string) error { return nil })
+	t.Cleanup(a.stopVirtualMic)
+	tt := ui.NewTester(a.view, 1100, 900)
+	voiceClick(t, tt, "Virtual Mic")
+	if clear, ok := tt.AccessByRole(ui.RoleButton, "Clear"); !tt.HasText("No translations yet.") || !ok || !clear.Disabled {
+		t.Fatal("empty history should show a placeholder and disable Clear")
+	}
+	voiceClick(t, tt, "Start")
+	var emit func(asr.LiveSubtitle)
+	select {
+	case emit = <-mic:
+	case <-time.After(2 * time.Second):
+		t.Fatal("microphone did not start")
+	}
+	emit(asr.LiveSubtitle{Utterance: 1, Text: "First", Final: true})
+	emit(asr.LiveSubtitle{Utterance: 2, Text: "Second", Final: true})
+	waitFor(t, tt, "Translation of Second")
+	heading, hasHeading := tt.Find("Session History")
+	original, hasOriginal := tt.Find("First")
+	translated, hasTranslated := tt.Find("Translation of First")
+	secondCopies := 0
+	for _, text := range tt.Texts() {
+		if text == "Translation of Second" {
+			secondCopies++
+		}
+	}
+	if !hasHeading || !hasOriginal || !hasTranslated || original.Y <= heading.Y || translated.Y <= original.Y || secondCopies != 2 {
+		t.Fatalf("expected two paired turns below the live captions, got %q", tt.Texts())
+	}
+	voiceClick(t, tt, "Clear")
+	waitFor(t, tt, "No translations yet.")
+	if tt.HasText("Translation of First") {
+		t.Fatal("cleared turn is still visible")
+	}
+	emit(asr.LiveSubtitle{Utterance: 3, Text: "Third", Final: true})
+	waitFor(t, tt, "Translation of Third")
+	voiceClick(t, tt, "Stop")
+	if len(a.virtualMic.history) != 1 || a.virtualMic.history[0] != (practice.TranslationTurn{Original: "Third", Translated: "Translation of Third"}) {
+		t.Fatalf("history after stopping = %+v", a.virtualMic.history)
+	}
+	voiceClick(t, tt, "Clear")
+	waitFor(t, tt, "No translations yet.")
+	if !tt.HasText("Translation of Third") {
+		t.Fatal("clear changed the live caption")
 	}
 }
 
@@ -386,15 +458,12 @@ func TestVirtualMicLiveLayoutNonOverlap(t *testing.T) {
 	srcLabel := bounds("Source")
 	dstLabel := bounds("Target")
 	startBtn := bounds("Start")
-	swapBtn := bounds("Swap ⇄")
+	swapBtn := bounds("⇄")
 	statusLbl := bounds("Idle")
 	recLabel := bounds("Original")
 	trLabel := bounds("Translated")
-	settings, ok := tt.AccessByRole(ui.RoleHeading, "Settings")
-	if !ok || settings.Bounds.W <= 0 || settings.Bounds.H <= 0 {
-		t.Fatalf("missing or empty Settings heading: %+v", settings)
-	}
-	ttsBtn := bounds("TTS Settings")
+	history := bounds("Session History")
+	output := bounds("Output")
 	emptyCaptions := 0
 	for _, text := range tt.Texts() {
 		if text == "—" {
@@ -411,7 +480,7 @@ func TestVirtualMicLiveLayoutNonOverlap(t *testing.T) {
 		r    ui.Rect
 	}{
 		{"Source", srcLabel},
-		{"Swap ⇄", swapBtn},
+		{"⇄", swapBtn},
 		{"Target", dstLabel},
 		{"Start", startBtn},
 		{"Idle", statusLbl},
@@ -436,9 +505,9 @@ func TestVirtualMicLiveLayoutNonOverlap(t *testing.T) {
 	}{
 		{"Live Translation", speechHeader},
 		{"Source", srcLabel},
+		{"Output", output},
 		{"Original", recLabel},
-		{"Settings", settings.Bounds},
-		{"TTS Settings", ttsBtn},
+		{"Session History", history},
 	}
 	for i := 0; i+1 < len(verticalOrder); i++ {
 		cur, next := verticalOrder[i], verticalOrder[i+1]

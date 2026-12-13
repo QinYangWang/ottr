@@ -3,6 +3,7 @@ package practice
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -143,6 +144,9 @@ func TestVirtualMicTranslatorFIFOAndErrorRecovery(t *testing.T) {
 		if text == "坏掉的一句" {
 			return "", errors.New("translator timeout")
 		}
+		if text == "空翻译" {
+			return " ", nil
+		}
 		return dst + ":" + text, nil
 	}
 	tts := stubTTS(func(_ context.Context, text string, _ Config) ([]byte, error) {
@@ -166,6 +170,7 @@ func TestVirtualMicTranslatorFIFOAndErrorRecovery(t *testing.T) {
 
 	vm.HandleSubtitle(1, "第一句", true)
 	vm.HandleSubtitle(2, "坏掉的一句", true)
+	vm.HandleSubtitle(4, "空翻译", true)
 	vm.HandleSubtitle(3, "第三句", true)
 
 	waitUntil(t, func() bool {
@@ -182,6 +187,19 @@ func TestVirtualMicTranslatorFIFOAndErrorRecovery(t *testing.T) {
 	}
 	if snap := vm.Snapshot(); snap.LastError != "" || snap.TargetText != "ja:第三句" {
 		t.Fatalf("snapshot after recovery = %+v", snap)
+	}
+	want := []TranslationTurn{{"第一句", "ja:第一句"}, {"第三句", "ja:第三句"}}
+	snap := vm.Snapshot()
+	if !slices.Equal(snap.History, want) {
+		t.Fatalf("history = %v, want %v", snap.History, want)
+	}
+	snap.History[0].Original = "not shared"
+	if !slices.Equal(vm.Snapshot().History, want) {
+		t.Fatal("snapshot changes leaked back into history")
+	}
+	vm.ClearHistory()
+	if snap := vm.Snapshot(); len(snap.History) != 0 || snap.TargetText != "ja:第三句" {
+		t.Fatalf("clear should remove only the history: %+v", snap)
 	}
 }
 
