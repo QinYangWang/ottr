@@ -23,7 +23,8 @@ func TestCrispTTSProcess(t *testing.T) {
 	}
 	args = args[i+1:]
 	flags := []string{"--server", "--backend", "piper", "-m", "auto", "--host", "127.0.0.1", "--port"}
-	if len(args) != len(flags)+1 || !slices.Equal(args[:len(flags)], flags) {
+	if len(args) != len(flags)+6 || !slices.Equal(args[:len(flags)], flags) ||
+		!slices.Equal(args[len(flags)+1:], []string{"-t", "2", "--no-punctuation", "-l", "en"}) {
 		t.Fatalf("unexpected arguments: %v", args)
 	}
 	if os.Getenv("OTTR_TEST_CRISP_TTS") == "exit" {
@@ -59,6 +60,15 @@ func testCrispTTSServer(t *testing.T, mode string) (*CrispTTSServer, *atomic.Int
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	return s, &starts
+}
+
+func TestCrispTTSJapaneseArgs(t *testing.T) {
+	args := crispTTSArgs("irodori-tts", 8080)
+	want := []string{"--server", "--backend", "irodori-tts", "-m", "auto", "--host", "127.0.0.1", "--port", "8080",
+		"-t", "2", "--no-punctuation", "-l", "ja", "--tts-steps", "8"}
+	if !slices.Equal(args, want) {
+		t.Fatalf("args = %v; want %v", args, want)
+	}
 }
 
 func TestCrispTTSStartsReusesAndCloses(t *testing.T) {

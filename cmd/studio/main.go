@@ -45,7 +45,7 @@ func main() {
 	js := &jobs.Service{}
 	asrSvc := asr.NewService(lib, mm, js)
 	defer asrSvc.Close()
-	crispTTS := asr.NewCrispTTSServer(asrSvc, piperTTSModel)
+	crispTTS := asr.NewCrispTTSServer(asrSvc, englishTTSModel)
 	defer crispTTS.Close()
 	crispJapaneseTTS := asr.NewCrispTTSServer(asrSvc, japaneseTTSModel)
 	defer crispJapaneseTTS.Close()

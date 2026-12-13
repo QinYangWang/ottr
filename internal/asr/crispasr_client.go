@@ -137,14 +137,25 @@ func (s *CrispTTSServer) start(ctx context.Context) (*exec.Cmd, string, error) {
 	if err := ln.Close(); err != nil {
 		return nil, "", err
 	}
-	cmd := s.command(bin, "--server", "--backend", s.backend, "-m", "auto",
-		"--host", "127.0.0.1", "--port", strconv.Itoa(addr.Port))
+	cmd := s.command(bin, crispTTSArgs(s.backend, addr.Port)...)
 	cmd.Env = append(cmd.Environ(), "CRISPASR_API_KEYS=")
 	configureWorkerCmd(cmd)
 	if err := cmd.Start(); err != nil {
 		return nil, "", fmt.Errorf("local CrispASR TTS: start: %w", err)
 	}
 	return cmd, "http://" + addr.String(), nil
+}
+
+func crispTTSArgs(backend string, port int) []string {
+	args := []string{"--server", "--backend", backend, "-m", "auto",
+		"--host", "127.0.0.1", "--port", strconv.Itoa(port), "-t", strconv.Itoa(liveThreads()), "--no-punctuation"}
+	switch backend {
+	case "piper":
+		args = append(args, "-l", "en")
+	case "irodori-tts":
+		args = append(args, "-l", "ja", "--tts-steps", "8")
+	}
+	return args
 }
 
 func waitForCrispTTS(ctx context.Context, origin, backend string, wait <-chan error) error {
