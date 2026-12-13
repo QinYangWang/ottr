@@ -41,6 +41,7 @@ type App struct {
 	VoiceTranslate   practice.TextTranslator
 	VoiceTTS         practice.TTSClient
 	VoiceOutput      practice.AudioSink
+	OutputDevices    func() []capture.OutputDevice
 	// Monitor reports an endpoint's live RMS without recording its audio.
 	Monitor func(loopback bool, deviceID string, emit func(float32)) (stop func(), err error)
 	ASR     *asr.Service

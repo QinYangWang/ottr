@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/asr"
+	"ottr/internal/native/kit"
 	"ottr/internal/providers"
 )
 
@@ -253,9 +254,13 @@ func TestVirtualMicFormFieldsFitCards(t *testing.T) {
 	}
 	input := func(name string) ui.Rect {
 		t.Helper()
-		field, ok := tt.AccessByRole(ui.RoleTextField, name)
+		role := ui.RoleTextField
+		if name == "Output" {
+			role = ui.RolePopUpButton
+		}
+		field, ok := tt.AccessByRole(role, name)
 		if !ok {
-			t.Fatalf("missing text input %q", name)
+			t.Fatalf("missing control %q", name)
 		}
 		return field.Bounds
 	}
@@ -276,8 +281,12 @@ func TestVirtualMicFormFieldsFitCards(t *testing.T) {
 		var prev ui.Rect
 		for i, name := range row.fields {
 			label, field := bounds(name), input(name)
-			if field.H != model.H || field.W <= 0 {
-				t.Errorf("%q input is clipped: %+v, want height %.1f", name, field, model.H)
+			height := model.H
+			if name == "Output" {
+				height = kit.ControlHeight
+			}
+			if field.H != height || field.W <= 0 {
+				t.Errorf("%q control is clipped: %+v, want height %.1f", name, field, height)
 			}
 			if label.Y+label.H > field.Y || field.Y+field.H > next.Y {
 				t.Errorf("%q intersects its label or following content: label %+v, field %+v, next %+v", name, label, field, next)
