@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/egoist/mygo/audio"
+
+	"ottr/internal/capture"
 )
 
 type defaultVoiceOutput struct{}
@@ -14,8 +17,8 @@ func (defaultVoiceOutput) PlayWAV(ctx context.Context, wav []byte, deviceID stri
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if deviceID != "" {
-		return errors.New("the built-in player cannot select an output device; set the system output and clear the device field")
+	if deviceID = strings.TrimSpace(deviceID); deviceID != "" {
+		return capture.PlayWAVToDevice(ctx, wav, deviceID)
 	}
 	decoder, format, err := audio.NewDecoder(bytes.NewReader(wav))
 	if err != nil {

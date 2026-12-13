@@ -101,6 +101,7 @@ func main() {
 		VoiceTranslate:   translateSpeech,
 		VoiceTTS:         practice.OpenAITTSClient{},
 		VoiceOutput:      defaultVoiceOutput{},
+		OutputDevices:    capture.ListOutputDevices,
 		Monitor:          capture.MonitorAudio,
 		Lib:              lib, Rec: rec, ASR: asrSvc, Trans: trSvc, Sum: sumSvc, Jobs: js, MM: mm,
 		Preview:      capture.NewPreviewer(backend), // the picture of a source, before recording

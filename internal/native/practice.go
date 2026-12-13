@@ -51,6 +51,12 @@ func (a *App) showVoiceMode(mode voiceMode) {
 	a.closeDetail()
 	a.recorderOpen, a.subtitlesOpen, a.audioNotesOpen = false, false, false
 	a.voiceMode = mode
+	if mode == modeVirtualMic {
+		a.virtualMic.outputs = nil
+		if a.OutputDevices != nil {
+			a.virtualMic.outputs = a.OutputDevices()
+		}
+	}
 	if mode == modePractice {
 		a.loadPracticeProviders()
 	}
