@@ -16,6 +16,7 @@ import (
 
 	"ottr/internal/asr"
 	"ottr/internal/capture"
+	"ottr/internal/practice"
 	"ottr/internal/providers"
 )
 
@@ -248,6 +249,57 @@ func TestVirtualMicLiveValidationAndErrors(t *testing.T) {
 	tt.Frame()
 	voiceClick(t, tt, "Start")
 	waitFor(t, tt, "Microphone or live speech recognition is unavailable. no mic")
+}
+
+type virtualMicTestTTS func(context.Context, string, practice.Config) ([]byte, error)
+
+func (tts virtualMicTestTTS) Synthesize(ctx context.Context, text string, cfg practice.Config) ([]byte, error) {
+	return tts(ctx, text, cfg)
+}
+
+func TestVirtualMicBuiltInTTSWithoutEndpoint(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.ListenMicrophone = func(_ string, emit func(asr.LiveSubtitle)) (func(), error) {
+		emit(asr.LiveSubtitle{Utterance: 1, Text: "你好", Final: true})
+		return func() {}, nil
+	}
+	a.VoiceTranslate = func(context.Context, string, string, string) (string, error) {
+		return "こんにちは", nil
+	}
+	a.VoiceTTS = virtualMicTestTTS(func(_ context.Context, text string, cfg practice.Config) ([]byte, error) {
+		if cfg.TTSBaseURL != "" || cfg.TTSModel != "" {
+			t.Error("expected built-in TTS without an endpoint or model")
+		}
+		if text == "こんにちは" && cfg.TargetLanguage != "ja" {
+			t.Errorf("speech target language = %q, want ja", cfg.TargetLanguage)
+		}
+		return []byte(text), nil
+	})
+	played := make(chan string, 2)
+	a.VoiceOutput = voiceTestSink(func(_ context.Context, wav []byte, _ string) error {
+		played <- string(wav)
+		return nil
+	})
+	t.Cleanup(a.stopVirtualMic)
+	t.Cleanup(a.stopVoiceTest)
+	tt := ui.NewTester(a.view, 1100, 1000)
+	voiceClick(t, tt, "Virtual Mic")
+	voiceClick(t, tt, "Test")
+	waitFor(t, tt, "Voice test complete.")
+	voiceClick(t, tt, "Start")
+	waitFor(t, tt, "こんにちは")
+	want := []string{"Hello! Let's practice speaking together.", "こんにちは"}
+	for _, text := range want {
+		select {
+		case got := <-played:
+			if got != text {
+				t.Fatalf("played %q, want %q", got, text)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("did not play %q", text)
+		}
+	}
+	voiceClick(t, tt, "Stop")
 }
 
 func TestVirtualMicSwapLanguages(t *testing.T) {

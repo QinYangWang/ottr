@@ -50,7 +50,7 @@ func (s *virtualMicState) config() (practice.Config, error) {
 		TTSModel: strings.TrimSpace(s.model), TTSVoice: strings.TrimSpace(s.voice),
 		OutputDeviceID: strings.TrimSpace(s.device), TTSSpeed: 1,
 	}
-	if cfg.TTSBaseURL != "" && strings.TrimSpace(s.speed) != "" {
+	if strings.TrimSpace(s.speed) != "" {
 		n, err := strconv.ParseFloat(strings.TrimSpace(s.speed), 64)
 		if err != nil || n <= 0 || math.IsNaN(n) || math.IsInf(n, 0) {
 			return practice.Config{}, errors.New("invalid speech speed")
@@ -91,6 +91,12 @@ func (a *App) virtualMicTTS() practice.TTSClient {
 	return practice.OpenAITTSClient{}
 }
 
+func needsTTSEndpoint(cfg practice.Config, tts practice.TTSClient) bool {
+	_, externalOnly := tts.(practice.OpenAITTSClient)
+	return (externalOnly && cfg.TTSBaseURL == "") ||
+		((externalOnly || cfg.TTSBaseURL != "") && cfg.TTSModel == "")
+}
+
 func (a *App) startVirtualMic() {
 	s := &a.virtualMic
 	s.ensureDefaults()
@@ -116,10 +122,11 @@ func (a *App) startVirtualMic() {
 		return
 	}
 	tts := a.virtualMicTTS()
-	if _, ok := tts.(practice.OpenAITTSClient); ok && (cfg.TTSBaseURL == "" || cfg.TTSModel == "") {
+	if needsTTSEndpoint(cfg, tts) {
 		s.liveNotice = a.tr("Enter a TTS endpoint and model to start Virtual Mic.")
 		return
 	}
+	cfg.TargetLanguage = s.targetLang
 
 	vm := practice.NewVirtualMicTranslator(
 		practice.VirtualMicConfig{
@@ -234,7 +241,8 @@ func (a *App) testVoice() {
 		s.notice = a.tr("Enter a valid speech speed in Virtual Mic.")
 		return
 	}
-	if cfg.TTSBaseURL == "" || cfg.TTSModel == "" {
+	tts := a.virtualMicTTS()
+	if needsTTSEndpoint(cfg, tts) {
 		s.notice = a.tr("Enter a TTS endpoint and model to test the voice.")
 		return
 	}
@@ -243,7 +251,6 @@ func (a *App) testVoice() {
 	s.testID++
 	id := s.testID
 	s.notice = a.tr("Testing voice…")
-	tts := a.virtualMicTTS()
 	go func() {
 		defer cancel()
 		wav, err := tts.Synthesize(ctx, "Hello! Let's practice speaking together.", cfg)
@@ -364,7 +371,11 @@ func (a *App) virtualMicPage(c *ui.Context, t *ui.Theme) {
 						ui.Text(c, a.tr("Settings")).Role(ui.RoleHeading).TextColor(p.Label).FontWeight(600)
 						a.virtualMicOutputSelect(c, t, busy)
 						ui.Row(c).FillWidth().Gap(8).Children(func() {
-							a.voiceField(c, t, &s.endpoint, a.tr("TTS URL"), "http://127.0.0.1:8080/v1", busy, false).Grow(1).Basis(0)
+							placeholder := "http://127.0.0.1:8080/v1"
+							if a.VoiceTTS != nil {
+								placeholder = a.tr("Built-in CrispASR")
+							}
+							a.voiceField(c, t, &s.endpoint, a.tr("TTS URL"), placeholder, busy, false).Grow(1).Basis(0)
 							a.voiceField(c, t, &s.apiKey, a.tr("API Key"), "", busy, true).Grow(1).Basis(0)
 						})
 						ui.Row(c).FillWidth().Gap(8).Children(func() {

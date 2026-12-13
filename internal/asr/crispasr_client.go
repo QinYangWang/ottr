@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,6 +24,203 @@ import (
 
 	"ottr/internal/models"
 )
+
+// CrispTTSServer owns a single, lazily started local speech server.
+type CrispTTSServer struct {
+	backend string
+	resolve func() (string, error)
+	command func(string, ...string) *exec.Cmd
+	mu      sync.Mutex
+	run     *crispTTSRun
+	closed  bool
+}
+
+type crispTTSRun struct {
+	cancel context.CancelFunc
+	ready  chan struct{}
+	done   chan struct{}
+	url    string
+	err    error
+}
+
+func NewCrispTTSServer(service *Service, backend string) *CrispTTSServer {
+	return &CrispTTSServer{backend: backend, resolve: service.readyCrispASR, command: exec.Command}
+}
+
+// BaseURL waits for the shared server. Canceling a request does not shut down
+// the server or interrupt another request that is waiting for the model.
+func (s *CrispTTSServer) BaseURL(ctx context.Context) (string, error) {
+	s.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
+		return "", err
+	}
+	if s.closed {
+		s.mu.Unlock()
+		return "", errors.New("local CrispASR TTS is closed")
+	}
+	if s.run != nil {
+		select {
+		case <-s.run.done:
+			s.run = nil
+		default:
+		}
+	}
+	r := s.run
+	if r == nil {
+		runCtx, cancel := context.WithCancel(context.Background())
+		r = &crispTTSRun{cancel: cancel, ready: make(chan struct{}), done: make(chan struct{})}
+		s.run = r
+		go s.serve(runCtx, r)
+	}
+	s.mu.Unlock()
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case <-r.ready:
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if r.err != nil {
+			select {
+			case <-r.done:
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		}
+		return r.url, r.err
+	}
+}
+
+func (s *CrispTTSServer) serve(ctx context.Context, r *crispTTSRun) {
+	defer close(r.done)
+	defer r.cancel()
+	cmd, origin, err := s.start(ctx)
+	if err != nil {
+		r.err = err
+		close(r.ready)
+		return
+	}
+	wait := make(chan error, 1)
+	go func() {
+		wait <- cmd.Wait()
+		close(wait)
+	}()
+	if err := waitForCrispTTS(ctx, origin, s.backend, wait); err != nil {
+		r.err = err
+		close(r.ready)
+		stopCrispTTS(cmd, wait)
+		return
+	}
+	r.url = origin + "/v1"
+	close(r.ready)
+	select {
+	case <-wait:
+	case <-ctx.Done():
+		stopCrispTTS(cmd, wait)
+	}
+}
+
+func (s *CrispTTSServer) start(ctx context.Context) (*exec.Cmd, string, error) {
+	bin, err := s.resolve()
+	if err != nil {
+		return nil, "", fmt.Errorf("local CrispASR TTS: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return nil, "", fmt.Errorf("local CrispASR TTS: reserve port: %w", err)
+	}
+	addr := ln.Addr().(*net.TCPAddr)
+	if err := ln.Close(); err != nil {
+		return nil, "", err
+	}
+	cmd := s.command(bin, "--server", "--backend", s.backend, "-m", "auto",
+		"--host", "127.0.0.1", "--port", strconv.Itoa(addr.Port))
+	cmd.Env = append(cmd.Environ(), "CRISPASR_API_KEYS=")
+	configureWorkerCmd(cmd)
+	if err := cmd.Start(); err != nil {
+		return nil, "", fmt.Errorf("local CrispASR TTS: start: %w", err)
+	}
+	return cmd, "http://" + addr.String(), nil
+}
+
+func waitForCrispTTS(ctx context.Context, origin, backend string, wait <-chan error) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("local CrispASR TTS: waiting for model: %w", ctx.Err())
+		case err := <-wait:
+			return crispTTSExitError(err)
+		case <-ticker.C:
+			if crispTTSHealthy(ctx, origin, backend) {
+				select {
+				case err := <-wait:
+					return crispTTSExitError(err)
+				default:
+					return ctx.Err()
+				}
+			}
+		}
+	}
+}
+
+func crispTTSExitError(err error) error {
+	if err != nil {
+		return fmt.Errorf("local CrispASR TTS: exited before readiness: %w", err)
+	}
+	return errors.New("local CrispASR TTS: exited before readiness")
+}
+
+func crispTTSHealthy(ctx context.Context, origin, backend string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/health", nil)
+	if err != nil {
+		return false
+	}
+	client := http.Client{Timeout: 250 * time.Millisecond, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var health struct{ Status, Backend string }
+	return resp.StatusCode == http.StatusOK &&
+		json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&health) == nil &&
+		health.Status == "ok" && health.Backend == backend
+}
+
+func stopCrispTTS(cmd *exec.Cmd, wait <-chan error) {
+	if cmd.Process.Signal(os.Interrupt) == nil {
+		select {
+		case <-wait:
+			return
+		case <-time.After(time.Second):
+		}
+	}
+	_ = cmd.Process.Kill()
+	<-wait
+}
+
+// Close stops and reaps the owned process and prevents any subsequent start.
+func (s *CrispTTSServer) Close() error {
+	s.mu.Lock()
+	s.closed = true
+	r := s.run
+	s.mu.Unlock()
+	if r != nil {
+		r.cancel()
+		<-r.done
+	}
+	return nil
+}
 
 // asrThreads picks the thread count for offline CrispASR jobs. Since no
 // concurrent diarization worker competes for CPU, offline can use up to 8

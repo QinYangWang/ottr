@@ -20,7 +20,6 @@ import (
 	"ottr/internal/library"
 	"ottr/internal/models"
 	"ottr/internal/native"
-	"ottr/internal/practice"
 	"ottr/internal/settings"
 	"ottr/internal/storage"
 	"ottr/internal/summary"
@@ -46,6 +45,10 @@ func main() {
 	js := &jobs.Service{}
 	asrSvc := asr.NewService(lib, mm, js)
 	defer asrSvc.Close()
+	crispTTS := asr.NewCrispTTSServer(asrSvc, piperTTSModel)
+	defer crispTTS.Close()
+	crispJapaneseTTS := asr.NewCrispTTSServer(asrSvc, japaneseTTSModel)
+	defer crispJapaneseTTS.Close()
 	trSvc := translate.NewService(lib, asrSvc, js)
 	defer trSvc.Close()
 	sumSvc := summary.NewService(lib, asrSvc, js)
@@ -99,7 +102,7 @@ func main() {
 		Listen:           listen,
 		ListenMicrophone: listenMicrophone,
 		VoiceTranslate:   translateSpeech,
-		VoiceTTS:         practice.OpenAITTSClient{},
+		VoiceTTS:         voiceTTSClient{localURL: crispTTS.BaseURL, japaneseURL: crispJapaneseTTS.BaseURL},
 		VoiceOutput:      defaultVoiceOutput{},
 		OutputDevices:    capture.ListOutputDevices,
 		Monitor:          capture.MonitorAudio,
