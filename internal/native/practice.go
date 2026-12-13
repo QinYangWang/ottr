@@ -191,8 +191,11 @@ func (a *App) togglePracticeMic() {
 	if err != nil {
 		s.notice = a.tr("Enter a valid speech speed in Virtual Mic.")
 		tts = nil
-	} else if _, ok := tts.(practice.OpenAITTSClient); ok && (cfg.TTSBaseURL == "" || cfg.TTSModel == "") {
+	} else if needsTTSEndpoint(cfg, tts) {
 		tts = nil
+		if cfg.TTSBaseURL != "" {
+			s.notice = a.tr("Enter a TTS model for the configured endpoint.")
+		}
 	}
 	session.SetSpeech(cfg, tts, a.VoiceOutput)
 	device := a.microphone.ID
