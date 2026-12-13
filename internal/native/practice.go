@@ -70,17 +70,16 @@ func (a *App) showVoiceMode(mode voiceMode) {
 }
 
 func (a *App) warmVoice(language string) {
-	warmer, ok := a.VoiceTTS.(interface {
+	warmer, ok := a.speechTTS().(interface {
 		Warm(context.Context, practice.Config) error
 	})
 	if !ok {
 		return
 	}
-	cfg, err := a.virtualMic.config()
+	cfg, err := a.speechConfig(language)
 	if err != nil {
 		return
 	}
-	cfg.TargetLanguage = language
 	go func() { _ = warmer.Warm(context.Background(), cfg) }()
 }
 
@@ -90,7 +89,6 @@ func (a *App) leaveVoiceMode() {
 		a.cancelPractice()
 	case modeVirtualMic:
 		a.stopVirtualMic()
-		a.stopVoiceTest()
 	}
 	a.voiceMode = 0
 }
@@ -204,14 +202,14 @@ func (a *App) togglePracticeMic() {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &practiceMic{ctx: ctx, cancel: cancel, seen: make(map[int64]bool)}
 	s.mic, s.notice = m, ""
-	cfg, err := a.virtualMic.config()
-	tts := a.virtualMicTTS()
+	cfg, err := a.speechConfig(s.cfg.TargetLanguage)
+	tts := a.speechTTS()
 	if err != nil {
-		s.notice = a.tr("Enter a valid speech speed in Virtual Mic.")
+		s.notice = a.tr("Enter a valid speech speed in TTS settings.")
 		tts = nil
 	} else if needsTTSEndpoint(cfg, tts) {
 		tts = nil
-		if cfg.TTSBaseURL != "" {
+		if a.tts.activeProvider() == ttsOpenAI {
 			s.notice = a.tr("Enter a TTS model for the configured endpoint.")
 		}
 	}

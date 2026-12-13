@@ -36,14 +36,15 @@ func themeBackground() string {
 	return "#F6F6F6"
 }
 
-// The pages of Settings, by settingsTab: General, Speech, Translation,
+// The pages of Settings, by settingsTab: General, Speech, TTS, Translation,
 // Performance & logs and About.
 const (
-	tabGeneral   = 0
-	tabSpeech    = 1
-	tabTranslate = 2
-	tabLogs      = 3
-	tabAbout     = 4
+	tabGeneral = iota
+	tabSpeech
+	tabTTS
+	tabTranslate
+	tabLogs
+	tabAbout
 )
 
 // settingsSections are the pages Settings offers, in the order they are shown,
@@ -53,6 +54,7 @@ var settingsSections = []struct {
 }{
 	{"General", "The window redraws at once, and remembers the choice."},
 	{"Speech", "Speech is recognized on this computer, with the model chosen here."},
+	{"TTS", "Choose the voice provider for Practice and Virtual Mic."},
 	{"Translation & summary", "Translate locally with llama-server, or connect an online or AI provider for translation and summaries."},
 	{"Performance & logs", "Top-bar resource monitor, daily logs, errors and issue reporting."},
 	{"About", "The app, its version, and what it is made with."},
@@ -61,6 +63,7 @@ var settingsSections = []struct {
 // closeSettings shows the library again.
 func (a *App) closeSettings() {
 	a.flushPrompts()
+	a.stopVoiceTest()
 	a.settingsOpen = false
 }
 
@@ -71,6 +74,9 @@ func (a *App) settingsPage(t *ui.Theme) {
 	p := pal(t)
 	if a.settingsTab != tabTranslate {
 		a.flushPrompts() // the Translation page was left with a prompt changed
+	}
+	if a.settingsTab != tabTTS {
+		a.stopVoiceTest()
 	}
 	section := settingsSections[a.settingsTab]
 	width, _ := winSize()
@@ -93,6 +99,8 @@ func (a *App) settingsPage(t *ui.Theme) {
 						switch a.settingsTab {
 						case tabSpeech:
 							a.transcriptionSettings(t)
+						case tabTTS:
+							a.ttsSettings(ui.Current(), t)
 						case tabTranslate:
 							a.providerSettings(t)
 						case tabLogs:
@@ -1608,6 +1616,7 @@ var settingsPanes = []struct {
 }{
 	{"General", settingsGeneral, tabGeneral},
 	{"Speech", settingsSpeech, tabSpeech},
+	{"TTS", iconPair{outline: iconSpeaker, filled: iconSpeaker}, tabTTS},
 	{"Translation & summary", settingsTranslate, tabTranslate},
 	{"Performance & logs", settingsLogs, tabLogs},
 	{"About", settingsAbout, tabAbout},

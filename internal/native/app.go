@@ -61,6 +61,7 @@ type App struct {
 	voiceMode  voiceMode
 	practice   practicePageState
 	virtualMic virtualMicState
+	tts        ttsSettingsState
 	// sidebarToggled flips the sidebar from what the layout shows by default:
 	// hidden in the wide window, shown in the mid one.
 	sidebarToggled bool
@@ -446,7 +447,10 @@ func (a *App) Begin(win *mygo.Window) {
 		win.OnHide(pause)
 		win.OnShow(resume)
 		win.OnFocus(resume)
-		win.OnClosed(a.leaveVoiceMode)
+		win.OnClosed(func() {
+			a.leaveVoiceMode()
+			a.stopVoiceTest()
+		})
 	}
 	a.trLang = "en"
 	if a.Prefs != nil {
@@ -462,6 +466,7 @@ func (a *App) Begin(win *mygo.Window) {
 		}
 	}
 	a.lang = langCode(a.defaultLanguage)
+	a.loadTTSSettings()
 	a.loadSubtitleStyle()
 	a.libraryGridView = true // the library opens as the thumbnail grid
 	a.reload()
