@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -114,20 +115,26 @@ type CrispCloneTTSClient struct {
 
 var speechClient = newHTTPClient(2 * time.Minute)
 
+var crispSpeechClient = &http.Client{
+	Timeout:       2 * time.Minute,
+	Transport:     &http.Transport{DisableKeepAlives: true},
+	CheckRedirect: speechClient.CheckRedirect,
+}
+
 const (
 	maxReferenceBytes = 10 << 20
 	maxSpeechBytes    = 32 << 20
 )
 
 func (OpenAITTSClient) Synthesize(ctx context.Context, text string, cfg Config) ([]byte, error) {
-	return synthesizeWAV(ctx, text, cfg, false, "")
+	return synthesizeWAV(ctx, speechClient, text, cfg, false, "")
 }
 
 func (CrispPresetTTSClient) Synthesize(ctx context.Context, text string, cfg Config) ([]byte, error) {
 	if cfg.VoiceCloneRefPath != "" {
 		return nil, errors.New("practice speech: a built-in preset cannot use a reference recording")
 	}
-	return synthesizeWAV(ctx, text, cfg, true, "")
+	return synthesizeWAV(ctx, crispSpeechClient, text, cfg, true, "")
 }
 
 func (c CrispCloneTTSClient) Synthesize(ctx context.Context, text string, cfg Config) ([]byte, error) {
@@ -158,10 +165,10 @@ func (c CrispCloneTTSClient) Synthesize(ctx context.Context, text string, cfg Co
 	}
 	cfg.TTSVoice = strings.TrimSuffix(filepath.Base(f.Name()), ".wav")
 	cfg.VoiceCloneRefPath = ""
-	return synthesizeWAV(ctx, text, cfg, false, "I have the speaker's permission to use their voice, or it is my own.")
+	return synthesizeWAV(ctx, crispSpeechClient, text, cfg, false, "I have the speaker's permission to use their voice, or it is my own.")
 }
 
-func synthesizeWAV(ctx context.Context, text string, cfg Config, crispPreset bool, consent string) ([]byte, error) {
+func synthesizeWAV(ctx context.Context, client *http.Client, text string, cfg Config, crispPreset bool, consent string) ([]byte, error) {
 	if strings.TrimSpace(text) == "" || strings.TrimSpace(cfg.TTSModel) == "" {
 		return nil, errors.New("practice speech: text and a TTS model are required")
 	}
@@ -205,7 +212,7 @@ func synthesizeWAV(ctx context.Context, text string, cfg Config, crispPreset boo
 		}
 		request.ReferenceAudio = base64.StdEncoding.EncodeToString(ref)
 	}
-	resp, err := postJSON(ctx, speechClient, endpoint, cfg.TTSAPIKey, nil, request)
+	resp, err := postJSON(ctx, client, endpoint, cfg.TTSAPIKey, nil, request)
 	if err != nil {
 		return nil, fmt.Errorf("practice speech: %w", err)
 	}
