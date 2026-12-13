@@ -76,7 +76,7 @@ func (a *App) warmVoice(language string) {
 	if !ok {
 		return
 	}
-	cfg, err := a.speechConfig(language)
+	cfg, err := a.activeTTSConfig(language)
 	if err != nil {
 		return
 	}
@@ -202,14 +202,14 @@ func (a *App) togglePracticeMic() {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &practiceMic{ctx: ctx, cancel: cancel, seen: make(map[int64]bool)}
 	s.mic, s.notice = m, ""
-	cfg, err := a.speechConfig(s.cfg.TargetLanguage)
+	cfg, err := a.activeTTSConfig(s.cfg.TargetLanguage)
 	tts := a.speechTTS()
 	if err != nil {
 		s.notice = a.tr("Enter a valid speech speed in TTS settings.")
 		tts = nil
 	} else if needsTTSEndpoint(cfg, tts) {
 		tts = nil
-		if a.tts.activeProvider() == ttsOpenAI {
+		if a.tts.activeProvider().ID != ttsBuiltin {
 			s.notice = a.tr("Enter a TTS model for the configured endpoint.")
 		}
 	}

@@ -1,6 +1,7 @@
 package native
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/models"
+	"ottr/internal/practice"
 	"ottr/internal/providers"
 	"ottr/internal/settings"
 	"ottr/internal/translate"
@@ -28,7 +30,7 @@ func newTTSSettingsTestApp(t *testing.T) *App {
 func loadExternalTTSForTest(t *testing.T, a *App, endpoint, model, voice string) {
 	t.Helper()
 	for key, value := range map[string]string{
-		ttsProvider: ttsOpenAI, ttsBaseURL: endpoint, ttsModel: model, ttsVoice: voice,
+		ttsLegacyProvider: ttsOpenAI, ttsBaseURL: endpoint, ttsModel: model, ttsVoice: voice,
 	} {
 		if err := a.Prefs.Set(key, value); err != nil {
 			t.Fatal(err)
@@ -37,10 +39,11 @@ func loadExternalTTSForTest(t *testing.T, a *App, endpoint, model, voice string)
 	a.loadTTSSettings()
 }
 
-func selectExternalTTSForTest(t *testing.T, tt *ui.Tester) {
+func openTTSProviderPreset(t *testing.T, tt *ui.Tester, preset string) {
 	t.Helper()
-	clickTTSControl(t, tt, ui.RolePopUpButton, "TTS provider")
-	voiceClick(t, tt, "OpenAI-compatible")
+	clickTTSControl(t, tt, ui.RoleButton, "Add TTS provider")
+	clickTTSControl(t, tt, ui.RolePopUpButton, "Presets")
+	voiceClick(t, tt, preset)
 }
 
 func clickTTSControl(t *testing.T, tt *ui.Tester, role ui.Role, name string) {
@@ -58,6 +61,85 @@ func typeTTSSetting(t *testing.T, tt *ui.Tester, name, value string) {
 	clickTTSControl(t, tt, ui.RoleTextField, name)
 	tt.Type(value)
 	tt.Frame()
+}
+
+func TestTTSLegacyProviderAndProfiles(t *testing.T) {
+	a := newTTSSettingsTestApp(t)
+	loadExternalTTSForTest(t, a, "http://localhost:8080/v1", "legacy-model", "legacy-voice")
+	if err := a.Prefs.Set(ttsLegacyProvider, ttsBuiltin); err != nil {
+		t.Fatal(err)
+	}
+	a.loadTTSSettings()
+	if len(a.tts.Providers) != 1 || a.tts.activeProvider().ID != ttsBuiltin {
+		t.Fatal("inactive legacy settings should be available as a saved profile")
+	}
+	if !a.saveTTSProvider(ttsProvider{ID: "second", Name: "Second", BaseURL: "http://localhost:8081/v1", Model: "second-model"}) {
+		t.Fatal(a.tts.saveError)
+	}
+	fresh := &App{Prefs: a.Prefs}
+	fresh.loadTTSSettings()
+	if len(fresh.tts.Providers) != 2 || fresh.tts.Providers[0].Model != "legacy-model" || fresh.tts.Providers[1].Model != "second-model" {
+		t.Fatal("provider list did not retain both profiles")
+	}
+	fresh.deleteTTSProvider(ttsOpenAI)
+	fresh.deleteTTSProvider("second")
+	fresh.loadTTSSettings()
+	if len(fresh.tts.Providers) != 0 || fresh.tts.activeProvider().ID != ttsBuiltin {
+		t.Fatal("deleting all profiles should not resurrect the legacy configuration")
+	}
+}
+
+func TestTTSBuiltinParametersAndPreviewCancellation(t *testing.T) {
+	a := newTTSSettingsTestApp(t)
+	t.Cleanup(a.stopVoiceTest)
+	started, canceled := make(chan practice.Config, 1), make(chan struct{})
+	a.VoiceTTS = virtualMicTestTTS(func(ctx context.Context, text string, cfg practice.Config) ([]byte, error) {
+		if text != a.ttsSample("Chinese") {
+			t.Errorf("preview got %q", text)
+		}
+		started <- cfg
+		<-ctx.Done()
+		close(canceled)
+		return nil, ctx.Err()
+	})
+	a.VoiceOutput = voiceTestSink(func(context.Context, []byte, string) error {
+		t.Error("canceled speech was played")
+		return nil
+	})
+	tt := ui.NewTester(a.view, 1100, 900)
+	voiceClick(t, tt, "Settings")
+	voiceClick(t, tt, "TTS")
+	clickTTSControl(t, tt, ui.RolePopUpButton, "Local backend")
+	voiceClick(t, tt, "Irodori")
+	typeTTSSetting(t, tt, "Speed", "1.25")
+	clickTTSControl(t, tt, ui.RoleSwitch, "Voice Clone")
+	typeTTSSetting(t, tt, "Reference audio", "reference.wav")
+	clickTTSControl(t, tt, ui.RolePopUpButton, "Language")
+	voiceClick(t, tt, "中文")
+	voiceClick(t, tt, "Test")
+	waitFor(t, tt, "Testing voice…")
+	select {
+	case cfg := <-started:
+		if cfg.TargetLanguage != "Chinese" || cfg.TTSBackend != "irodori-tts" || cfg.TTSSpeed != 1.25 ||
+			!cfg.VoiceCloneAuthorized || cfg.VoiceCloneRefPath != "reference.wav" {
+			t.Fatalf("preview config = %+v", cfg)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("preview did not start")
+	}
+	voiceClick(t, tt, "Cancel")
+	select {
+	case <-canceled:
+	case <-time.After(time.Second):
+		t.Fatal("preview did not cancel")
+	}
+	fresh := &App{Prefs: a.Prefs}
+	fresh.loadTTSSettings()
+	cfg, err := fresh.activeTTSConfig("Japanese")
+	if err != nil || cfg.TTSBackend != "irodori-tts" || cfg.TTSSpeed != 1.25 ||
+		!cfg.VoiceCloneAuthorized || cfg.VoiceCloneRefPath != "reference.wav" {
+		t.Fatalf("reloaded built-in config = %+v, %v", cfg, err)
+	}
 }
 
 // Settings offers the design's pages. The Translate page offers

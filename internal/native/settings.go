@@ -54,7 +54,7 @@ var settingsSections = []struct {
 }{
 	{"General", "The window redraws at once, and remembers the choice."},
 	{"Speech", "Speech is recognized on this computer, with the model chosen here."},
-	{"TTS", "Choose the voice provider for Practice and Virtual Mic."},
+	{"TTS", "Manage voice providers and preview speech for Practice and Virtual Mic."},
 	{"Translation & summary", "Translate locally with llama-server, or connect an online or AI provider for translation and summaries."},
 	{"Performance & logs", "Top-bar resource monitor, daily logs, errors and issue reporting."},
 	{"About", "The app, its version, and what it is made with."},

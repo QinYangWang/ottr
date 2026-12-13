@@ -43,7 +43,7 @@ func TestVirtualMicOutputSelection(t *testing.T) {
 	}
 	openOutput()
 	voiceClick(t, tt, "Ottr Virtual Mic")
-	cfg, err := a.speechConfig("ja")
+	cfg, err := a.activeTTSConfig("ja")
 	if err != nil || cfg.OutputDeviceID != "ottr-id" {
 		t.Fatalf("selected output ID = %q, err %v", cfg.OutputDeviceID, err)
 	}
@@ -243,7 +243,10 @@ func TestVirtualMicLiveValidationAndErrors(t *testing.T) {
 	waitFor(t, tt, "Enter a TTS endpoint and model to start Virtual Mic.")
 
 	// Mic startup error.
-	a.tts.provider, a.tts.endpoint, a.tts.model = ttsOpenAI, "http://127.0.0.1:8080/v1", "tts"
+	a.tts.ttsProfiles = ttsProfiles{
+		ActiveID:  "external",
+		Providers: []ttsProvider{{ID: "external", BaseURL: "http://127.0.0.1:8080/v1", Model: "tts"}},
+	}
 	tt.Frame()
 	voiceClick(t, tt, "Start")
 	waitFor(t, tt, "Microphone or live speech recognition is unavailable. no mic")

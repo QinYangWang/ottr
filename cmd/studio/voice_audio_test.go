@@ -7,6 +7,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"ottr/internal/practice"
@@ -117,5 +120,63 @@ func TestVoiceTTSLocalErrors(t *testing.T) {
 		VoiceCloneAuthorized: true, VoiceCloneRefPath: "reference.wav",
 	}); err == nil {
 		t.Fatal("built-in Piper accepted a voice clone")
+	}
+}
+
+func TestVoiceTTSLocalOverrideAndClone(t *testing.T) {
+	dir := t.TempDir()
+	ref := filepath.Join(t.TempDir(), "reference.wav")
+	wav := []byte("RIFF....WAVE" + strings.Repeat("x", 32))
+	if err := os.WriteFile(ref, wav, 0600); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Model, Voice string
+			Speed        float64
+			Consent      string `json:"consent_attestation"`
+			Reference    string `json:"reference_audio"`
+			Disclaimer   *bool  `json:"spoken_disclaimer"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		if req.Model != japaneseTTSModel || req.Speed != 1.25 || req.Consent == "" || req.Reference != "" ||
+			req.Disclaimer != nil || r.Header.Get("Authorization") != "Bearer test-local-key" {
+			t.Error("incorrect Irodori clone request")
+		}
+		staged, err := os.ReadFile(filepath.Join(dir, filepath.Base(req.Voice)+".wav"))
+		if err != nil || string(staged) != string(wav) {
+			t.Errorf("staged reference did not match: %v", err)
+		}
+		_, _ = w.Write(wav)
+	}))
+	defer server.Close()
+	client := voiceTTSClient{
+		japaneseURL: func(context.Context) (string, error) { return server.URL, nil },
+		voiceDir:    dir, voiceKey: "test-local-key",
+	}
+	cfg := practice.Config{TargetLanguage: "English", TTSBackend: japaneseTTSModel, TTSSpeed: 1.25, VoiceCloneRefPath: ref}
+	if _, err := client.Synthesize(context.Background(), "Sample", cfg); err == nil {
+		t.Fatal("unauthorized cloning did not fail")
+	}
+	cfg.VoiceCloneAuthorized = true
+	if got, err := client.Synthesize(context.Background(), "Sample", cfg); err != nil || string(got) != string(wav) {
+		t.Fatalf("clone speech = %q, %v", got, err)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+		t.Fatalf("staged reference was not removed: %v, %v", files, err)
+	}
+}
+
+func TestVoiceTTSKokoroOverrideWarmsSelectedBackend(t *testing.T) {
+	calls := 0
+	client := voiceTTSClient{kokoroURL: func(context.Context) (string, error) {
+		calls++
+		return "http://127.0.0.1:37212/v1", nil
+	}}
+	cfg := practice.Config{TargetLanguage: "Japanese", TTSBackend: "kokoro"}
+	if err := client.Warm(context.Background(), cfg); err != nil || calls != 1 {
+		t.Fatalf("warm Kokoro: %v, calls = %d", err, calls)
 	}
 }

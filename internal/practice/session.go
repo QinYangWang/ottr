@@ -64,6 +64,7 @@ func (s *Session) SetSpeech(cfg Config, tts TTSClient, sink AudioSink) {
 	defer s.mu.Unlock()
 	s.cfg.TTSBaseURL, s.cfg.TTSAPIKey = cfg.TTSBaseURL, cfg.TTSAPIKey
 	s.cfg.TTSModel, s.cfg.TTSVoice, s.cfg.TTSSpeed = cfg.TTSModel, cfg.TTSVoice, cfg.TTSSpeed
+	s.cfg.TTSBackend = cfg.TTSBackend
 	s.cfg.VoiceCloneRefPath, s.cfg.VoiceCloneAuthorized = cfg.VoiceCloneRefPath, cfg.VoiceCloneAuthorized
 	s.cfg.OutputDeviceID = cfg.OutputDeviceID
 	s.tts, s.sink = tts, sink

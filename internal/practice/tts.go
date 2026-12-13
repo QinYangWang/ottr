@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -107,6 +108,10 @@ type OpenAITTSClient struct{}
 
 type CrispPresetTTSClient struct{}
 
+type CrispCloneTTSClient struct {
+	VoiceDir string
+}
+
 var speechClient = newHTTPClient(2 * time.Minute)
 
 const (
@@ -115,17 +120,48 @@ const (
 )
 
 func (OpenAITTSClient) Synthesize(ctx context.Context, text string, cfg Config) ([]byte, error) {
-	return synthesizeWAV(ctx, text, cfg, false)
+	return synthesizeWAV(ctx, text, cfg, false, "")
 }
 
 func (CrispPresetTTSClient) Synthesize(ctx context.Context, text string, cfg Config) ([]byte, error) {
 	if cfg.VoiceCloneRefPath != "" {
 		return nil, errors.New("practice speech: a built-in preset cannot use a reference recording")
 	}
-	return synthesizeWAV(ctx, text, cfg, true)
+	return synthesizeWAV(ctx, text, cfg, true, "")
 }
 
-func synthesizeWAV(ctx context.Context, text string, cfg Config, crispPreset bool) ([]byte, error) {
+func (c CrispCloneTTSClient) Synthesize(ctx context.Context, text string, cfg Config) ([]byte, error) {
+	if !cfg.VoiceCloneAuthorized {
+		return nil, errors.New("practice speech: voice cloning requires authorization")
+	}
+	if c.VoiceDir == "" || cfg.VoiceCloneRefPath == "" {
+		return nil, errors.New("practice speech: a local voice directory and reference recording are required")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	ref, err := readReference(cfg.VoiceCloneRefPath)
+	if err != nil {
+		return nil, err
+	}
+	if len(ref) < 44 || string(ref[:4]) != "RIFF" || string(ref[8:12]) != "WAVE" {
+		return nil, errors.New("practice speech: built-in voice cloning requires WAV reference audio")
+	}
+	f, err := os.CreateTemp(c.VoiceDir, "voice-*.wav")
+	if err != nil {
+		return nil, errors.New("practice speech: cannot stage reference audio")
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(ref)
+	if closeErr := f.Close(); err != nil || closeErr != nil {
+		return nil, errors.New("practice speech: cannot stage reference audio")
+	}
+	cfg.TTSVoice = strings.TrimSuffix(filepath.Base(f.Name()), ".wav")
+	cfg.VoiceCloneRefPath = ""
+	return synthesizeWAV(ctx, text, cfg, false, "I have the speaker's permission to use their voice, or it is my own.")
+}
+
+func synthesizeWAV(ctx context.Context, text string, cfg Config, crispPreset bool, consent string) ([]byte, error) {
 	if strings.TrimSpace(text) == "" || strings.TrimSpace(cfg.TTSModel) == "" {
 		return nil, errors.New("practice speech: text and a TTS model are required")
 	}
@@ -149,7 +185,8 @@ func synthesizeWAV(ctx context.Context, text string, cfg Config, crispPreset boo
 		ReferenceAudio     string  `json:"reference_audio,omitempty"`
 		SpokenDisclaimer   *bool   `json:"spoken_disclaimer,omitempty"`
 		MarkingAttestation string  `json:"marking_attestation,omitempty"`
-	}{Model: cfg.TTSModel, Input: text, Voice: cfg.TTSVoice, Speed: speed, ResponseFormat: "wav"}
+		ConsentAttestation string  `json:"consent_attestation,omitempty"`
+	}{Model: cfg.TTSModel, Input: text, Voice: cfg.TTSVoice, Speed: speed, ResponseFormat: "wav", ConsentAttestation: consent}
 	if crispPreset {
 		spoken := false
 		request.SpokenDisclaimer = &spoken
