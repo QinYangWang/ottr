@@ -19,11 +19,11 @@ install: all
 	sudo install -d -o root -g wheel "$(HAL_DIR)"
 	sudo ditto "$(DRIVER)" "$(INSTALLED)"
 	sudo chown -R root:wheel "$(INSTALLED)"
-	sudo launchctl kickstart -k system/com.apple.audio.coreaudiod
+	sudo launchctl kickstart -k system/com.apple.audio.coreaudiod || sudo killall coreaudiod
 
 uninstall:
 	sudo rm -rf "$(INSTALLED)"
-	sudo launchctl kickstart -k system/com.apple.audio.coreaudiod
+	sudo launchctl kickstart -k system/com.apple.audio.coreaudiod || sudo killall coreaudiod
 
 clean:
 	rm -rf build
