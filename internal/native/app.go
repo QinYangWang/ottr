@@ -37,7 +37,7 @@ type App struct {
 	// Listen streams system audio to live recognition with nothing recorded:
 	// Live Subtitles. emit is called off the UI thread.
 	Listen           func(deviceID string, emit func(asr.LiveSubtitle)) (stop func(), err error)
-	ListenMicrophone func(deviceID string, emit func(asr.LiveSubtitle)) (stop func(), err error)
+	ListenMicrophone func(deviceID, language string, emit func(asr.LiveSubtitle)) (stop func(), err error)
 	VoiceTranslate   practice.TextTranslator
 	VoiceTTS         practice.TTSClient
 	VoiceOutput      practice.AudioSink
