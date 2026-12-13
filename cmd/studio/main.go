@@ -111,7 +111,7 @@ func main() {
 		ListenMicrophone: listenMicrophone,
 		VoiceTranslate:   translateSpeech,
 		VoiceTTS: voiceTTSClient{
-			localURL: crispTTS.BaseURL, japaneseURL: crispJapaneseTTS.BaseURL, kokoroURL: crispKokoroTTS.BaseURL,
+			local: crispTTS, japanese: crispJapaneseTTS, kokoro: crispKokoroTTS,
 			voiceDir: voiceDir, voiceKey: voiceKey,
 		},
 		VoiceOutput:   defaultVoiceOutput{},

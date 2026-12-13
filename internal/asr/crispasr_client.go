@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode"
 
@@ -34,14 +35,38 @@ type CrispTTSServer struct {
 	mu               sync.Mutex
 	run              *crispTTSRun
 	closed           bool
+	requestOnce      sync.Once
+	requests         chan struct{}
 }
 
 type crispTTSRun struct {
-	cancel context.CancelFunc
-	ready  chan struct{}
-	done   chan struct{}
-	url    string
-	err    error
+	cancel  context.CancelFunc
+	ready   chan struct{}
+	done    chan struct{}
+	retired chan struct{}
+	url     string
+	err     error
+	stderr  crispTTSStderr
+}
+
+type crispTTSStderr struct {
+	mu   sync.Mutex
+	tail []byte
+}
+
+func (s *crispTTSStderr) Write(p []byte) (int, error) {
+	const limit = 4096
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(p) >= limit {
+		s.tail = append(s.tail[:0], p[len(p)-limit:]...)
+	} else {
+		if excess := len(s.tail) + len(p) - limit; excess > 0 {
+			s.tail = s.tail[:copy(s.tail, s.tail[excess:])]
+		}
+		s.tail = append(s.tail, p...)
+	}
+	return len(p), nil
 }
 
 func NewCrispTTSServer(service *Service, backend string) *CrispTTSServer {
@@ -57,14 +82,57 @@ func NewCrispTTSVoiceServer(service *Service, backend, voiceDir, apiKey string) 
 // BaseURL waits for the shared server. Canceling a request does not shut down
 // the server or interrupt another request that is waiting for the model.
 func (s *CrispTTSServer) BaseURL(ctx context.Context) (string, error) {
-	s.mu.Lock()
-	if err := ctx.Err(); err != nil {
-		s.mu.Unlock()
+	r, err := s.readyRun(ctx)
+	if err != nil {
 		return "", err
 	}
+	return r.url, nil
+}
+
+func (s *CrispTTSServer) readyRun(ctx context.Context) (*crispTTSRun, error) {
+	for {
+		r, err := s.currentRun(ctx)
+		if err != nil {
+			return nil, err
+		}
+		select {
+		case <-r.retired:
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-r.done:
+				continue
+			}
+		default:
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-r.ready:
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if r.err != nil {
+				select {
+				case <-r.done:
+					return nil, s.withStderr(r, r.err)
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+			return r, nil
+		}
+	}
+}
+
+func (s *CrispTTSServer) currentRun(ctx context.Context) (*crispTTSRun, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if s.closed {
-		s.mu.Unlock()
-		return "", errors.New("local CrispASR TTS is closed")
+		return nil, errors.New("local CrispASR TTS is closed")
 	}
 	if s.run != nil {
 		select {
@@ -76,33 +144,84 @@ func (s *CrispTTSServer) BaseURL(ctx context.Context) (string, error) {
 	r := s.run
 	if r == nil {
 		runCtx, cancel := context.WithCancel(context.Background())
-		r = &crispTTSRun{cancel: cancel, ready: make(chan struct{}), done: make(chan struct{})}
+		r = &crispTTSRun{cancel: cancel, ready: make(chan struct{}), done: make(chan struct{}), retired: make(chan struct{})}
 		s.run = r
 		go s.serve(runCtx, r)
 	}
-	s.mu.Unlock()
+	return r, nil
+}
+
+// Synthesize serializes speech requests to this backend and retries one
+// disconnected request with a fresh process.
+func (s *CrispTTSServer) Synthesize(ctx context.Context, request func(string) ([]byte, error)) ([]byte, error) {
+	s.requestOnce.Do(func() { s.requests = make(chan struct{}, 1) })
 	select {
 	case <-ctx.Done():
-		return "", ctx.Err()
-	case <-r.ready:
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		if r.err != nil {
-			select {
-			case <-r.done:
-			case <-ctx.Done():
-				return "", ctx.Err()
-			}
-		}
-		return r.url, r.err
+		return nil, ctx.Err()
+	case s.requests <- struct{}{}:
+		defer func() { <-s.requests }()
 	}
+	var first error
+	for {
+		r, err := s.readyRun(ctx)
+		if err != nil {
+			return nil, errors.Join(first, fmt.Errorf("start built-in TTS: %w", err))
+		}
+		wav, err := request(r.url)
+		if err == nil {
+			return wav, nil
+		}
+		if ctx.Err() != nil || !crispTTSDisconnected(err) {
+			return nil, errors.Join(first, err)
+		}
+		close(r.retired)
+		r.cancel()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-r.done:
+		}
+		err = s.withStderr(r, err)
+		if first != nil {
+			return nil, errors.Join(first, err)
+		}
+		first = err
+	}
+}
+
+func crispTTSDisconnected(err error) bool {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNABORTED) ||
+		errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EPIPE) {
+		return true
+	}
+	if runtime.GOOS == "windows" {
+		const wsaConnAborted, wsaConnReset, wsaConnRefused = syscall.Errno(10053), syscall.Errno(10054), syscall.Errno(10061)
+		return errors.Is(err, wsaConnAborted) || errors.Is(err, wsaConnReset) || errors.Is(err, wsaConnRefused)
+	}
+	return false
+}
+
+func (s *CrispTTSServer) withStderr(r *crispTTSRun, err error) error {
+	r.stderr.mu.Lock()
+	detail := strings.TrimSpace(string(r.stderr.tail))
+	r.stderr.mu.Unlock()
+	if s.apiKey != "" {
+		detail = strings.ReplaceAll(detail, s.apiKey, "[redacted]")
+	}
+	if s.voiceDir != "" {
+		detail = strings.ReplaceAll(detail, s.voiceDir, "[voice directory]")
+	}
+	if detail == "" {
+		return err
+	}
+	return fmt.Errorf("%w; CrispASR stderr:\n%s", err, detail)
 }
 
 func (s *CrispTTSServer) serve(ctx context.Context, r *crispTTSRun) {
 	defer close(r.done)
 	defer r.cancel()
-	cmd, origin, err := s.start(ctx)
+	cmd, origin, err := s.start(ctx, &r.stderr)
 	if err != nil {
 		r.err = err
 		close(r.ready)
@@ -128,7 +247,7 @@ func (s *CrispTTSServer) serve(ctx context.Context, r *crispTTSRun) {
 	}
 }
 
-func (s *CrispTTSServer) start(ctx context.Context) (*exec.Cmd, string, error) {
+func (s *CrispTTSServer) start(ctx context.Context, stderr io.Writer) (*exec.Cmd, string, error) {
 	bin, err := s.resolve()
 	if err != nil {
 		return nil, "", fmt.Errorf("local CrispASR TTS: %w", err)
@@ -150,6 +269,8 @@ func (s *CrispTTSServer) start(ctx context.Context) (*exec.Cmd, string, error) {
 	}
 	cmd := s.command(bin, args...)
 	cmd.Env = append(cmd.Environ(), "CRISPASR_API_KEYS="+s.apiKey)
+	cmd.Stderr = stderr
+	cmd.WaitDelay = time.Second
 	configureWorkerCmd(cmd)
 	if err := cmd.Start(); err != nil {
 		return nil, "", fmt.Errorf("local CrispASR TTS: start: %w", err)
@@ -205,6 +326,7 @@ func crispTTSHealthy(ctx context.Context, origin, backend string) bool {
 	if err != nil {
 		return false
 	}
+	req.Close = true
 	client := http.Client{Timeout: 250 * time.Millisecond, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
