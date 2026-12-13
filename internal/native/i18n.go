@@ -463,7 +463,6 @@ var zhCN = map[string]string{
 	"Ready to practice":                                     "准备练习",
 	"Thinking…":                                             "正在思考…",
 	"Speaking…":                                             "正在朗读…",
-	"Finishing recognition…":                                "正在完成识别…",
 	"No AI provider":                                        "无 AI 提供商",
 	"Scenario":                                              "场景",
 	"AI provider":                                           "AI 提供商",

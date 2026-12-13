@@ -105,10 +105,11 @@ func (s *Session) SendText(ctx context.Context, text string) error {
 	if text == "" {
 		return errors.New("practice: a learner message is required")
 	}
+	s.mu.Lock()
 	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
 		return err
 	}
-	s.mu.Lock()
 	if s.state == StateThinking || s.state == StateSpeaking {
 		s.mu.Unlock()
 		return ErrBusy
@@ -126,41 +127,66 @@ func (s *Session) SendText(ctx context.Context, text string) error {
 		cancel()
 	}()
 
+	var sentences chan string
+	var speechResult chan error
+	var enqueue func(string)
+	if tts != nil && sink != nil {
+		sentences = make(chan string, 8)
+		speechResult = make(chan error, 1)
+		speechCtx, stopSpeech := context.WithCancel(turnCtx)
+		defer stopSpeech()
+		go func() {
+			defer stopSpeech()
+			speechResult <- playSentences(speechCtx, sentences, cfg, tts, sink, func() {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				if s.turn == turn && turnCtx.Err() == nil {
+					s.state = StateSpeaking
+				}
+			})
+		}()
+		enqueue = func(sentence string) {
+			select {
+			case sentences <- sentence:
+			case <-speechCtx.Done():
+			}
+		}
+	}
+	var pending speechBuffer
 	reply, err := StreamChat(turnCtx, s.provider, history, s.systemPrompt(), func(delta string) {
 		s.mu.Lock()
-		defer s.mu.Unlock()
 		if s.turn == turn && turnCtx.Err() == nil {
 			s.draft.WriteString(delta)
 		}
+		s.mu.Unlock()
+		if enqueue != nil {
+			pending.write(delta, enqueue)
+		}
 	})
+	if err == nil {
+		s.mu.Lock()
+		err = turnCtx.Err()
+		if err == nil {
+			s.appendMessage(RoleAssistant, reply)
+			s.draft.Reset()
+			answered = true
+		}
+		s.mu.Unlock()
+	}
+	if sentences != nil {
+		if err != nil {
+			cancel()
+		} else if tail := strings.TrimSpace(pending.String()); tail != "" {
+			enqueue(tail)
+		}
+		close(sentences)
+		playErr := <-speechResult
+		if err == nil && playErr != nil {
+			return playErr
+		}
+	}
 	if err != nil {
 		return err
-	}
-	speaks := tts != nil && sink != nil
-	s.mu.Lock()
-	if err := turnCtx.Err(); err != nil {
-		s.mu.Unlock()
-		return err
-	}
-	s.appendMessage(RoleAssistant, reply)
-	s.draft.Reset()
-	if speaks {
-		s.state = StateSpeaking
-	}
-	answered = true
-	s.mu.Unlock()
-
-	if speaks {
-		wav, err := tts.Synthesize(turnCtx, reply, cfg)
-		if err != nil {
-			return err
-		}
-		if err := turnCtx.Err(); err != nil {
-			return err
-		}
-		if err := sink.PlayWAV(turnCtx, wav, cfg.OutputDeviceID); err != nil {
-			return err
-		}
 	}
 	return turnCtx.Err()
 }

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -30,16 +30,20 @@ type practicePageState struct {
 	providers   []providers.Provider
 	providerErr error
 	notice      string
-	cancel      context.CancelFunc
-	turn        uint64
 	mic         *practiceMic
 }
 
 type practiceMic struct {
-	stop                func()
-	stopping, discarded bool
-	mu                  sync.Mutex
-	lines               map[int64]asr.LiveSubtitle
+	ctx      context.Context
+	cancel   context.CancelFunc
+	stop     func()
+	stopped  bool
+	replying bool
+	heard    bool
+	draft    string
+	draftID  int64
+	seen     map[int64]bool
+	epoch    atomic.Uint64
 }
 
 func (a *App) showVoiceMode(mode voiceMode) {
@@ -111,14 +115,10 @@ func (a *App) resetPractice() {
 
 func (a *App) cancelPractice() {
 	s := &a.practice
-	if s.mic != nil {
-		s.mic.discarded = true
-		a.finishPracticeMic(s.mic)
-	}
-	if s.cancel != nil {
-		s.cancel()
-		s.cancel = nil
-		s.turn++
+	if m := s.mic; m != nil && !m.stopped {
+		m.stopped = true
+		m.cancel()
+		a.closePracticeMic(m)
 	}
 	if s.session != nil {
 		s.session.Cancel()
@@ -139,40 +139,20 @@ func (a *App) practiceSession() *practice.Session {
 	return nil
 }
 
-func (a *App) sendPracticeUtterance(text string) {
+func (a *App) sendPracticeUtterance(m *practiceMic, text string) {
 	s := &a.practice
-	if s.cancel != nil || s.mic != nil {
-		return
-	}
-	session := a.practiceSession()
-	if session == nil {
-		return
-	}
-	cfg, err := a.virtualMic.config()
-	if err != nil {
-		if session.Snapshot().State == practice.StateListening {
-			session.Cancel()
-		}
-		s.notice = a.tr("Enter a valid speech speed in Virtual Mic.")
-		return
-	}
-	var tts practice.TTSClient
-	if cfg.TTSBaseURL != "" {
-		tts = practice.OpenAITTSClient{}
-	}
-	session.SetSpeech(cfg, tts, a.VoiceOutput)
-	ctx, cancel := context.WithCancel(context.Background())
-	s.cancel = cancel
-	s.turn++
-	turn := s.turn
-	s.notice = ""
+	session := s.session
+	m.replying, m.heard, m.draft = true, true, ""
+	m.epoch.Add(1)
 	go func() {
-		err := session.SendText(ctx, text)
+		err := session.SendText(m.ctx, text)
 		a.update(func() {
-			if s.turn != turn {
+			if s.mic != m || m.stopped {
 				return
 			}
-			s.cancel = nil
+			m.replying = false
+			_ = session.StartListening()
+			m.epoch.Add(1)
 			if err != nil && !errors.Is(err, context.Canceled) {
 				s.notice = a.tr("Practice failed") + ": " + err.Error()
 			}
@@ -182,8 +162,13 @@ func (a *App) sendPracticeUtterance(text string) {
 
 func (a *App) togglePracticeMic() {
 	s := &a.practice
-	if s.mic != nil {
-		a.finishPracticeMic(s.mic)
+	if m := s.mic; m != nil {
+		if !m.stopped {
+			a.cancelPractice()
+			if !m.heard {
+				s.notice = a.tr("No speech was recognized. Try again.")
+			}
+		}
 		return
 	}
 	if a.ListenMicrophone == nil {
@@ -191,55 +176,85 @@ func (a *App) togglePracticeMic() {
 		return
 	}
 	session := a.practiceSession()
-	if session == nil || s.cancel != nil {
+	if session == nil {
 		return
 	}
 	if err := session.StartListening(); err != nil {
 		s.notice = err.Error()
 		return
 	}
-	m := &practiceMic{lines: make(map[int64]asr.LiveSubtitle)}
+	ctx, cancel := context.WithCancel(context.Background())
+	m := &practiceMic{ctx: ctx, cancel: cancel, seen: make(map[int64]bool)}
 	s.mic, s.notice = m, ""
+	cfg, err := a.virtualMic.config()
+	tts := a.virtualMicTTS()
+	if err != nil {
+		s.notice = a.tr("Enter a valid speech speed in Virtual Mic.")
+		tts = nil
+	} else if _, ok := tts.(practice.OpenAITTSClient); ok && (cfg.TTSBaseURL == "" || cfg.TTSModel == "") {
+		tts = nil
+	}
+	session.SetSpeech(cfg, tts, a.VoiceOutput)
 	device := a.microphone.ID
 	go func() {
 		stop, err := a.ListenMicrophone(device, func(sub asr.LiveSubtitle) {
-			if sub.Error != "" {
-				a.update(func() { a.practiceMicError(m, sub.Error) })
-			}
-			if sub.Text != "" {
-				m.mu.Lock()
-				if !m.lines[sub.Utterance].Final {
-					m.lines[sub.Utterance] = sub
-				}
-				m.mu.Unlock()
-			}
+			epoch := m.epoch.Load()
+			a.update(func() { a.practiceSubtitle(m, sub, epoch) })
 		})
 		a.update(func() {
-			if err != nil || stop == nil {
-				if !m.discarded {
-					detail := ""
-					if err != nil {
-						detail = err.Error()
-					}
-					a.practiceMicError(m, detail)
-				}
-				s.mic = nil
-				if stop != nil {
-					go stop()
-				}
-				return
-			}
 			m.stop = stop
-			if m.discarded {
-				a.finishPracticeMic(m)
+			if err != nil || stop == nil {
+				detail := ""
+				if err != nil {
+					detail = err.Error()
+				}
+				a.practiceMicError(m, detail)
+				if stop == nil && s.mic == m {
+					s.mic = nil
+				}
+			}
+			if m.stopped {
+				a.closePracticeMic(m)
 			}
 		})
 	}()
 }
 
+func (a *App) practiceSubtitle(m *practiceMic, sub asr.LiveSubtitle, epoch uint64) {
+	if a.practice.mic != m || m.stopped {
+		return
+	}
+	if sub.Error != "" {
+		a.practiceMicError(m, sub.Error)
+		return
+	}
+	text := strings.TrimSpace(sub.Text)
+	if m.seen[sub.Utterance] {
+		return
+	}
+	if m.replying || epoch != m.epoch.Load() {
+		if text != "" || sub.Final {
+			m.seen[sub.Utterance] = true
+		}
+		return
+	}
+	if !sub.Final {
+		if text != "" {
+			m.draft, m.draftID = text, sub.Utterance
+		}
+		return
+	}
+	m.seen[sub.Utterance] = true
+	if text != "" {
+		a.sendPracticeUtterance(m, text)
+	} else if sub.Utterance == m.draftID {
+		m.draft = ""
+	}
+}
+
 func (a *App) practiceMicError(m *practiceMic, detail string) {
 	s := &a.practice
-	if s.mic != m || m.discarded {
+	if s.mic != m || m.stopped {
 		return
 	}
 	a.cancelPractice()
@@ -249,45 +264,20 @@ func (a *App) practiceMicError(m *practiceMic, detail string) {
 	}
 }
 
-func (a *App) finishPracticeMic(m *practiceMic) {
-	if m.stop == nil || m.stopping {
+func (a *App) closePracticeMic(m *practiceMic) {
+	stop := m.stop
+	if stop == nil {
 		return
 	}
-	m.stopping = true
+	m.stop = nil
 	go func() {
-		m.stop()
-		text := m.text(true)
+		stop()
 		a.update(func() {
-			s := &a.practice
-			s.mic = nil
-			if m.discarded {
-				return
+			if a.practice.mic == m {
+				a.practice.mic = nil
 			}
-			if text == "" {
-				s.session.Cancel()
-				s.notice = a.tr("No speech was recognized. Try again.")
-				return
-			}
-			a.sendPracticeUtterance(text)
 		})
 	}()
-}
-
-func (m *practiceMic) text(finalOnly bool) string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var ids []int64
-	for id, line := range m.lines {
-		if !finalOnly || line.Final {
-			ids = append(ids, id)
-		}
-	}
-	slices.Sort(ids)
-	var parts []string
-	for _, id := range ids {
-		parts = append(parts, strings.TrimSpace(m.lines[id].Text))
-	}
-	return strings.TrimSpace(strings.Join(parts, " "))
 }
 
 func (a *App) practicePage(c *ui.Context, t *ui.Theme) {
@@ -296,13 +286,13 @@ func (a *App) practicePage(c *ui.Context, t *ui.Theme) {
 	if s.session != nil {
 		snap = s.session.Snapshot()
 	}
-	if s.cancel != nil && snap.State != practice.StateSpeaking {
+	if m := s.mic; m != nil && !m.stopped && m.replying && snap.State != practice.StateSpeaking {
 		snap.State = practice.StateThinking
 	}
-	if s.cancel != nil || s.mic != nil || snap.FeedbackPending {
+	if s.mic != nil || snap.FeedbackPending {
 		c.After(50 * time.Millisecond)
 	}
-	busy := s.mic != nil || s.cancel != nil
+	busy := s.mic != nil
 	ui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		a.toolbar(c, t, func() {
 			toolbarTitle(c, t, a.tr("Practice"))
@@ -323,12 +313,8 @@ func (a *App) practicePage(c *ui.Context, t *ui.Theme) {
 		case practice.StateSpeaking:
 			status, level = a.tr("Speaking…"), 0.72
 		}
-		if m := s.mic; m != nil && !m.discarded {
-			if m.stop == nil {
-				status = a.tr("Starting…")
-			} else if m.stopping {
-				status = a.tr("Finishing recognition…")
-			}
+		if m := s.mic; m != nil && !m.stopped && !m.replying && m.stop == nil {
+			status = a.tr("Starting…")
 		}
 		ui.Column(c).FillWidth().Shrink(0).AlignItems(ui.Center).Padding(0, 12, 12, 12).Gap(6).Children(func() {
 			orb.View(c, snap.State, level, 136)
@@ -409,8 +395,8 @@ func practiceSelect[T comparable](c *ui.Context, t *ui.Theme, label string, sele
 func (a *App) practiceTranscript(c *ui.Context, t *ui.Theme, snap practice.Snapshot) {
 	p := pal(t)
 	heard := ""
-	if m := a.practice.mic; m != nil && !m.discarded {
-		heard = m.text(false)
+	if m := a.practice.mic; m != nil && !m.stopped {
+		heard = m.draft
 	}
 	ui.Scroll(c.Key("practice-transcript")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Column(c).FillWidth().Padding(8, 16).Gap(8).Children(func() {
@@ -450,17 +436,12 @@ func (a *App) practiceTranscript(c *ui.Context, t *ui.Theme, snap practice.Snaps
 func (a *App) practiceControls(c *ui.Context, t *ui.Theme) {
 	s := &a.practice
 	ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
-		if s.cancel != nil || (s.mic != nil && (s.mic.stop == nil || s.mic.stopping)) {
-			if kit.Button(c.Key("cancel-practice"), t, kit.Secondary, nil, a.tr("Cancel"), true).Clicked() {
-				a.cancelPractice()
-			}
-			return
-		}
 		label, icon := a.tr("Speak"), iconMic
-		if s.mic != nil {
+		if s.mic != nil && !s.mic.stopped {
 			label, icon = a.tr("Stop"), iconStopSolid
 		}
-		if kit.Button(c.Key("practice-mic"), t, kit.Primary, icon, label, true).Clicked() {
+		if kit.Button(c.Key("practice-mic"), t, kit.Primary, icon, label, true).
+			Disabled(s.mic != nil && s.mic.stopped).Clicked() {
 			a.togglePracticeMic()
 		}
 	})
