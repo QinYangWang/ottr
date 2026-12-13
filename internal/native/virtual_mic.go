@@ -338,6 +338,7 @@ func (a *App) virtualMicPage(c *ui.Context, t *ui.Theme) {
 							ui.Text(c, a.tr("Live Translation")).Grow(1).MinWidth(0).TextColor(p.Label).FontWeight(600)
 							voiceStatusPill(c, t, status, liveActive)
 						})
+						ui.Text(c, a.tr("AI-generated audio. Notify meeting participants.")).TextColor(p.Label2).FontSize(11)
 						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.End).Children(func() {
 							clearCaptions := func() { s.lastSource, s.lastTarget = "", "" }
 							practiceSelect(c, t, a.tr("Source"), &s.sourceLang, a.virtualMicLanguageOptions(true), busy, clearCaptions)
@@ -345,8 +346,12 @@ func (a *App) virtualMicPage(c *ui.Context, t *ui.Theme) {
 								Disabled(busy || s.sourceLang == "auto" || s.sourceLang == s.targetLang).Clicked() {
 								s.sourceLang, s.targetLang = s.targetLang, s.sourceLang
 								clearCaptions()
+								a.warmVoice(s.targetLang)
 							}
-							practiceSelect(c, t, a.tr("Target"), &s.targetLang, a.virtualMicLanguageOptions(false), busy, clearCaptions)
+							practiceSelect(c, t, a.tr("Target"), &s.targetLang, a.virtualMicLanguageOptions(false), busy, func() {
+								clearCaptions()
+								a.warmVoice(s.targetLang)
+							})
 							if liveActive {
 								if kit.Button(c.Key("stop-virtual-mic"), t, kit.Primary, iconStopSolid, a.tr("Stop"), false).Clicked() {
 									a.stopVirtualMic()

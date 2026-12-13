@@ -56,14 +56,32 @@ func (a *App) showVoiceMode(mode voiceMode) {
 	a.recorderOpen, a.subtitlesOpen, a.audioNotesOpen = false, false, false
 	a.voiceMode = mode
 	if mode == modeVirtualMic {
+		a.virtualMic.ensureDefaults()
 		a.virtualMic.outputs = nil
 		if a.OutputDevices != nil {
 			a.virtualMic.outputs = a.OutputDevices()
 		}
+		a.warmVoice(a.virtualMic.targetLang)
 	}
 	if mode == modePractice {
 		a.loadPracticeProviders()
+		a.warmVoice(a.practice.cfg.TargetLanguage)
 	}
+}
+
+func (a *App) warmVoice(language string) {
+	warmer, ok := a.VoiceTTS.(interface {
+		Warm(context.Context, practice.Config) error
+	})
+	if !ok {
+		return
+	}
+	cfg, err := a.virtualMic.config()
+	if err != nil {
+		return
+	}
+	cfg.TargetLanguage = language
+	go func() { _ = warmer.Warm(context.Background(), cfg) }()
 }
 
 func (a *App) leaveVoiceMode() {
@@ -322,6 +340,7 @@ func (a *App) practicePage(c *ui.Context, t *ui.Theme) {
 		ui.Column(c).FillWidth().Shrink(0).AlignItems(ui.Center).Padding(0, 12, 12, 12).Gap(6).Children(func() {
 			orb.View(c, snap.State, level, 136)
 			voiceStatusPill(c, t, status, snap.State != practice.StateIdle)
+			ui.Text(c, a.tr("AI-generated audio")).FontSize(11).TextColor(p.Label2)
 		})
 		a.practiceTranscript(c, t, snap)
 		ui.Column(c).FillWidth().Shrink(0).Padding(9, 16, 12, 16).Gap(8).
@@ -375,7 +394,10 @@ func (a *App) practiceSelectors(c *ui.Context, t *ui.Theme, busy bool) {
 		}
 		options = append(options, kit.SelectOption[string]{Value: provider.ID, Label: name})
 	}
-	practiceSelect(c, t, a.tr("Target language"), &s.cfg.TargetLanguage, languages, busy, a.resetPractice)
+	practiceSelect(c, t, a.tr("Target language"), &s.cfg.TargetLanguage, languages, busy, func() {
+		a.resetPractice()
+		a.warmVoice(s.cfg.TargetLanguage)
+	})
 	practiceSelect(c, t, a.tr("Scenario"), &s.cfg.Scenario, scenarios, busy, a.resetPractice)
 	practiceSelect(c, t, a.tr("AI provider"), &s.cfg.ProviderID, options, busy, a.resetPractice)
 }

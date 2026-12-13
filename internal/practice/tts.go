@@ -21,27 +21,64 @@ type AudioSink interface {
 	PlayWAV(ctx context.Context, wav []byte, deviceID string) error
 }
 
-type speechBuffer struct{ strings.Builder }
+type speechBuffer struct {
+	strings.Builder
+	emitted bool
+}
 
 func (b *speechBuffer) write(delta string, emit func(string)) {
-	const punctuation = ".!?。！？"
+	const sentences, clauses = ".!?。！？\n", ",，;；"
 	for {
-		i := strings.IndexAny(delta, punctuation+"\n")
+		breaks := sentences
+		if !b.emitted {
+			breaks += clauses
+		}
+		i := strings.IndexAny(delta, breaks)
 		if i < 0 {
 			b.WriteString(delta)
 			return
 		}
-		_, size := utf8.DecodeRuneInString(delta[i:])
+		mark, size := utf8.DecodeRuneInString(delta[i:])
 		b.WriteString(delta[:i+size])
-		if text := strings.TrimSpace(b.String()); strings.Trim(text, punctuation) != "" {
+		delta = delta[i+size:]
+		text := strings.TrimSpace(b.String())
+		if strings.ContainsRune(clauses, mark) && utf8.RuneCountInString(strings.TrimSpace(strings.TrimSuffix(text, string(mark)))) < 24 {
+			continue
+		}
+		if strings.Trim(text, sentences+clauses+" \t\r") != "" {
+			b.emitted = true
 			emit(text)
 		}
 		b.Reset()
-		delta = delta[i+size:]
 	}
 }
 
 func playSentences(ctx context.Context, sentences <-chan string, cfg Config, tts TTSClient, sink AudioSink, speaking func()) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	audio := make(chan []byte)
+	synthesized := make(chan error, 1)
+	go func() {
+		defer close(audio)
+		synthesized <- synthesizeSentences(ctx, sentences, cfg, tts, audio)
+	}()
+	for wav := range audio {
+		if err := ctx.Err(); err != nil {
+			cancel()
+			<-synthesized
+			return err
+		}
+		speaking()
+		if err := sink.PlayWAV(ctx, wav, cfg.OutputDeviceID); err != nil {
+			cancel()
+			<-synthesized
+			return err
+		}
+	}
+	return <-synthesized
+}
+
+func synthesizeSentences(ctx context.Context, sentences <-chan string, cfg Config, tts TTSClient, audio chan<- []byte) error {
 	for {
 		select {
 		case <-ctx.Done():
@@ -57,18 +94,18 @@ func playSentences(ctx context.Context, sentences <-chan string, cfg Config, tts
 			if err != nil {
 				return err
 			}
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			speaking()
-			if err := sink.PlayWAV(ctx, wav, cfg.OutputDeviceID); err != nil {
-				return err
+			select {
+			case audio <- wav:
+			case <-ctx.Done():
+				return ctx.Err()
 			}
 		}
 	}
 }
 
 type OpenAITTSClient struct{}
+
+type CrispPresetTTSClient struct{}
 
 var speechClient = newHTTPClient(2 * time.Minute)
 
@@ -78,6 +115,17 @@ const (
 )
 
 func (OpenAITTSClient) Synthesize(ctx context.Context, text string, cfg Config) ([]byte, error) {
+	return synthesizeWAV(ctx, text, cfg, false)
+}
+
+func (CrispPresetTTSClient) Synthesize(ctx context.Context, text string, cfg Config) ([]byte, error) {
+	if cfg.VoiceCloneRefPath != "" {
+		return nil, errors.New("practice speech: a built-in preset cannot use a reference recording")
+	}
+	return synthesizeWAV(ctx, text, cfg, true)
+}
+
+func synthesizeWAV(ctx context.Context, text string, cfg Config, crispPreset bool) ([]byte, error) {
 	if strings.TrimSpace(text) == "" || strings.TrimSpace(cfg.TTSModel) == "" {
 		return nil, errors.New("practice speech: text and a TTS model are required")
 	}
@@ -93,13 +141,20 @@ func (OpenAITTSClient) Synthesize(ctx context.Context, text string, cfg Config) 
 		return nil, errors.New("practice speech: speed must be positive and finite")
 	}
 	request := struct {
-		Model          string  `json:"model"`
-		Input          string  `json:"input"`
-		Voice          string  `json:"voice"`
-		Speed          float64 `json:"speed"`
-		ResponseFormat string  `json:"response_format"`
-		ReferenceAudio string  `json:"reference_audio,omitempty"`
+		Model              string  `json:"model"`
+		Input              string  `json:"input"`
+		Voice              string  `json:"voice"`
+		Speed              float64 `json:"speed"`
+		ResponseFormat     string  `json:"response_format"`
+		ReferenceAudio     string  `json:"reference_audio,omitempty"`
+		SpokenDisclaimer   *bool   `json:"spoken_disclaimer,omitempty"`
+		MarkingAttestation string  `json:"marking_attestation,omitempty"`
 	}{Model: cfg.TTSModel, Input: text, Voice: cfg.TTSVoice, Speed: speed, ResponseFormat: "wav"}
+	if crispPreset {
+		spoken := false
+		request.SpokenDisclaimer = &spoken
+		request.MarkingAttestation = "Ottr visibly labels this speech as AI-generated and tells users to notify meeting participants."
+	}
 	if cfg.VoiceCloneRefPath != "" {
 		if !cfg.VoiceCloneAuthorized {
 			return nil, errors.New("practice speech: voice cloning requires authorization")

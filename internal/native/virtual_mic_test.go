@@ -257,6 +257,40 @@ func (tts virtualMicTestTTS) Synthesize(ctx context.Context, text string, cfg pr
 	return tts(ctx, text, cfg)
 }
 
+type voiceWarmTestTTS struct {
+	virtualMicTestTTS
+	warmed chan string
+}
+
+func (tts voiceWarmTestTTS) Warm(_ context.Context, cfg practice.Config) error {
+	tts.warmed <- cfg.TargetLanguage
+	return nil
+}
+
+func TestPracticeAndVirtualMicPrewarmOnEntry(t *testing.T) {
+	a, _ := newTestApp(t)
+	warmed := make(chan string, 2)
+	a.VoiceTTS = voiceWarmTestTTS{warmed: warmed}
+	tt := ui.NewTester(a.view, 1100, 1000)
+	for _, tc := range []struct{ page, language string }{{"Practice", "English"}, {"Virtual Mic", "ja"}} {
+		voiceClick(t, tt, tc.page)
+		select {
+		case got := <-warmed:
+			if got != tc.language {
+				t.Fatalf("%s warmed %q, want %q", tc.page, got, tc.language)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s did not prewarm on entry", tc.page)
+		}
+		if tc.page == "Practice" && !tt.HasText("AI-generated audio") {
+			t.Fatal("missing Practice audio disclosure")
+		}
+		if tc.page == "Virtual Mic" && !tt.HasText("AI-generated audio. Notify meeting participants.") {
+			t.Fatal("missing Virtual Mic audio disclosure")
+		}
+	}
+}
+
 func TestVirtualMicBuiltInTTSWithoutEndpoint(t *testing.T) {
 	a, _ := newTestApp(t)
 	a.ListenMicrophone = func(_ string, emit func(asr.LiveSubtitle)) (func(), error) {
