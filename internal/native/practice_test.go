@@ -65,10 +65,10 @@ func TestPracticeVoiceOnlyStreamingAndReset(t *testing.T) {
 	t.Cleanup(server.Close)
 	t.Cleanup(a.cancelPractice)
 	addPracticeProvider(t, a, server.URL)
+	microphone := make(chan func(asr.LiveSubtitle), 1)
 	a.ListenMicrophone = func(_ string, emit func(asr.LiveSubtitle)) (func(), error) {
-		return func() {
-			emit(asr.LiveSubtitle{Utterance: 1, Text: "Hello tutor", Final: true})
-		}, nil
+		microphone <- emit
+		return func() {}, nil
 	}
 	tt := ui.NewTester(a.view, 1100, 720)
 	voiceClick(t, tt, "Practice")
@@ -86,10 +86,15 @@ func TestPracticeVoiceOnlyStreamingAndReset(t *testing.T) {
 	}
 	voiceClick(t, tt, "Speak")
 	waitFor(t, tt, "Stop")
-	voiceClick(t, tt, "Stop")
+	select {
+	case emit := <-microphone:
+		emit(asr.LiveSubtitle{Utterance: 1, Text: "Hello tutor", Final: true})
+	case <-time.After(5 * time.Second):
+		t.Fatal("microphone did not start")
+	}
 	waitFor(t, tt, "Welcome!")
-	if !tt.HasText("Cancel") || !tt.HasText("Thinking…") {
-		t.Fatal("no in-flight state or cancel control during streaming")
+	if !tt.HasText("Stop") || !tt.HasText("Thinking…") {
+		t.Fatal("no in-flight state or stop control during streaming")
 	}
 	close(release)
 	waitFor(t, tt, "Welcome! How are you?")
@@ -102,8 +107,19 @@ func TestPracticeVoiceOnlyStreamingAndReset(t *testing.T) {
 
 func TestPracticeMicrophoneFinalUtterances(t *testing.T) {
 	a, _ := newTestApp(t)
-	heard := make(chan string, 1)
+	heard := make(chan string, 8)
+	spoken := make(chan string, 8)
+	firstAudio := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/audio/speech" {
+			var req struct{ Input string }
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Error(err)
+				return
+			}
+			io.WriteString(w, req.Input)
+			return
+		}
 		var req struct {
 			Stream   bool
 			Messages []struct{ Content string }
@@ -112,34 +128,115 @@ func TestPracticeMicrophoneFinalUtterances(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		if req.Stream {
-			heard <- req.Messages[len(req.Messages)-1].Content
+		if !req.Stream {
+			io.WriteString(w, `{"choices":[{"message":{"content":"Good phrasing."}}]}`)
+			return
 		}
-		io.WriteString(w, `{"choices":[{"message":{"content":"Nice to meet you."}}]}`)
+		text := req.Messages[len(req.Messages)-1].Content
+		heard <- text
+		if text != "My name is Lee." {
+			io.WriteString(w, `{"choices":[{"message":{"content":"I agree."}}]}`)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Nice to meet you.\"}}]}\n\n")
+		w.(http.Flusher).Flush()
+		select {
+		case <-firstAudio:
+			io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\" How are you\"}}]}\n\ndata: [DONE]\n\n")
+		case <-r.Context().Done():
+		}
 	}))
 	t.Cleanup(server.Close)
 	t.Cleanup(a.cancelPractice)
 	addPracticeProvider(t, a, server.URL)
+	a.virtualMic.endpoint, a.virtualMic.model = server.URL, "test-tts"
+	a.VoiceOutput = voiceTestSink(func(ctx context.Context, wav []byte, _ string) error {
+		select {
+		case spoken <- string(wav):
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	microphone := make(chan func(asr.LiveSubtitle), 2)
+	stopped := make(chan struct{}, 1)
 	a.ListenMicrophone = func(_ string, emit func(asr.LiveSubtitle)) (func(), error) {
-		emit(asr.LiveSubtitle{Utterance: 1, Text: "My draft"})
-		emit(asr.LiveSubtitle{Utterance: 2, Text: "Nice day.", Final: true})
+		microphone <- emit
 		return func() {
-			emit(asr.LiveSubtitle{Utterance: 1, Text: "My name is Lee.", Final: true})
+			emit(asr.LiveSubtitle{Utterance: 5, Text: "Discard on stop.", Final: true})
+			stopped <- struct{}{}
 		}, nil
+	}
+	next := func(ch <-chan string) string {
+		t.Helper()
+		select {
+		case got := <-ch:
+			return got
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for chat or speech")
+			return ""
+		}
 	}
 	tt := ui.NewTester(a.view, 1100, 720)
 	voiceClick(t, tt, "Practice")
 	voiceClick(t, tt, "Speak")
 	waitFor(t, tt, "Stop")
+	var emit func(asr.LiveSubtitle)
+	select {
+	case emit = <-microphone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("microphone did not start")
+	}
+	emit(asr.LiveSubtitle{Utterance: 1, Text: "My draft"})
+	waitFor(t, tt, "My draft")
+	emit(asr.LiveSubtitle{Utterance: 1, Text: "My name is Lee.", Final: true})
+	waitFor(t, tt, "Speaking…")
+	if got := next(heard); got != "My name is Lee." {
+		t.Fatalf("first utterance = %q", got)
+	}
+	if got := next(spoken); got != "Nice to meet you." {
+		t.Fatalf("first audio before chat finishes = %q", got)
+	}
+	emit(asr.LiveSubtitle{Utterance: 2, Text: "Tutor echo"})
+	tt.Frame()
+	close(firstAudio)
+	waitFor(t, tt, "Listening…")
+	if got := next(spoken); got != "How are you" {
+		t.Fatalf("flushed audio tail = %q", got)
+	}
+	emit(asr.LiveSubtitle{Utterance: 2, Text: "Tutor echo", Final: true})
+	emit(asr.LiveSubtitle{Utterance: 1, Text: "Duplicate", Final: true})
+	emit(asr.LiveSubtitle{Utterance: 3, Text: " ", Final: true})
+	emit(asr.LiveSubtitle{Utterance: 4, Text: "Nice day.", Final: true})
+	waitFor(t, tt, "I agree.")
+	waitFor(t, tt, "Listening…")
+	if got := next(heard); got != "Nice day." {
+		t.Fatalf("second utterance = %q", got)
+	}
+	if got := next(spoken); got != "I agree." {
+		t.Fatalf("second audio = %q", got)
+	}
+	if tt.HasText("Tutor echo") || tt.HasText("Duplicate") {
+		t.Fatal("echo or duplicate appeared in the transcript")
+	}
 	voiceClick(t, tt, "Stop")
-	waitFor(t, tt, "Nice to meet you.")
+	waitFor(t, tt, "Ready to practice")
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Stop did not close the microphone")
+	}
+	tt.Frame()
 	select {
 	case got := <-heard:
-		if got != "My name is Lee. Nice day." {
-			t.Fatalf("unexpected combined utterance %q", got)
-		}
+		t.Fatalf("unexpected extra utterance %q", got)
 	default:
-		t.Fatal("microphone utterance never reached the provider")
+	}
+	select {
+	case <-microphone:
+		t.Fatal("microphone was restarted between turns")
+	default:
 	}
 }
 

@@ -337,6 +337,131 @@ func TestSessionCancelDuringPlayback(t *testing.T) {
 	}
 }
 
+func TestSessionStreamsSpeechBeforeChatEnds(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/audio/speech" {
+			var req struct{ Input string }
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Error(err)
+				return
+			}
+			fmt.Fprint(w, req.Input)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, delta := range []string{"こんにちは", "。元気"} {
+			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n\n", delta)
+		}
+		w.(http.Flusher).Flush()
+		select {
+		case <-release:
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ですか？\u0021\\nSure. Yes！ What? Okay\"}}]}\n\ndata: [DONE]\n\n")
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	played := make(chan string, 8)
+	s := NewSession(Config{TTSBaseURL: server.URL, TTSModel: "tts"}, testProvider(server), OpenAITTSClient{}, audioSinkFunc(func(_ context.Context, wav []byte, _ string) error {
+		played <- string(wav)
+		return nil
+	}))
+	done := make(chan error, 1)
+	go func() { done <- s.SendText(ctx, "こんにちは") }()
+	if got := receive(t, played); got != "こんにちは。" {
+		t.Fatalf("first sentence = %q", got)
+	}
+	if s.Snapshot().State != StateSpeaking {
+		t.Fatal("not speaking during the chat stream")
+	}
+	close(release)
+	for _, want := range []string{"元気ですか？", "Sure.", "Yes！", "What?", "Okay"} {
+		if got := receive(t, played); got != want {
+			t.Fatalf("sentence = %q, want %q", got, want)
+		}
+	}
+	if err := receive(t, done); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case extra := <-played:
+		t.Fatalf("extra audio: %q", extra)
+	default:
+	}
+}
+
+func TestSessionCancelsSpeechDuringChat(t *testing.T) {
+	for _, stage := range []string{"synthesis", "playback"} {
+		t.Run(stage, func(t *testing.T) {
+			chatStopped, speechStarted, speechStopped := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/audio/speech" {
+					io.Copy(io.Discard, r.Body)
+					if stage == "synthesis" {
+						close(speechStarted)
+						<-r.Context().Done()
+						close(speechStopped)
+						return
+					}
+					io.WriteString(w, "RIFF....WAVE")
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Hello.\"}}]}\n\n")
+				w.(http.Flusher).Flush()
+				<-r.Context().Done()
+				close(chatStopped)
+			}))
+			defer server.Close()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			s := NewSession(Config{TTSBaseURL: server.URL, TTSModel: "tts"}, testProvider(server), OpenAITTSClient{}, audioSinkFunc(func(ctx context.Context, _ []byte, _ string) error {
+				close(speechStarted)
+				<-ctx.Done()
+				close(speechStopped)
+				return ctx.Err()
+			}))
+			done := make(chan error, 1)
+			go func() { done <- s.SendText(ctx, "Hi") }()
+			receive(t, speechStarted)
+			s.Cancel()
+			receive(t, chatStopped)
+			receive(t, speechStopped)
+			if err := receive(t, done); !errors.Is(err, context.Canceled) {
+				t.Fatalf("SendText = %v", err)
+			}
+			if got := s.Snapshot(); got.State != StateIdle || len(got.History) != 1 || got.Draft != "" {
+				t.Fatalf("after cancel = %+v", got)
+			}
+		})
+	}
+}
+
+func TestSessionSpeechErrorDoesNotBlockChat(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/audio/speech" {
+			http.Error(w, "synthesis failed", http.StatusBadGateway)
+			return
+		}
+		writeReply(w, strings.Repeat("Another sentence. ", 16))
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s := NewSession(Config{TTSBaseURL: server.URL, TTSModel: "tts"}, testProvider(server), OpenAITTSClient{}, audioSinkFunc(func(_ context.Context, _ []byte, _ string) error {
+		t.Error("played failed synthesis")
+		return nil
+	}))
+	if err := s.SendText(ctx, "Hi"); err == nil || !strings.Contains(err.Error(), "HTTP 502") {
+		t.Fatalf("SendText = %v", err)
+	}
+	if got := s.Snapshot(); got.State != StateIdle || len(got.History) != 2 {
+		t.Fatalf("after failed speech = %+v", got)
+	}
+}
+
 func TestOpenAITTSVoiceReferenceRequiresAuthorization(t *testing.T) {
 	reference := []byte("RIFF....WAVE reference")
 	path := filepath.Join(t.TempDir(), "reference.wav")
