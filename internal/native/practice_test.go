@@ -302,12 +302,13 @@ func TestVirtualMicTestVoiceAndOptIn(t *testing.T) {
 	})
 	tt := ui.NewTester(a.view, 1100, 800)
 	voiceClick(t, tt, "Virtual Mic")
-	if a.voiceMode != modeVirtualMic || a.tts.authorized || !tt.HasText("Settings") {
+	if a.voiceMode != modeVirtualMic || a.tts.authorized {
 		t.Fatal("virtual mic page did not open with opt-in off")
 	}
-	voiceClick(t, tt, "TTS Settings")
+	voiceClick(t, tt, "Settings")
+	voiceClick(t, tt, "TTS")
 	if a.settingsTab != tabTTS || !tt.HasText("Built-in CrispASR") {
-		t.Fatal("shortcut did not open TTS settings with the built-in provider selected")
+		t.Fatal("TTS settings did not open with the built-in provider selected")
 	}
 	selectExternalTTSForTest(t, tt)
 	if field, ok := tt.AccessByRole(ui.RoleTextField, "Reference audio"); !ok || !field.Disabled {
@@ -389,14 +390,17 @@ func TestVirtualMicFormFieldsFitCards(t *testing.T) {
 		}
 		return field.Bounds
 	}
-	label, field, next := bounds("Output"), input("Output"), bounds("TTS Settings")
+	label, field, next := bounds("Output"), input("Output"), bounds("Session History")
 	if field.H != kit.ControlHeight || field.W <= 0 || label.Y+label.H > field.Y || field.Y+field.H > next.Y {
 		t.Fatalf("output is clipped or overlaps: label %+v, field %+v, next %+v", label, field, next)
 	}
-	if tt.HasText("TTS URL") {
-		t.Fatal("Virtual Mic duplicates the TTS configuration form")
+	for _, name := range []string{"TTS Settings", "TTS URL", "API Key", "Voice Clone", "Test"} {
+		if tt.HasText(name) {
+			t.Errorf("Virtual Mic still shows %q", name)
+		}
 	}
-	voiceClick(t, tt, "TTS Settings")
+	voiceClick(t, tt, "Settings")
+	voiceClick(t, tt, "TTS")
 	selectExternalTTSForTest(t, tt)
 	var prev ui.Rect
 	for _, name := range []string{"TTS URL", "API Key", "Model", "Voice", "Speed", "Reference audio"} {

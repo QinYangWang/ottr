@@ -3,6 +3,7 @@ package practice
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -33,6 +34,11 @@ type VirtualMicSnapshot struct {
 	SourceText string
 	TargetText string
 	LastError  string
+	History    []TranslationTurn
+}
+
+type TranslationTurn struct {
+	Original, Translated string
 }
 
 const virtualMicQueueLimit = 16
@@ -52,6 +58,7 @@ type VirtualMicTranslator struct {
 	sourceText string
 	targetText string
 	lastError  string
+	history    []TranslationTurn
 
 	seenFinal map[int64]bool
 	queue     []string
@@ -156,7 +163,15 @@ func (v *VirtualMicTranslator) Snapshot() VirtualMicSnapshot {
 		SourceText: v.sourceText,
 		TargetText: v.targetText,
 		LastError:  v.lastError,
+		History:    slices.Clone(v.history),
 	}
+}
+
+func (v *VirtualMicTranslator) ClearHistory() {
+	v.mu.Lock()
+	v.history = nil
+	v.mu.Unlock()
+	v.notify()
 }
 
 // HandleSubtitle ingests a live ASR subtitle event. Partial results update the
@@ -280,6 +295,7 @@ func (v *VirtualMicTranslator) processUtterance(ctx context.Context, text string
 		return
 	}
 	v.targetText = translated
+	v.history = append(v.history, TranslationTurn{Original: text, Translated: translated})
 	v.state = VirtualMicSpeaking
 	v.mu.Unlock()
 	v.notify()
