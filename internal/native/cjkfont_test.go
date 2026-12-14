@@ -52,9 +52,10 @@ func inkFace(t *testing.T, family, text string) string {
 // Latin must not read as a second document.
 func TestChineseUsesTheNamedSansFallback(t *testing.T) {
 	const chinese = "中文字体测试"
-	sans := inkFace(t, "Microsoft YaHei UI", chinese)
+	family := installedSansCJK(t)
+	sans := inkFace(t, family, chinese)
 	if got := inkFace(t, uiFont(), chinese); got != sans {
-		t.Fatalf("the window draws Chinese as %s, Microsoft YaHei UI as %s", got, sans)
+		t.Fatalf("the window draws Chinese as %s, %s as %s", got, family, sans)
 	}
 	// A Song face draws them differently, which is what says the check above is
 	// not comparing nothing to nothing.
@@ -65,4 +66,20 @@ func TestChineseUsesTheNamedSansFallback(t *testing.T) {
 	if !strings.HasPrefix(uiFont(), "system-ui") {
 		t.Fatalf("uiFont() = %q", uiFont())
 	}
+}
+
+// installedSansCJK is the first of the sans CJK fallbacks this machine has:
+// Microsoft YaHei UI on Windows, PingFang SC on a Mac, Noto Sans CJK on Linux.
+func installedSansCJK(t *testing.T) string {
+	have := map[string]bool{}
+	for _, f := range ui.FontFamilies() {
+		have[strings.ToLower(f.Name)] = true
+	}
+	for _, f := range cjkFallbacks {
+		if have[strings.ToLower(f)] {
+			return f
+		}
+	}
+	t.Skip("none of the sans CJK fallbacks is installed")
+	return ""
 }
