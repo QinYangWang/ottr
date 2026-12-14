@@ -678,9 +678,9 @@ func (a *App) frame(t *ui.Theme) {
 					case a.audioNotesOpen:
 						a.audioNotesPage(t)
 					case a.voiceMode == modePractice:
-						a.practicePage(ui.Current(), t)
+						a.practicePage(t)
 					case a.voiceMode == modeVirtualMic:
-						a.virtualMicPage(ui.Current(), t)
+						a.virtualMicPage(t)
 					case !a.recorderOpen:
 						a.libraryPage(t)
 					default:

@@ -681,7 +681,7 @@ func (a *App) railButton(t *ui.Theme, icon iconPair, label string, soon, on bool
 	}
 	b.Children(func() {
 		if label == "Practice" {
-			orb.Icon(ui.Current(), 27)
+			orb.Icon(27)
 		} else {
 			ui.Icon(shape).Style(s.FontSize(22), s.TextColor(ink), s.GroupHover(s.TextColor(hoverInk)))
 		}
