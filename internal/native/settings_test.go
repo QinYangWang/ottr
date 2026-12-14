@@ -46,13 +46,13 @@ func openTTSProviderPreset(t *testing.T, tt *ui.Tester, preset string) {
 	voiceClick(t, tt, preset)
 }
 
-func clickTTSControl(t *testing.T, tt *ui.Tester, role ui.Role, name string) {
+func clickTTSControl(t *testing.T, tt *ui.Tester, role ui.AccessRole, name string) {
 	t.Helper()
 	field, ok := tt.AccessByRole(role, name)
 	if !ok || field.Disabled {
 		t.Fatalf("TTS control %q unavailable", name)
 	}
-	tt.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
 	tt.Frame()
 }
 

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/native/kit"
@@ -152,86 +153,85 @@ func (a *App) ttsClient(provider ttsProvider) practice.TTSClient {
 	return practice.OpenAITTSClient{}
 }
 
-func (a *App) ttsSettings(c *ui.Context, t *ui.Theme) {
+func (a *App) ttsSettings(t *ui.Theme) {
 	s, p := &a.tts, pal(t)
 	busy := s.testCancel != nil
 	active := s.activeProvider()
-	kit.Label(c, t, a.tr("TTS providers"))
-	kit.Group(c, t, func() {
+	kit.Label(t, a.tr("TTS providers"))
+	kit.Group(t, func() {
 		builtin := s.Builtin
 		builtin.ID, builtin.Name = ttsBuiltin, a.tr("Built-in CrispASR")
-		a.ttsProviderRow(c.Key(ttsBuiltin), t, true, builtin, active.ID, busy)
+		a.ttsProviderRow(t, true, builtin, active.ID, busy)
 		for _, provider := range s.Providers {
-			a.ttsProviderRow(c.Key(provider.ID), t, false, provider, active.ID, busy)
+			a.ttsProviderRow(t, false, provider, active.ID, busy)
 		}
-		kit.GroupRow(c, t, false, a.tr("Add TTS provider"), "", func() {
-			kit.IconButton(c, t, iconPlus, a.tr("Add TTS provider"), func() { a.openTTSForm(ttsProvider{}) })
+		kit.GroupRow(t, false, a.tr("Add TTS provider"), "", func() {
+			kit.IconButton(t, iconPlus, a.tr("Add TTS provider"), func() { a.openTTSForm(ttsProvider{}) })
 		})
 	})
 	if s.form != nil {
-		a.ttsProviderForm(c.Key("tts-form"), t)
+		a.ttsProviderForm(t)
 	}
-	a.ttsBuiltinSettings(c.Key("tts-local"), t, busy)
-	kit.Label(c, t, a.tr("Voice Clone"))
-	kit.Group(c.Key(active.ID+"-clone"), t, func() {
-		a.ttsCloneFields(c, t, true, &active, busy, func() { a.saveTTSProvider(active) })
+	a.ttsBuiltinSettings(t, busy)
+	kit.Label(t, a.tr("Voice Clone"))
+	kit.Group(t, func() {
+		a.ttsCloneFields(t, "active:"+active.ID, true, &active, busy, func() { a.saveTTSProvider(active) })
 	})
-	kit.Label(c, t, a.tr("Test voice"))
-	kit.Group(c, t, func() {
+	kit.Label(t, a.tr("Test voice"))
+	kit.Group(t, func() {
 		language := a.ttsSampleLanguage()
-		a.ttsField(c, t, true, a.tr("Sample text"), a.tr("Leave blank for the default sample"), &s.sample, busy, false, nil)
-		kit.GroupRow(c, t, false, a.tr("Language"), "", func() {
-			kit.Select(c, t, &language, []kit.SelectOption[string]{
+		a.ttsField(t, "preview", true, a.tr("Sample text"), a.tr("Leave blank for the default sample"), &s.sample, busy, false, nil)
+		kit.GroupRow(t, false, a.tr("Language"), "", func() {
+			kit.Select(t, &language, []kit.SelectOption[string]{
 				{Value: "English", Label: "English"}, {Value: "Japanese", Label: "日本語"}, {Value: "Chinese", Label: "中文"},
 			}, kit.SelectStyle{Name: a.tr("Language"), Width: 144}, func(choice string) { s.sampleLanguage = choice })
 		})
-		kit.GroupRow(c, t, false, a.tr("Test voice"), "", func() {
+		kit.GroupRow(t, false, a.tr("Test voice"), "", func() {
 			if busy {
-				if kit.Button(c.Key("cancel-voice-test"), t, kit.Secondary, nil, a.tr("Cancel"), false).Clicked() {
-					a.stopVoiceTest()
-				}
-			} else if kit.Button(c.Key("test-voice"), t, kit.Secondary, nil, a.tr("Test"), false).Clicked() {
-				a.testVoice(active)
+				kit.Button(t, kit.Secondary, nil, a.tr("Cancel"), false).OnClick(kit.Then(a.stopVoiceTest))
+			} else {
+				kit.Button(t, kit.Secondary, nil, a.tr("Test"), false).OnClick(kit.Then(func() { a.testVoice(active) }))
 			}
 		})
 	})
 	for _, notice := range []string{s.notice, s.saveError} {
 		if notice != "" {
-			ui.Text(c, notice).TextColor(p.Label2).FontSize(12)
+			ui.Text(notice).Style(style.TextColor(p.Label2), style.FontSize(12))
 		}
 	}
 }
 
-func (a *App) ttsProviderRow(c *ui.Context, t *ui.Theme, first bool, provider ttsProvider, active string, busy bool) {
+func (a *App) ttsProviderRow(t *ui.Theme, first bool, provider ttsProvider, active string, busy bool) {
 	detail := strings.Trim(strings.Join([]string{provider.Model, providers.HostOf(provider.BaseURL)}, " · "), " ·")
 	if first {
 		detail = a.tr("On this device · works offline after download")
 	}
 	if !first {
-		kit.GroupDivider(c, t, 14)
+		kit.GroupDivider(t, 14)
 	}
 	p := pal(t)
-	ui.Row(c).FillWidth().MinHeight(56).Padding(8, 14).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, provider.Name).FontSize(13).FontWeight(500).TextColor(p.Label).SingleLine().MinWidth(0)
-			ui.Text(c, detail).FontSize(11).TextColor(p.Label3).SingleLine().MinWidth(0).Tooltip(detail)
+	ui.Row().Key(provider.ID).Style(style.Width(style.Fill), style.MinHeight(56), style.Padding(8, 14), style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+			ui.Text(provider.Name).Style(style.FontSize(13), style.FontWeight(500), style.TextColor(p.Label), style.SingleLine(true), style.MinWidth(0))
+			ui.Text(detail).Style(style.FontSize(11), style.TextColor(p.Label3), style.SingleLine(true), style.MinWidth(0)).Tooltip(detail)
 		})
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Shrink(0)).Children(func() {
 			if provider.ID == active {
-				ui.Text(c, a.tr("In use")).FontSize(12).TextColor(pal(t).AccentInk)
-			} else if kit.Button(c, t, kit.Secondary, nil, a.tr("Use"), false).Label(a.trf("Use %s", provider.Name)).Clicked() {
-				current := a.tts.ttsProfiles
-				current.ActiveID = provider.ID
-				if a.saveTTSProfiles(current) && !busy {
-					a.tts.notice = ""
-				}
+				ui.Text(a.tr("In use")).Style(style.FontSize(12), style.TextColor(p.AccentInk))
+			} else {
+				kit.Button(t, kit.Secondary, nil, a.tr("Use"), false).Label(a.trf("Use %s", provider.Name)).OnClick(kit.Then(func() {
+					current := a.tts.ttsProfiles
+					current.ActiveID = provider.ID
+					if a.saveTTSProfiles(current) && !busy {
+						a.tts.notice = ""
+					}
+				}))
 			}
-			if kit.Button(c, t, kit.Secondary, nil, a.tr("Test"), false).Label(a.trf("Test %s", provider.Name)).Disabled(busy).Clicked() {
-				a.testVoice(provider)
-			}
+			kit.Button(t, kit.Secondary, nil, a.tr("Test"), false).Label(a.trf("Test %s", provider.Name)).Disabled(busy).
+				OnClick(kit.Then(func() { a.testVoice(provider) }))
 			if !first {
-				kit.IconButton(c, t, iconSliders, a.trf("Configure %s", provider.Name), func() { a.openTTSForm(provider) })
-				kit.DeleteButton(c, t, iconTrash, a.trf("Remove %s", provider.Name), func() { a.deleteTTSProvider(provider.ID) })
+				kit.IconButton(t, iconSliders, a.trf("Configure %s", provider.Name), func() { a.openTTSForm(provider) })
+				kit.DeleteButton(t, iconTrash, a.trf("Remove %s", provider.Name), func() { a.deleteTTSProvider(provider.ID) })
 			}
 		})
 	})
@@ -241,17 +241,17 @@ func (a *App) openTTSForm(provider ttsProvider) {
 	a.tts.form, a.tts.formError = &provider, ""
 }
 
-func (a *App) ttsProviderForm(c *ui.Context, t *ui.Theme) {
+func (a *App) ttsProviderForm(t *ui.Theme) {
 	s := &a.tts
 	f := s.form
 	title := a.tr("Add TTS provider")
 	if f.ID != "" {
 		title = a.tr("Edit TTS provider")
 	}
-	kit.Label(c, t, title)
-	kit.Group(c, t, func() {
+	kit.Label(t, title)
+	kit.Group(t, func() {
 		if f.ID == "" {
-			kit.GroupRow(c, t, true, a.tr("Presets"), "", func() {
+			kit.GroupRow(t, true, a.tr("Presets"), "", func() {
 				options := []kit.SelectOption[ttsProvider]{
 					{Label: a.tr("Choose a preset")},
 					{Label: "OpenAI TTS", Value: ttsProvider{Name: "OpenAI TTS", BaseURL: "https://api.openai.com/v1", Model: "gpt-4o-mini-tts", Voice: "alloy"}},
@@ -259,32 +259,30 @@ func (a *App) ttsProviderForm(c *ui.Context, t *ui.Theme) {
 					{Label: a.tr("Custom provider"), Value: ttsProvider{Name: a.tr("Custom provider"), BaseURL: "http://127.0.0.1:8080/v1"}},
 				}
 				preset := ttsProvider{}
-				kit.Select(c, t, &preset, options, kit.SelectStyle{Name: a.tr("Presets"), Width: 182}, func(choice ttsProvider) {
+				kit.Select(t, &preset, options, kit.SelectStyle{Name: a.tr("Presets"), Width: 182}, func(choice ttsProvider) {
 					if choice != (ttsProvider{}) {
 						a.openTTSForm(choice)
 					}
 				})
 			})
 		}
-		a.ttsField(c, t, f.ID != "", a.tr("Name"), "", &f.Name, false, false, nil)
-		a.ttsField(c, t, false, a.tr("TTS URL"), "http://127.0.0.1:8080/v1", &f.BaseURL, false, false, nil)
-		a.ttsField(c, t, false, a.tr("API Key"), "", &f.APIKey, false, true, nil)
-		a.ttsField(c, t, false, a.tr("Model"), "", &f.Model, false, false, nil)
-		a.ttsField(c, t, false, a.tr("Voice"), "", &f.Voice, false, false, nil)
-		a.ttsField(c, t, false, a.tr("Speed"), "1", &f.Speed, false, false, nil)
-		a.ttsCloneFields(c.Key("form-clone"), t, false, f, false, nil)
-		kit.GroupRow(c, t, false, "", "", func() {
-			ui.Row(c).Gap(8).Children(func() {
-				if kit.Button(c, t, kit.Secondary, nil, a.tr("Cancel"), false).Clicked() {
+		a.ttsField(t, "form", f.ID != "", a.tr("Name"), "", &f.Name, false, false, nil)
+		a.ttsField(t, "form", false, a.tr("TTS URL"), "http://127.0.0.1:8080/v1", &f.BaseURL, false, false, nil)
+		a.ttsField(t, "form", false, a.tr("API Key"), "", &f.APIKey, false, true, nil)
+		a.ttsField(t, "form", false, a.tr("Model"), "", &f.Model, false, false, nil)
+		a.ttsField(t, "form", false, a.tr("Voice"), "", &f.Voice, false, false, nil)
+		a.ttsField(t, "form", false, a.tr("Speed"), "1", &f.Speed, false, false, nil)
+		a.ttsCloneFields(t, "form", false, f, false, nil)
+		kit.GroupRow(t, false, "", "", func() {
+			ui.Row().Style(style.Gap(8)).Children(func() {
+				kit.Button(t, kit.Secondary, nil, a.tr("Cancel"), false).OnClick(kit.Then(func() {
 					s.form, s.formError = nil, ""
-				}
-				if kit.Button(c, t, kit.Primary, nil, a.tr("Save"), false).Clicked() {
-					a.saveTTSForm(*f)
-				}
+				}))
+				kit.Button(t, kit.Primary, nil, a.tr("Save"), false).OnClick(kit.Then(func() { a.saveTTSForm(*f) }))
 			})
 		})
 		if s.formError != "" {
-			ui.Text(c, s.formError).FontSize(12).TextColor(pal(t).Label2).Padding(0, 14, 10, 14)
+			ui.Text(s.formError).Style(style.FontSize(12), style.TextColor(pal(t).Label2), style.Padding(0, 14, 10, 14))
 		}
 	})
 }
@@ -342,14 +340,14 @@ func (a *App) deleteTTSProvider(id string) {
 	}
 }
 
-func (a *App) ttsBuiltinSettings(c *ui.Context, t *ui.Theme, busy bool) {
+func (a *App) ttsBuiltinSettings(t *ui.Theme, busy bool) {
 	s := &a.tts
-	kit.Label(c, t, a.tr("Built-in CrispASR parameters"))
-	kit.Group(c, t, func() {
+	kit.Label(t, a.tr("Built-in CrispASR parameters"))
+	kit.Group(t, func() {
 		label := a.tr("Local backend")
-		kit.GroupRow(c, t, true, label, "", func() {
+		kit.GroupRow(t, true, label, "", func() {
 			backend := s.Backend
-			kit.Select(c, t, &backend, []kit.SelectOption[string]{
+			kit.Select(t, &backend, []kit.SelectOption[string]{
 				{Value: "", Label: a.tr("Auto (Piper / Irodori)")}, {Value: "piper", Label: "Piper"},
 				{Value: "irodori-tts", Label: "Irodori"}, {Value: "kokoro", Label: "Kokoro"},
 			}, kit.SelectStyle{Name: label, Width: 186}, func(choice string) {
@@ -360,24 +358,21 @@ func (a *App) ttsBuiltinSettings(c *ui.Context, t *ui.Theme, busy bool) {
 		})
 		provider := s.Builtin
 		provider.ID = ttsBuiltin
-		a.ttsField(c, t, false, a.tr("Speed"), "1", &provider.Speed, busy, false, func() { a.saveTTSProvider(provider) })
+		a.ttsField(t, "builtin", false, a.tr("Speed"), "1", &provider.Speed, busy, false, func() { a.saveTTSProvider(provider) })
 	})
 }
 
-func (a *App) ttsCloneFields(c *ui.Context, t *ui.Theme, first bool, provider *ttsProvider, busy bool, save func()) {
+func (a *App) ttsCloneFields(t *ui.Theme, section string, first bool, provider *ttsProvider, busy bool, save func()) {
 	label := a.tr("Voice Clone")
 	hint := a.tr("Authorized voices only. Reference audio is sent to TTS.")
 	detail := ""
 	if provider.ID == ttsBuiltin {
 		detail = a.tr("Built-in voice cloning requires Irodori and a WAV file.")
 	}
-	kit.GroupRow(c, t, first, label, detail, func() {
-		toggle := kit.Switch(c, t, &provider.VoiceCloneAuthorized, label).Tooltip(hint).Disabled(busy)
-		if save != nil {
-			toggle.OnChange(save)
-		}
+	kit.GroupRow(t, first, label, detail, func() {
+		kit.SwitchOf(t, kit.Bound(&provider.VoiceCloneAuthorized, save), label).Tooltip(hint).Disabled(busy)
 	})
-	a.ttsField(c, t, false, a.tr("Reference audio"), "", &provider.VoiceCloneRefPath, busy || !provider.VoiceCloneAuthorized, false, save)
+	a.ttsField(t, section, false, a.tr("Reference audio"), "", &provider.VoiceCloneRefPath, busy || !provider.VoiceCloneAuthorized, false, save)
 }
 
 func (a *App) ttsSampleLanguage() string {
@@ -401,14 +396,14 @@ func (a *App) ttsSample(language string) string {
 	}
 }
 
-func (a *App) ttsField(c *ui.Context, t *ui.Theme, first bool, label, placeholder string, value *string, disabled, secret bool, save func()) {
-	kit.GroupPathRow(c.Key(label), t, first, label, "", func() {
-		input := kit.Field(c, t, value, label, nil).Placeholder(placeholder).Disabled(disabled)
-		if save != nil {
-			input.OnChange(save)
-		}
+func (a *App) ttsField(t *ui.Theme, section string, first bool, label, placeholder string, value *string, disabled, secret bool, save func()) {
+	kit.GroupPathRow(t, first, label, "", func() {
+		input := kit.FieldOf(t, kit.Bound(value, save), label, nil).Placeholder(placeholder)
+		key := "tts-field:" + section + ":" + label
+		input.Key(key).Disabled(disabled)
+		kit.KeepFocus(input.Element, key)
 		if secret {
-			input.Password()
+			input.Password(true)
 		}
 	}, nil)
 }

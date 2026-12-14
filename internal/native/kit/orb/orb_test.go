@@ -5,15 +5,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/practice"
 )
 
 func TestOrbViewDrawsAndAnimates(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Center().Background(ui.Hex("#ffffff")).Children(func() {
-			View(c, practice.StateListening, 0.42, 150)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Background(style.Hex("#ffffff"))).Children(func() {
+			View(practice.StateListening, 0.42, 150)
 		})
 	}, 200, 200)
 	tt.Frame()
@@ -30,8 +31,8 @@ func TestOrbViewDrawsAndAnimates(t *testing.T) {
 }
 
 func TestOrbIconDrawsWithoutAnimating(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Center().Background(ui.Hex("#ffffff")).Children(func() { Icon(c, 24) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Background(style.Hex("#ffffff"))).Children(func() { Icon(24) })
 	}, 50, 50)
 	tt.Frame()
 	first := tt.Image()

@@ -100,7 +100,7 @@ func (a *App) settingsPage(t *ui.Theme) {
 						case tabSpeech:
 							a.transcriptionSettings(t)
 						case tabTTS:
-							a.ttsSettings(ui.Current(), t)
+							a.ttsSettings(t)
 						case tabTranslate:
 							a.providerSettings(t)
 						case tabLogs:
