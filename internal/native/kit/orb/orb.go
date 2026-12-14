@@ -5,15 +5,16 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/practice"
 )
 
 type Config struct {
-	BackgroundColors  [3]ui.Color
-	GlowColor         ui.Color
-	ParticleColor     ui.Color
+	BackgroundColors  [3]style.Color
+	GlowColor         style.Color
+	ParticleColor     style.Color
 	CoreGlowIntensity float32
 	Speed             float64
 	ShowWavyBlobs     bool
@@ -24,38 +25,38 @@ type Config struct {
 
 func Preset(state practice.State) Config {
 	cfg := Config{
-		BackgroundColors: [3]ui.Color{ui.Hex("#292165"), ui.Hex("#6576e3"), ui.Hex("#c877d9")},
-		GlowColor:        ui.Hex("#f4d4ff"), ParticleColor: ui.Hex("#fff0ff"),
+		BackgroundColors: [3]style.Color{style.Hex("#292165"), style.Hex("#6576e3"), style.Hex("#c877d9")},
+		GlowColor:        style.Hex("#f4d4ff"), ParticleColor: style.Hex("#fff0ff"),
 		CoreGlowIntensity: 0.64, Speed: 0.48,
 		ShowWavyBlobs: true, ShowParticles: true, ShowGlow: true, ShowShadow: true,
 	}
 	switch state {
 	case practice.StateListening:
-		cfg.BackgroundColors = [3]ui.Color{ui.Hex("#144a66"), ui.Hex("#198db1"), ui.Hex("#76e4c7")}
-		cfg.GlowColor, cfg.Speed, cfg.CoreGlowIntensity = ui.Hex("#b4ffe6"), 1.1, 0.82
+		cfg.BackgroundColors = [3]style.Color{style.Hex("#144a66"), style.Hex("#198db1"), style.Hex("#76e4c7")}
+		cfg.GlowColor, cfg.Speed, cfg.CoreGlowIntensity = style.Hex("#b4ffe6"), 1.1, 0.82
 	case practice.StateThinking:
-		cfg.BackgroundColors = [3]ui.Color{ui.Hex("#362271"), ui.Hex("#8853d7"), ui.Hex("#ec8aca")}
-		cfg.GlowColor, cfg.Speed = ui.Hex("#efbcff"), 1.65
+		cfg.BackgroundColors = [3]style.Color{style.Hex("#362271"), style.Hex("#8853d7"), style.Hex("#ec8aca")}
+		cfg.GlowColor, cfg.Speed = style.Hex("#efbcff"), 1.65
 	case practice.StateSpeaking:
-		cfg.BackgroundColors = [3]ui.Color{ui.Hex("#27319f"), ui.Hex("#626ce8"), ui.Hex("#f994bd")}
-		cfg.GlowColor, cfg.Speed, cfg.CoreGlowIntensity = ui.Hex("#ffd4e2"), 1.35, 0.88
+		cfg.BackgroundColors = [3]style.Color{style.Hex("#27319f"), style.Hex("#626ce8"), style.Hex("#f994bd")}
+		cfg.GlowColor, cfg.Speed, cfg.CoreGlowIntensity = style.Hex("#ffd4e2"), 1.35, 0.88
 	}
 	return cfg
 }
 
-func Icon(c *ui.Context, size float32) ui.Element {
+func Icon(size float32) ui.Element {
 	cfg := Preset(practice.StateIdle)
 	cfg.ShowShadow, cfg.ShowParticles = false, false
 	cfg.Speed = 0
-	return cfg.View(c, 0, size)
+	return cfg.View(0, size)
 }
 
-func View(c *ui.Context, state practice.State, level, size float32) ui.Element {
-	return Preset(state).View(c, level, size)
+func View(state practice.State, level, size float32) ui.Element {
+	return Preset(state).View(level, size)
 }
 
-func (cfg Config) View(c *ui.Context, level, size float32) ui.Element {
-	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+func (cfg Config) View(level, size float32) ui.Element {
+	return ui.Box().Style(style.Width(size), style.Height(size), style.Shrink(0)).Draw(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 || r.H <= 0 {
 			return
 		}
@@ -63,7 +64,7 @@ func (cfg Config) View(c *ui.Context, level, size float32) ui.Element {
 		if cfg.Speed != 0 && (cfg.ShowGlow || cfg.ShowWavyBlobs || cfg.ShowParticles) {
 			seconds := float64(p.Now().Unix()) + float64(p.Now().Nanosecond())/1e9
 			phase = seconds * cfg.Speed
-			p.After(time.Second / 30)
+			p.RepaintAfter(time.Second / 30)
 		}
 		cfg.draw(p, r, phase, min(1, max(0, level)))
 	})
@@ -93,7 +94,7 @@ func (cfg Config) draw(p *ui.Painter, r ui.Rect, phase float64, level float32) {
 			strength := min(1, max(0, cfg.CoreGlowIntensity+level*0.13))
 			glow(p, disc, ui.Point{X: 0.47 + 0.22*float32(math.Cos(phase)), Y: 0.44 + 0.17*float32(math.Sin(phase))},
 				radius*(0.92+level*0.25), cfg.GlowColor, strength)
-			glow(p, disc, ui.Point{X: 0.28, Y: 0.2}, radius*0.66, ui.Hex("#ffffff"), 0.35)
+			glow(p, disc, ui.Point{X: 0.28, Y: 0.2}, radius*0.66, style.Hex("#ffffff"), 0.35)
 		}
 		if cfg.ShowParticles {
 			for i := range 20 {
@@ -108,11 +109,11 @@ func (cfg Config) draw(p *ui.Painter, r ui.Rect, phase float64, level float32) {
 		}
 	})
 	p.StrokePathGradient(&circle, max(0.65, radius*0.018), ui.LinearGradient{
-		From: ui.RGBA(255, 255, 255, 0.78), To: cfg.GlowColor.Alpha(0.3), Angle: 145,
+		From: style.RGBA(255, 255, 255, 0.78), To: cfg.GlowColor.Alpha(0.3), Angle: 145,
 	})
 }
 
-func glow(p *ui.Painter, r ui.Rect, center ui.Point, radius float32, color ui.Color, strength float32) {
+func glow(p *ui.Painter, r ui.Rect, center ui.Point, radius float32, color style.Color, strength float32) {
 	p.FillRadialGradient(r, ui.RadialGradient{Center: center, Radius: radius, Stops: []ui.GradientStop{
 		{Color: color.Alpha(strength), At: 0},
 		{Color: color.Alpha(strength * 0.37), At: 0.43},
@@ -120,7 +121,7 @@ func glow(p *ui.Painter, r ui.Rect, center ui.Point, radius float32, color ui.Co
 	}}, 0)
 }
 
-func blob(p *ui.Painter, x, y, radius float32, phase float64, color ui.Color) {
+func blob(p *ui.Painter, x, y, radius float32, phase float64, color style.Color) {
 	const points = 8
 	var anchors, tangents [points]ui.Point
 	for i := range points {

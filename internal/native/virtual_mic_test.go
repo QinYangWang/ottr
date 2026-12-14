@@ -38,7 +38,7 @@ func TestVirtualMicOutputSelection(t *testing.T) {
 			t.Fatal("missing output picker")
 		}
 		r := picker.Bounds
-		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		tt.Frame()
 	}
 	openOutput()

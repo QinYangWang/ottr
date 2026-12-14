@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/asr"
@@ -325,7 +326,7 @@ func (a *App) closePracticeMic(m *practiceMic) {
 	}()
 }
 
-func (a *App) practicePage(c *ui.Context, t *ui.Theme) {
+func (a *App) practicePage(t *ui.Theme) {
 	s, p := &a.practice, pal(t)
 	var snap practice.Snapshot
 	if s.session != nil {
@@ -335,19 +336,17 @@ func (a *App) practicePage(c *ui.Context, t *ui.Theme) {
 		snap.State = practice.StateThinking
 	}
 	if s.mic != nil || snap.FeedbackPending {
-		c.After(50 * time.Millisecond)
+		a.after(50 * time.Millisecond)
 	}
 	busy := s.mic != nil
-	ui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		a.toolbar(c, t, func() {
-			toolbarTitle(c, t, a.tr("Practice"))
+	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+		a.toolbar(t, func() {
+			toolbarTitle(t, a.tr("Practice"))
 		}, func() {
-			if kit.Button(c.Key("clear-practice"), t, kit.Ghost, nil, a.tr("Clear conversation"), false).Clicked() {
-				a.resetPractice()
-			}
+			kit.Button(t, kit.Ghost, nil, a.tr("Clear conversation"), false).OnClick(kit.Then(a.resetPractice))
 		})
-		ui.Row(c).FillWidth().Padding(0, 16, 8, 16).Gap(8).Children(func() {
-			a.practiceSelectors(c, t, busy)
+		ui.Row().Style(style.Width(style.Fill), style.Padding(0, 16, 8, 16), style.Gap(8)).Children(func() {
+			a.practiceSelectors(t, busy)
 		})
 		status, level := a.tr("Ready to practice"), float32(0)
 		switch snap.State {
@@ -361,14 +360,14 @@ func (a *App) practicePage(c *ui.Context, t *ui.Theme) {
 		if m := s.mic; m != nil && !m.stopped && !m.replying && m.stop == nil {
 			status = a.tr("Starting…")
 		}
-		ui.Column(c).FillWidth().Shrink(0).AlignItems(ui.Center).Padding(0, 12, 12, 12).Gap(6).Children(func() {
-			orb.View(c, snap.State, level, 136)
-			voiceStatusPill(c, t, status, snap.State != practice.StateIdle)
-			ui.Text(c, a.tr("AI-generated audio")).FontSize(11).TextColor(p.Label2)
+		ui.Column().Style(style.Width(style.Fill), style.Shrink(0), style.Align(style.Center), style.Padding(0, 12, 12, 12), style.Gap(6)).Children(func() {
+			orb.View(snap.State, level, 136)
+			voiceStatusPill(t, status, snap.State != practice.StateIdle)
+			ui.Text(a.tr("AI-generated audio")).Style(style.FontSize(11), style.TextColor(p.Label2))
 		})
-		a.practiceTranscript(c, t, snap)
-		ui.Column(c).FillWidth().Shrink(0).Padding(9, 16, 12, 16).Gap(8).
-			BorderWidth(1, 0, 0, 0).BorderColor(p.Separator).Children(func() {
+		a.practiceTranscript(t, snap)
+		ui.Column().Style(style.Width(style.Fill), style.Shrink(0), style.Padding(9, 16, 12, 16), style.Gap(8)).
+			Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Separator)).Children(func() {
 			notice := s.notice
 			if notice == "" && len(s.providers) == 0 {
 				notice = a.tr("Add an AI provider in Settings to practice.")
@@ -377,27 +376,27 @@ func (a *App) practicePage(c *ui.Context, t *ui.Theme) {
 				}
 			}
 			if notice != "" {
-				ui.Text(c, notice).TextColor(p.Label2).FontSize(12)
+				ui.Text(notice).Style(style.TextColor(p.Label2), style.FontSize(12))
 			}
-			a.practiceControls(c, t)
+			a.practiceControls(t)
 		})
 	})
 }
 
-func voiceStatusPill(c *ui.Context, t *ui.Theme, status string, active bool) {
+func voiceStatusPill(t *ui.Theme, status string, active bool) {
 	p := pal(t)
 	dot, fill, ink, line := p.Label3, p.Cell, p.Label2, p.Separator
 	if active {
 		dot, fill, ink, line = p.Accent, p.AccentSoft, p.AccentInk, p.AccentLine
 	}
-	ui.Row(c).Shrink(0).AlignItems(ui.Center).Padding(4, 9).Gap(6).
-		Radius(kit.RadiusPill).Background(fill).Border(1, line).Children(func() {
-		ui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(dot)
-		ui.Text(c, status).TextColor(ink).FontWeight(500).FontSize(12).SingleLine()
+	ui.Row().Style(style.Shrink(0), style.Align(style.Center), style.Padding(4, 9), style.Gap(6)).
+		Style(style.Radius(kit.RadiusPill), style.Background(fill), style.BorderWidth(1), style.BorderColor(line)).Children(func() {
+		ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Shrink(0), style.Background(dot))
+		ui.Text(status).Style(style.TextColor(ink), style.FontWeight(500), style.FontSize(12), style.SingleLine(true))
 	})
 }
 
-func (a *App) practiceSelectors(c *ui.Context, t *ui.Theme, busy bool) {
+func (a *App) practiceSelectors(t *ui.Theme, busy bool) {
 	s := &a.practice
 	var languages []kit.SelectOption[string]
 	for _, lang := range practice.TargetLanguages() {
@@ -418,53 +417,53 @@ func (a *App) practiceSelectors(c *ui.Context, t *ui.Theme, busy bool) {
 		}
 		options = append(options, kit.SelectOption[string]{Value: provider.ID, Label: name})
 	}
-	practiceSelect(c, t, a.tr("Target language"), &s.cfg.TargetLanguage, languages, busy, func() {
+	practiceSelect(t, a.tr("Target language"), &s.cfg.TargetLanguage, languages, busy, func() {
 		a.resetPractice()
 		a.warmVoice(s.cfg.TargetLanguage)
 	})
-	practiceSelect(c, t, a.tr("Scenario"), &s.cfg.Scenario, scenarios, busy, a.resetPractice)
-	practiceSelect(c, t, a.tr("AI provider"), &s.cfg.ProviderID, options, busy, a.resetPractice)
+	practiceSelect(t, a.tr("Scenario"), &s.cfg.Scenario, scenarios, busy, a.resetPractice)
+	practiceSelect(t, a.tr("AI provider"), &s.cfg.ProviderID, options, busy, a.resetPractice)
 }
 
-func practiceSelect[T comparable](c *ui.Context, t *ui.Theme, label string, selected *T, options []kit.SelectOption[T], busy bool, changed func()) {
-	ui.Column(c.Key(label)).Grow(1).Basis(0).MinWidth(0).Gap(4).Children(func() {
-		ui.Text(c, label).FontSize(11).TextColor(pal(t).Label2).SingleLine()
+func practiceSelect[T comparable](t *ui.Theme, label string, selected *T, options []kit.SelectOption[T], busy bool, changed func()) {
+	ui.Column().Key(label).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(4)).Children(func() {
+		ui.Text(label).Style(style.FontSize(11), style.TextColor(pal(t).Label2), style.SingleLine(true))
 		if busy {
 			for _, option := range options {
 				if option.Value == *selected {
-					ui.Text(c, option.Label).Height(kit.ControlHeight).FontSize(13).SingleLine()
+					ui.Text(option.Label).Style(style.Height(kit.ControlHeight), style.FontSize(13), style.SingleLine(true))
 					return
 				}
 			}
 		}
-		kit.Select(c, t, selected, options, kit.SelectStyle{Name: label}, func(T) { changed() })
+		kit.Select(t, selected, options, kit.SelectStyle{Name: label}, func(T) { changed() })
 	})
 }
 
-func (a *App) practiceTranscript(c *ui.Context, t *ui.Theme, snap practice.Snapshot) {
+func (a *App) practiceTranscript(t *ui.Theme, snap practice.Snapshot) {
 	p := pal(t)
 	heard := ""
 	if m := a.practice.mic; m != nil && !m.stopped {
 		heard = m.draft
 	}
-	ui.Scroll(c.Key("practice-transcript")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Column(c).FillWidth().Padding(8, 16).Gap(8).Children(func() {
+	kit.ScrollView("practice-transcript").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(8, 16), style.Gap(8)).Children(func() {
 			if len(snap.History) == 0 && heard == "" {
-				ui.Text(c, a.tr("Press Speak to start the conversation.")).TextColor(p.Label3).FontSize(13)
+				ui.Text(a.tr("Press Speak to start the conversation.")).Style(style.TextColor(p.Label3), style.FontSize(13))
 			}
 			message := func(key any, role practice.Role, text, feedback string) {
 				label, fill, ink := a.tr("Tutor"), p.Cell, p.Label2
 				if role == practice.RoleUser {
 					label, fill, ink = a.tr("You"), p.Fill, p.AccentInk
 				}
-				ui.Column(c.Key(key)).FillWidth().Radius(kit.RadiusCard).Background(fill).
-					Border(1, p.Separator).Padding(10, 12).Gap(5).Children(func() {
-					ui.Text(c, label).FontSize(11).FontWeight(600).TextColor(ink)
-					ui.Text(c, text).FontSize(14).TextColor(p.Label)
+				ui.Column().Key(key).Style(style.Width(style.Fill), style.Radius(kit.RadiusCard), style.Background(fill)).
+					Style(style.BorderWidth(1), style.BorderColor(p.Separator), style.Padding(10, 12), style.Gap(5)).Children(func() {
+					ui.Text(label).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(ink))
+					ui.Text(text).Style(style.FontSize(14), style.TextColor(p.Label))
 					if feedback != "" {
-						ui.Column(c).FillWidth().Padding(6, 8).Radius(kit.RadiusControl).
-							Background(p.AccentSoft).Border(1, p.AccentLine).Children(func() {
-							ui.Text(c, a.tr("Feedback")+": "+feedback).FontSize(12).TextColor(p.AccentInk)
+						ui.Column().Style(style.Width(style.Fill), style.Padding(6, 8), style.Radius(kit.RadiusControl)).
+							Style(style.Background(p.AccentSoft), style.BorderWidth(1), style.BorderColor(p.AccentLine)).Children(func() {
+							ui.Text(a.tr("Feedback")+": "+feedback).Style(style.FontSize(12), style.TextColor(p.AccentInk))
 						})
 					}
 				})
@@ -482,16 +481,14 @@ func (a *App) practiceTranscript(c *ui.Context, t *ui.Theme, snap practice.Snaps
 	})
 }
 
-func (a *App) practiceControls(c *ui.Context, t *ui.Theme) {
+func (a *App) practiceControls(t *ui.Theme) {
 	s := &a.practice
-	ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Justify(style.Center)).Children(func() {
 		label, icon := a.tr("Speak"), iconMic
 		if s.mic != nil && !s.mic.stopped {
 			label, icon = a.tr("Stop"), iconStopSolid
 		}
-		if kit.Button(c.Key("practice-mic"), t, kit.Primary, icon, label, true).
-			Disabled(s.mic != nil && s.mic.stopped).Clicked() {
-			a.togglePracticeMic()
-		}
+		kit.Button(t, kit.Primary, icon, label, true).
+			Disabled(s.mic != nil && s.mic.stopped).OnClick(kit.Then(a.togglePracticeMic))
 	})
 }
