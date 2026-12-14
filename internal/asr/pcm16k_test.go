@@ -45,7 +45,7 @@ func TestConverterResamples48kTo16k(t *testing.T) {
 			in[i] = 1
 		}
 	}
-	out := c.Feed(in)
+	out := append(c.Feed(in), c.Flush()...)
 	if len(out) != 480 {
 		t.Fatalf("want 480 samples out, got %d", len(out))
 	}
@@ -54,13 +54,15 @@ func TestConverterResamples48kTo16k(t *testing.T) {
 // A stream resampled in pieces must be the same audio resampled in one go: no
 // call may reset the resampler or lose its fractional position.
 func TestConverterKeepsItsPositionAcrossSplits(t *testing.T) {
-	in := make([]float32, 4410) // 44100 Hz: a non-integer ratio
+	// 44100 Hz: a non-integer ratio. 4400 frames end between output positions,
+	// not on one, where rounding decides whether one more sample is owed.
+	in := make([]float32, 4400)
 	for i := range in {
 		in[i] = float32(math.Sin(float64(i) * 0.05))
 	}
 
-	whole := NewConverter(44100, 1).Feed(in)
-	together := append(whole, NewConverter(44100, 1).Flush()...)
+	all := NewConverter(44100, 1)
+	together := append(all.Feed(in), all.Flush()...)
 
 	split := NewConverter(44100, 1)
 	var pieces []float32
@@ -68,7 +70,8 @@ func TestConverterKeepsItsPositionAcrossSplits(t *testing.T) {
 		end := min(i+997, len(in))
 		pieces = append(pieces, split.Feed(in[i:end])...)
 	}
-	if got, want := len(pieces), len(in)*16000/44100; got != want {
+	pieces = append(pieces, split.Flush()...)
+	if got, want := len(pieces), len(together); got != want {
 		t.Fatalf("piecewise conversion gave %d samples, a whole one gives %d", got, want)
 	}
 	for i := range pieces {
@@ -130,5 +133,13 @@ func TestConverterFlushDoesNotInventAudio(t *testing.T) {
 	}
 	if out := NewConverter(48000, 1).Flush(); len(out) != 0 {
 		t.Fatalf("flush of nothing gave %d samples", len(out))
+	}
+}
+
+// Sound above the 8 kHz that 16 kHz holds must be filtered out, not folded
+// back into the speech band.
+func TestConverterFiltersOutWhatItCannotHold(t *testing.T) {
+	if got := aliasDBc(); got > -60 {
+		t.Fatalf("a 10 kHz tone folds to 6 kHz at %.1f dBc, want below -60", got)
 	}
 }

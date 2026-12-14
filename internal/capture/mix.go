@@ -1,9 +1,11 @@
 package capture
 
 import (
-	"math"
+	"slices"
 	"sync"
 	"time"
+
+	"github.com/egoist/mygo/plugins/audiocapture"
 )
 
 // mixRate is what a recording's sound is written at: what the AAC encoder takes
@@ -12,13 +14,14 @@ const mixRate = 48000
 
 // mixSource is one capture device's contribution to the mix. Devices report
 // their own rate and channel count, and both can differ between the speakers
-// and the microphone, so each is brought to 48 kHz stereo first.
+// and the microphone, so each is brought to 48 kHz stereo first, through MyGo
+// audiocapture's windowed-sinc resampler: a 44.1 kHz device leaves no images
+// in the mix.
 type mixSource struct {
-	pending []float32 // 48 kHz stereo frames not yet mixed
-	step    float64   // source frames per 48 kHz frame: 1 for a 48 kHz device
-	carry   float64   // where the last chunk ended, between two source frames
-	last    [2]float32
-	started bool
+	pending  []float32 // 48 kHz stereo frames not yet mixed
+	rate     int
+	channels int
+	rs       *audiocapture.Resampler
 }
 
 // pcmMixer sums the sound of several capture devices into the 48 kHz stereo
@@ -56,51 +59,39 @@ func (m *pcmMixer) write(name string, pcm []float32, rate, channels int) {
 	}
 	src := m.sources[name]
 	if src == nil {
-		src = &mixSource{step: float64(rate) / mixRate}
+		src = &mixSource{rate: rate}
 		m.sources[name] = src
 	}
 	src.resample(pcm, channels)
 	m.mixLocked()
 }
 
-// resample brings one chunk to 48 kHz stereo, interpolating between the source's
-// own frames.
-//
-// shortcut: linear interpolation, not a windowed sinc; a 44.1 kHz device loses
-// some very high frequency detail. Fine for a screen recording, not for music.
+// resample brings one chunk to 48 kHz stereo. A device that changes its
+// channel count starts a new resampler, after the old one's tail.
 func (s *mixSource) resample(pcm []float32, channels int) {
-	frames := len(pcm) / channels
-	if frames == 0 {
+	if len(pcm)/channels == 0 {
 		return
 	}
-	frame := func(i int) (float32, float32) {
-		if i < 0 {
-			return s.last[0], s.last[1]
-		}
-		if i >= frames {
-			i = frames - 1
-		}
-		left := pcm[i*channels]
-		right := left
-		if channels > 1 {
-			right = pcm[i*channels+1]
-		}
-		return left, right
+	if s.rs == nil || channels != s.channels {
+		s.drain()
+		s.channels = channels
+		s.rs = audiocapture.NewResampler(audiocapture.Format{SampleRate: s.rate, Channels: channels}, audiocapture.PresetStudio)
 	}
-	pos := s.carry
-	for pos < float64(frames-1) {
-		whole := int(math.Floor(pos))
-		frac := float32(pos - float64(whole))
-		l0, r0 := frame(whole)
-		l1, r1 := frame(whole + 1)
-		s.pending = append(s.pending,
-			l0+(l1-l0)*frac,
-			r0+(r1-r0)*frac)
-		pos += s.step
+	n := len(s.pending)
+	s.pending = slices.Grow(s.pending, s.rs.MaxOutputSamples(len(pcm)))
+	s.pending = s.pending[:n+s.rs.Process(s.pending[n:cap(s.pending)], pcm)]
+}
+
+// drain adds the frames the resampler still holds back, at the end of the
+// device's sound.
+func (s *mixSource) drain() {
+	if s.rs == nil {
+		return
 	}
-	s.carry = pos - float64(frames)
-	s.last[0], s.last[1] = frame(frames - 1)
-	s.started = true
+	n := len(s.pending)
+	s.pending = slices.Grow(s.pending, s.rs.MaxOutputSamples(0))
+	s.pending = s.pending[:n+s.rs.Flush(s.pending[n:cap(s.pending)])]
+	s.rs.Reset()
 }
 
 // mixLocked emits as many whole frames as every source has ready; with a single
@@ -152,7 +143,7 @@ func (m *pcmMixer) flush() {
 	}
 	m.expect = len(m.sources)
 	for _, src := range m.sources {
-		src.step = 1 // no more input: take the tail as it is
+		src.drain()
 	}
 	m.mixLocked()
 }
