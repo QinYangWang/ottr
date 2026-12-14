@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/native/kit"
@@ -21,89 +22,108 @@ const liveBottomEpsilon float32 = 8
 // liveTranscript is the live text: the spoken language and the translation
 // as icon menus on the left of its header, a pop-out button on the right
 // while recording, then the lines.
-func (a *App) liveTranscript(c *ui.Context, t *ui.Theme) {
+func (a *App) liveTranscript(t *ui.Theme) {
 	p := pal(t)
-	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Row(c).FillWidth().Padding(8, 10).Gap(4).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.Separator).Children(func() {
-			a.liveLanguageMenu(c, t)
+	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(4), s.Align(s.Center), s.BorderColor(p.Separator), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			a.liveLanguageMenu(t)
 			if a.canTranslateLive() {
-				a.liveTargetMenu(c, t)
+				a.liveTargetMenu(t)
 			}
-			ui.Spacer(c)
+			ui.Spacer()
 			if a.recording && !a.livePoppedOut {
-				kit.IconButton(c.Key("popout-subtitles"), t, iconFullscreen, a.tr("Pop out"), a.openLivePopout).
+				kit.IconButton(t, iconFullscreen, a.tr("Pop out"), a.openLivePopout).
 					Tooltip(a.tr("Pop out subtitles into a floating window excluded from recording"))
 			}
 		})
-		a.liveTranscriptLines(c, t)
+		a.liveTranscriptLines(t)
 	})
 }
 
 // liveTranscriptLines renders the scrolling live captions and its Jump to
 // latest pill, shared by the embedded recording pane and the popped-out window.
-func (a *App) liveTranscriptLines(c *ui.Context, t *ui.Theme) {
+func (a *App) liveTranscriptLines(t *ui.Theme) {
 	p := pal(t)
-	if a.liveScroll.MaxY > 0 {
-		atBottom := a.liveScroll.Y >= a.liveScroll.MaxY-liveBottomEpsilon
-		if a.liveFollowDetached {
-			if atBottom {
-				a.liveFollowDetached = false
-			}
-		} else if !atBottom {
-			a.liveFollowDetached = true
+	live := a.liveScroll()
+	// Scrolled up from the latest line, the captions stop following it; back
+	// at the end, they follow again. Lines coming move the end, not the place
+	// scrolled to, so they do not detach it.
+	ui.Watch(live.Y, func(y, _ float32) {
+		maxY := live.MaxY()
+		detached := maxY > 0 && y < maxY-liveBottomEpsilon
+		if detached != a.liveFollowDetached {
+			a.liveFollowDetached = detached
+			kit.Changed()
 		}
-	} else {
-		a.liveFollowDetached = false
-	}
-	if !a.liveFollowDetached {
-		a.liveScroll.Y = math.MaxFloat32
+	})
+	// A remake's watch runs once as it is made: the end it sees then is the
+	// one a scroll the user just asked for leaves.
+	made := false
+	ui.Watch(live.MaxY, func(maxY, _ float32) {
+		if !made {
+			made = true
+			return
+		}
+		if maxY <= 0 && a.liveFollowDetached {
+			a.liveFollowDetached = false
+			kit.Changed()
+		}
+		if !a.liveFollowDetached {
+			live.ScrollTo(0, maxY)
+		}
+	})
+	// A state not laid out yet starts at the end, and lines coming while it
+	// follows move it there; a remake alone leaves where it was scrolled to.
+	fresh := ui.Untrack(live.Y) == 0 && ui.Untrack(live.MaxY) == 0
+	if n := len(a.late); fresh || n != a.liveFollowLines {
+		a.liveFollowLines = n
+		if !a.liveFollowDetached {
+			live.ScrollTo(0, math.MaxFloat32)
+		}
 	}
 
-	ui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Scroll(c).TrackScroll(&a.liveScroll).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(10, 16, 16, 16).Gap(14).Children(func() {
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.ScrollView().TrackScroll(a.liveScroll()).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+			ui.Column().Style(s.Padding(10, 16, 16, 16), s.Gap(14)).Children(func() {
 				shown := 0
 				for _, line := range a.late {
 					if !a.liveMatches(line.text) {
 						continue
 					}
 					shown++
-					a.liveLineRow(c.Key(line.utterance), t, line, a.liveTrans[line.utterance].translated)
+					a.liveLineRow(t, line, a.liveTrans[line.utterance].translated)
 				}
 				switch {
 				case len(a.late) == 0 && a.liveOff:
-					ui.Text(c, a.tr("Live captions are off.")).FontSize(13).TextColor(p.Label3)
+					ui.Text(a.tr("Live captions are off.")).Style(s.FontSize(13), s.TextColor(p.Label3))
 				case len(a.late) == 0 && a.recording:
-					ui.Text(c, a.tr("Listening for audio…")).FontSize(13).TextColor(p.Label3)
+					ui.Text(a.tr("Listening for audio…")).Style(s.FontSize(13), s.TextColor(p.Label3))
 				case len(a.late) > 0 && shown == 0:
-					ui.Text(c, a.tr("Nothing matches that search.")).FontSize(13).TextColor(p.Label3)
+					ui.Text(a.tr("Nothing matches that search.")).Style(s.FontSize(13), s.TextColor(p.Label3))
 				}
 				if a.liveWarn != "" {
-					ui.Text(c, a.liveWarn).FontSize(12).TextColor(p.Label3)
+					ui.Text(a.liveWarn).Style(s.FontSize(12), s.TextColor(p.Label3))
 				}
 				if a.liveTransErr != "" {
-					ui.Text(c, a.liveTransErr).FontSize(12).TextColor(p.Label3)
+					ui.Text(a.liveTransErr).Style(s.FontSize(12), s.TextColor(p.Label3))
 				}
 			})
 		})
-		if a.liveFollowDetached && a.liveScroll.MaxY > 0 {
-			btn := ui.ButtonBase(c).Label(a.tr("Jump to latest")).
-				Absolute().Bottom(12).Right(14).
-				Height(28).Padding(0, 10).Gap(5).Radius(9999).AlignItems(ui.Center).
-				Background(p.Cell).Border(1, p.Separator2).Cursor(ui.CursorPointer)
-			if btn.Hovered() {
-				btn.Background(p.Hover)
-			}
+		if a.liveFollowDetached && ui.Untrack(live.MaxY) > 0 {
+			btn := ui.ButtonBase().Label(a.tr("Jump to latest")).
+				Style(s.Position(s.Absolute), s.Bottom(12), s.Right(14), s.Height(28), s.Padding(0, 10), s.Gap(5), s.Radius(9999), s.Align(s.Center), s.Background(p.Cell), s.BorderWidth(1), s.BorderColor(p.Separator2), s.Cursor(s.CursorPointer))
+			btn.Style(s.Hover(s.Background(p.Hover)))
 			popoverShadow(btn, t)
 			btn.Children(func() {
-				ui.Icon(c, iconArrowDown).FontSize(13).TextColor(p.Accent)
-				ui.Text(c, a.tr("Latest")).FontSize(12).FontWeight(500).TextColor(p.Label).SingleLine()
+				ui.Icon(iconArrowDown).Style(s.FontSize(13), s.TextColor(p.Accent))
+				ui.Text(a.tr("Latest")).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(p.Label), s.SingleLine(true))
 			})
-			if btn.Clicked() {
+			btn.OnClick(func() {
+				defer kit.Changed()
+
 				a.liveFollowDetached = false
-				a.liveScroll.Y = math.MaxFloat32
-			}
+				live.ScrollTo(0, math.MaxFloat32)
+			})
 		}
 	})
 }
@@ -111,23 +131,23 @@ func (a *App) liveTranscriptLines(c *ui.Context, t *ui.Theme) {
 // liveLineRow is one line of the live captions, set like a saved transcript
 // line: a meta line with its time, then the text, the provisional one in the
 // secondary colour with a blue caret.
-func (a *App) liveLineRow(c *ui.Context, t *ui.Theme, line liveLine, translated string) {
+func (a *App) liveLineRow(t *ui.Theme, line liveLine, translated string) {
 	p := pal(t)
-	ui.Column(c).FillWidth().Gap(3).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).MinHeight(20).Children(func() {
-			ui.Text(c, fmtDuration(line.at)).FontSize(11).FontFeatures("tnum").TextColor(p.Label3)
+	ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.MinHeight(20)).Children(func() {
+			ui.Text(fmtDuration(line.at)).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.Label3))
 		})
-		ui.Row(c).FillWidth().AlignItems(ui.End).Wrap().Children(func() {
-			text := ui.Text(c, line.text).FontSize(a.subtitleSize() - 0.5).LineHeight(1.55).Selectable().MinWidth(0)
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.End), s.Wrap(true)).Children(func() {
+			text := ui.Text(line.text).Style(s.FontSize(a.subtitleSize()-0.5), s.LineHeight(1.55), s.MinWidth(0)).Selectable()
 			if line.final {
-				text.TextColor(p.Label)
+				text.Style(s.TextColor(p.Label))
 			} else {
-				text.TextColor(p.Label2)
-				ui.Box(c).Size(2, 15).Background(p.Accent).Margin(0, 0, 2, 3)
+				text.Style(s.TextColor(p.Label2))
+				ui.Box().Style(s.Width(2), s.Height(15), s.Background(p.Accent), s.Margin(0, 0, 2, 3))
 			}
 		})
 		if translated != "" && line.final {
-			ui.Text(c, translated).FontSize(max(a.subtitleSize()-1, 10)).TextColor(p.Label2).Selectable()
+			ui.Text(translated).Style(s.FontSize(max(a.subtitleSize()-1, 10)), s.TextColor(p.Label2)).Selectable()
 		}
 	})
 }
@@ -135,14 +155,14 @@ func (a *App) liveLineRow(c *ui.Context, t *ui.Theme, line liveLine, translated 
 // liveLanguageSelect is Live Subtitles' spoken language: the one setting
 // Settings › Speech & translation, the recorder's caption button and the overlay's
 // dock also choose, drawn as the quiet select of the rows beside it.
-func (a *App) liveLanguageSelect(c *ui.Context, t *ui.Theme) {
+func (a *App) liveLanguageSelect(t *ui.Theme) {
 	names, codes := a.langChoices()
 	lang := a.langLabel(a.defaultLanguage)
 	options := make([]kit.SelectOption[string], len(names))
 	for i, name := range names {
 		options[i] = kit.SelectOption[string]{Value: name, Label: name}
 	}
-	kit.Select(c, t, &lang, options, kit.SelectStyle{Name: a.tr("Spoken language"), Width: 120, Icon: iconCaptionLang, Bare: true}, func(choice string) {
+	kit.Select(t, &lang, options, kit.SelectStyle{Name: a.tr("Spoken language"), Width: 120, Icon: iconCaptionLang, Bare: true}, func(choice string) {
 		for i, name := range names {
 			if name == choice && codes[i] != a.defaultLanguage {
 				a.setDefaultLanguage(codes[i], nil)
@@ -164,15 +184,15 @@ func (a *App) canTranslateLive() bool {
 
 // liveTranslationControls picks a target language, or Source language to
 // keep only the live transcript. The saved transcript uses the same target.
-func (a *App) liveTranslationControls(c *ui.Context, t *ui.Theme) {
-	ui.Row(c).Padding(4, 20, 10, 20).Gap(8).AlignItems(ui.Center).Children(func() {
-		a.liveTargetSelect(c, t, 130)
+func (a *App) liveTranslationControls(t *ui.Theme) {
+	ui.Row().Style(s.Padding(4, 20, 10, 20), s.Gap(8), s.Align(s.Center)).Children(func() {
+		a.liveTargetSelect(t, 130)
 	})
 }
 
 // liveTargetSelect is the live translation's target: a language, or Off
 // to keep only the original.
-func (a *App) liveTargetSelect(c *ui.Context, t *ui.Theme, width float32) {
+func (a *App) liveTargetSelect(t *ui.Theme, width float32) {
 	selected := ""
 	if a.liveTranslate {
 		selected = a.trLang
@@ -182,10 +202,10 @@ func (a *App) liveTargetSelect(c *ui.Context, t *ui.Theme, width float32) {
 	for _, l := range langs {
 		options = append(options, kit.SelectOption[string]{Value: l.code, Label: l.name})
 	}
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		kit.Select(c, t, &selected, options, kit.SelectStyle{Name: a.tr("Translate into"), Width: width, Icon: iconLanguages, Bare: true}, a.setLiveTarget)
+	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		kit.Select(t, &selected, options, kit.SelectStyle{Name: a.tr("Translate into"), Width: width, Icon: iconLanguages, Bare: true}, a.setLiveTarget)
 		if len(a.liveTransBusy) > 0 {
-			spinner(c, t, a.tr("Translating"), 12)
+			spinner(t, a.tr("Translating"), 12)
 		}
 	})
 }
@@ -453,7 +473,7 @@ func (a *App) dispatchLiveBatch(
 // liveLanguageMenu is the live captions' transcription dropdown: the speech
 // recognition model and the spoken language (with Off before a recording),
 // matching playback's transcription menu.
-func (a *App) liveLanguageMenu(c *ui.Context, t *ui.Theme) {
+func (a *App) liveLanguageMenu(t *ui.Theme) {
 	if !a.modelLoaded {
 		a.loadModels()
 	}
@@ -462,7 +482,7 @@ func (a *App) liveLanguageMenu(c *ui.Context, t *ui.Theme) {
 	if a.liveOff {
 		current = a.tr("Off")
 	}
-	btn := kit.IconButton(c, t, iconWaveform, a.tr("Spoken language"), nil).
+	btn := kit.IconButton(t, iconWaveform, a.tr("Spoken language"), nil).
 		Tooltip(a.tr("Spoken language") + " · " + current)
 	// Before a recording, Off leaves the live captions out of it; choosing a
 	// language puts them back.
@@ -471,21 +491,25 @@ func (a *App) liveLanguageMenu(c *ui.Context, t *ui.Theme) {
 		a.asrModelSubmenu(mn, t)
 		mn.Submenu(a.tr("Language"), func(sub *ui.Menu) {
 			if offered {
-				if kit.MenuChoice(sub, t, a.tr("Off"), a.liveOff).Chosen() {
+				kit.MenuChoice(sub, t, a.tr("Off"), a.liveOff).OnClick(func() {
+					defer kit.Changed()
+
 					a.setLive(false)
-				}
+				})
 				sub.Separator()
 			}
 			cur := langCode(a.defaultLanguage)
 			for i, name := range names {
-				if kit.MenuChoice(sub, t, name, codes[i] == cur && !(offered && a.liveOff)).Chosen() {
+				kit.MenuChoice(sub, t, name, codes[i] == cur && !(offered && a.liveOff)).OnClick(func() {
+					defer kit.Changed()
+
 					if offered && a.liveOff {
 						a.setLive(true)
 					}
 					if codes[i] != cur {
 						a.setDefaultLanguage(codes[i], nil)
 					}
-				}
+				})
 			}
 		})
 	})
@@ -494,7 +518,7 @@ func (a *App) liveLanguageMenu(c *ui.Context, t *ui.Theme) {
 // liveTargetMenu is the live captions' translation dropdown: the translator
 // model and the language final lines are translated into (Off keeping only the
 // original), matching playback's translation menu.
-func (a *App) liveTargetMenu(c *ui.Context, t *ui.Theme) {
+func (a *App) liveTargetMenu(t *ui.Theme) {
 	p := pal(t)
 	current := a.tr("Off")
 	for _, l := range langs {
@@ -502,10 +526,10 @@ func (a *App) liveTargetMenu(c *ui.Context, t *ui.Theme) {
 			current = l.name
 		}
 	}
-	btn := kit.IconButton(c, t, iconLanguages, a.tr("Translate into"), nil).
+	btn := kit.IconButton(t, iconLanguages, a.tr("Translate into"), nil).
 		Tooltip(a.tr("Translate into") + " · " + current)
 	if a.liveTranslate {
-		btn.TextColor(p.Accent)
+		btn.Style(s.TextColor(p.Accent))
 	}
 	kit.MenuButton(btn, t, func(mn *ui.Menu) {
 		if !a.loadedTrans {
@@ -517,21 +541,29 @@ func (a *App) liveTargetMenu(c *ui.Context, t *ui.Theme) {
 			}
 		})
 		mn.Submenu(a.tr("Language"), func(sub *ui.Menu) {
-			if kit.MenuChoice(sub, t, a.tr("Off"), !a.liveTranslate).Chosen() && a.liveTranslate {
-				a.liveTranslate = false
-				a.restartLiveTranslation()
-			}
-			sub.Separator()
-			for _, l := range langs {
-				if kit.MenuChoice(sub, t, l.name, a.liveTranslate && l.code == a.trLang).Chosen() &&
-					!(a.liveTranslate && l.code == a.trLang) {
-					a.trLang, a.liveTranslate = l.code, true
+			kit.MenuChoice(sub, t, a.tr("Off"), !a.liveTranslate).OnClick(func() {
+				defer kit.Changed()
+				if a.liveTranslate {
+					a.liveTranslate = false
 					a.restartLiveTranslation()
 				}
+			})
+			sub.Separator()
+			for _, l := range langs {
+				kit.MenuChoice(sub, t, l.name, a.liveTranslate && l.code == a.trLang).OnClick(func() {
+					defer kit.Changed()
+					if !(a.liveTranslate && l.code == a.trLang) {
+						a.trLang, a.liveTranslate = l.code, true
+						a.restartLiveTranslation()
+					}
+				})
 			}
 		})
 	})
 	if len(a.liveTransBusy) > 0 {
-		spinner(c, t, a.tr("Translating"), 12)
+		spinner(t, a.tr("Translating"), 12)
 	}
 }
+
+// liveScroll is where the live captions are scrolled to.
+func (a *App) liveScroll() *ui.ScrollState { return kit.ScrollFor(a, "live") }

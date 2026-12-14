@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/capture"
@@ -125,19 +126,19 @@ func (a *App) loadSourceThumbs(force bool) {
 
 // sourcePickerDialog renders the standalone popup modal with live visual
 // thumbnails of available screens and windows.
-func (a *App) sourcePickerDialog(c *ui.Context, t *ui.Theme) {
+func (a *App) sourcePickerDialog(t *ui.Theme) {
 	if !a.sourcePickerOpen {
 		if a.sourceThumbCancel != nil || len(a.sourceThumbs) > 0 {
 			a.stopSourceThumbs()
 		}
 		return
 	}
-	if c.Shortcut(0, ui.KeyEscape) {
+	if kit.Shortcut(0, ui.KeyEscape, "source-picker-escape") {
 		a.closeSourcePicker()
 		return
 	}
 	p := pal(t)
-	winW, _ := c.Size()
+	winW, _ := winSize()
 	modalW := min(max(winW-64, 480), 860)
 	cols := 3
 	if modalW < 660 {
@@ -155,38 +156,42 @@ func (a *App) sourcePickerDialog(c *ui.Context, t *ui.Theme) {
 
 	sources := a.pickerSources(a.sourcePickerMode)
 
-	a.modal(c, t, &a.sourcePickerOpen, modalW, func() {
+	a.modal(t, &a.sourcePickerOpen, modalW, func() {
 		// Header row: title/subtitle on left, mode switcher + refresh + close on right.
-		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Start).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, title).FontSize(17).FontWeight(600).LetterSpacing(-0.2).TextColor(p.Label)
-				ui.Text(c, subtitle).FontSize(12).TextColor(p.Label3)
+		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Start)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Text(title).Style(s.FontSize(17), s.FontWeight(600), s.LetterSpacing(-0.2), s.TextColor(p.Label))
+				ui.Text(subtitle).Style(s.FontSize(12), s.TextColor(p.Label3))
 			})
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
-				a.sourcePickerTab(c, t, "screen", barScreen.outline, a.tr("Screen"))
-				a.sourcePickerTab(c, t, "window", barWindow.outline, a.tr("Window"))
-				refreshBtn := kit.Button(c.Key("source-picker-refresh"), t, kit.Secondary, iconRefresh, a.tr("Refresh"), false)
-				if refreshBtn.Clicked() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				a.sourcePickerTab(t, "screen", barScreen.outline, a.tr("Screen"))
+				a.sourcePickerTab(t, "window", barWindow.outline, a.tr("Window"))
+				refreshBtn := kit.Button(t, kit.Secondary, iconRefresh, a.tr("Refresh"), false)
+				refreshBtn.OnClick(func() {
+					defer kit.Changed()
+
 					a.refreshSources(true)
 					a.loadSourceThumbs(true)
-				}
-				closeBtn := kit.ButtonShell(c.Key("source-picker-close"), a.tr("Close")).Size(28, 28).Background(p.Fill).TextColor(p.Label2)
-				closeBtn.Children(func() { ui.Icon(c, iconClose).FontSize(13) })
-				if closeBtn.Clicked() {
+				})
+				closeBtn := kit.ButtonShell(a.tr("Close")).Style(s.Width(28), s.Height(28)).Style(s.Background(p.Fill)).Style(s.TextColor(p.Label2))
+				closeBtn.Children(func() { ui.Icon(iconClose).Style(s.FontSize(13)) })
+				closeBtn.OnClick(func() {
+					defer kit.Changed()
+
 					a.closeSourcePicker()
-				}
+				})
 			})
 		})
 
 		// Thumbnail grid body.
 		if len(sources) == 0 {
-			ui.Column(c).FillWidth().Height(220).Center().Gap(8).Radius(kit.RadiusCard).Background(p.Fill).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Height(220), s.Align(s.Center), s.Justify(s.Center), s.Gap(8), s.Radius(kit.RadiusCard), s.Background(p.Fill)).Children(func() {
 				ic := barScreen.outline
 				if a.sourcePickerMode == "window" {
 					ic = barWindow.outline
 				}
-				ui.Icon(c, ic).FontSize(28).TextColor(p.Label3)
-				ui.Text(c, emptyText).FontSize(13).TextColor(p.Label2)
+				ui.Icon(ic).Style(s.FontSize(28), s.TextColor(p.Label3))
+				ui.Text(emptyText).Style(s.FontSize(13), s.TextColor(p.Label2))
 			})
 			return
 		}
@@ -196,17 +201,17 @@ func (a *App) sourcePickerDialog(c *ui.Context, t *ui.Theme) {
 			thumbH = 160
 		}
 
-		ui.Scroll(c).FillWidth().MaxHeight(460).ScrollbarStyle(kit.PopupScrollbar).Children(func() {
-			ui.Column(c).FillWidth().Gap(12).Padding(2, 16, 4, 2).Children(func() {
+		kit.ScrollView("source_picker/1").Style(s.Width(s.Fill), s.MaxHeight(460)).ScrollbarStyle(kit.PopupScrollbar).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(12), s.Padding(2, 16, 4, 2)).Children(func() {
 				for rowStart := 0; rowStart < len(sources); rowStart += cols {
-					ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Stretch).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Stretch)).Children(func() {
 						for col := 0; col < cols; col++ {
 							idx := rowStart + col
 							if idx >= len(sources) {
-								ui.Box(c).Grow(1).MinWidth(0)
+								ui.Box().Style(s.Grow(1), s.MinWidth(0))
 								continue
 							}
-							a.sourcePickerCard(c, t, sources[idx], thumbH)
+							a.sourcePickerCard(t, sources[idx], thumbH)
 						}
 					})
 				}
@@ -215,43 +220,43 @@ func (a *App) sourcePickerDialog(c *ui.Context, t *ui.Theme) {
 	})
 }
 
-func (a *App) sourcePickerTab(c *ui.Context, t *ui.Theme, mode string, icon *ui.SVG, label string) {
+func (a *App) sourcePickerTab(t *ui.Theme, mode string, icon *ui.SVG, label string) {
 	p := pal(t)
 	active := a.sourcePickerMode == mode
-	b := kit.ButtonShell(c.Key("picker-tab-"+mode), label).Height(28).Padding(0, 10).Radius(8).Cursor(ui.CursorPointer)
+	b := kit.ButtonShell(label).Style(s.Height(28)).Style(s.Padding(0, 10)).Style(s.Radius(8)).Style(s.Cursor(s.CursorPointer))
 	ink := p.Label2
+	hoverInk := ink
 	if active {
-		b.Background(p.AccentSoft).Border(1, p.Accent)
+		b.Style(s.Background(p.AccentSoft), s.BorderWidth(1), s.BorderColor(p.Accent))
 		ink = p.AccentInk
 	} else {
-		b.Background(p.Fill).Border(1, p.Separator2)
-		if b.Hovered() {
-			b.Background(p.Hover)
-			ink = p.Label
-		}
+		b.Group().Style(s.Background(p.Fill), s.BorderWidth(1), s.BorderColor(p.Separator2), s.Hover(s.Background(p.Hover)))
+		hoverInk = p.Label
 	}
 	b.Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon).FontSize(14).TextColor(ink).Shrink(0)
-			ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(ink).SingleLine()
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Icon(icon).Style(s.FontSize(14), s.TextColor(ink), s.GroupHover(s.TextColor(hoverInk)), s.NoShrink(true))
+			ui.Text(label).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(ink), s.GroupHover(s.TextColor(hoverInk)), s.SingleLine(true))
 		})
 	})
-	if b.Clicked() && !active {
-		a.sourcePickerMode = mode
-		a.refreshSources(false)
-		a.loadSourceThumbs(false)
-	}
+	b.OnClick(func() {
+		defer kit.Changed()
+		if !active {
+			a.sourcePickerMode = mode
+			a.refreshSources(false)
+			a.loadSourceThumbs(false)
+		}
+	})
 }
 
-func (a *App) sourcePickerCard(c *ui.Context, t *ui.Theme, src capture.Source, thumbH float32) {
+func (a *App) sourcePickerCard(t *ui.Theme, src capture.Source, thumbH float32) {
 	p := pal(t)
 	selected := src.ID == a.sourceID
 	thumb := a.sourceThumbs[src.ID]
 	loading := a.sourceThumbLoading[src.ID]
 
-	card := ui.Column(c.Key("src-card-"+src.ID)).
-		Grow(1).MinWidth(0).Padding(8).Gap(8).Radius(12).
-		Label(src.Name).Role(ui.RoleButton).Cursor(ui.CursorPointer)
+	card := ui.Column().Key("src-card-"+src.ID).
+		Style(s.Grow(1), s.MinWidth(0), s.Padding(8), s.Gap(8), s.Radius(12), s.Cursor(s.CursorPointer)).Label(src.Name).Role(ui.RoleButton)
 
 	bg := p.Fill
 	border := p.Separator2
@@ -260,44 +265,43 @@ func (a *App) sourcePickerCard(c *ui.Context, t *ui.Theme, src capture.Source, t
 		bg = p.AccentSoft
 		border = p.Accent
 		borderW = 2
-	} else if card.Hovered() {
-		bg = p.Hover
-		border = p.Label3
 	}
-	card.Background(bg).Border(borderW, border)
+	card.Style(s.Background(bg), s.BorderWidth(borderW), s.BorderColor(border))
+	if !selected {
+		card.Style(s.Hover(s.Background(p.Hover), s.BorderColor(p.Label3)))
+	}
 
 	card.Children(func() {
 		// 16:9 thumbnail preview box.
-		ui.Column(c).FillWidth().Height(thumbH).Radius(8).Clip().Background(p.Media).Center().Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(thumbH), s.Radius(8), s.Overflow(s.Clip), s.Background(p.Media), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			if thumb != nil {
-				ui.Image(c, thumb).Fill().Fit(ui.Contain).Label(src.Name)
+				ui.Image(thumb).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill)).Label(src.Name)
 			} else {
-				ui.Column(c).FillWidth().FillHeight().Center().Gap(6).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
 					if loading {
-						spinner(c, t, a.tr("Loading preview"), 18).TextColor(onMedia())
+						spinner(t, a.tr("Loading preview"), 18).Style(s.TextColor(onMedia()))
 					} else {
 						ic := barScreen.outline
 						if src.Kind == "window" {
 							ic = barWindow.outline
 						}
-						ui.Icon(c, ic).FontSize(26).TextColor(onMedia()).Opacity(0.6)
+						ui.Icon(ic).Style(s.FontSize(26), s.TextColor(onMedia()), s.Opacity(0.6))
 					}
 					if src.Detail != "" {
-						ui.Text(c, src.Detail).FontSize(11).TextColor(onMedia()).Opacity(0.6).SingleLine()
+						ui.Text(src.Detail).Style(s.FontSize(11), s.TextColor(onMedia()), s.Opacity(0.6), s.SingleLine(true))
 					}
 				})
 			}
 			if selected {
-				ui.Row(c).Attach(ui.AnchorTopRight, ui.AnchorTopRight).Top(6).Right(6).
-					Padding(2, 7).Radius(99).Background(p.Accent).AlignItems(ui.Center).
+				ui.Row().Style(s.Attach(s.AnchorTopRight, s.AnchorTopRight), s.Top(6), s.Right(6), s.Padding(2, 7), s.Radius(99), s.Background(p.Accent), s.Align(s.Center)).
 					Children(func() {
-						ui.Text(c, a.tr("Selected")).FontSize(10).FontWeight(600).TextColor(onMedia()).SingleLine()
+						ui.Text(a.tr("Selected")).Style(s.FontSize(10), s.FontWeight(600), s.TextColor(onMedia()), s.SingleLine(true))
 					})
 			}
 		})
 
 		// Caption row: small source icon + title + optional resolution.
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Padding(0, 2).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Padding(0, 2)).Children(func() {
 			ic := barScreen.outline
 			if src.Kind == "window" {
 				ic = barWindow.outline
@@ -306,20 +310,22 @@ func (a *App) sourcePickerCard(c *ui.Context, t *ui.Theme, src capture.Source, t
 			if selected {
 				iconColor = p.Accent
 			}
-			ui.Icon(c, ic).FontSize(16).TextColor(iconColor).Shrink(0)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-				ui.Text(c, src.Name).FontSize(12.5).FontWeight(500).TextColor(p.Label).SingleLine()
+			ui.Icon(ic).Style(s.FontSize(16), s.TextColor(iconColor), s.NoShrink(true))
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+				ui.Text(src.Name).Style(s.FontSize(12.5), s.FontWeight(500), s.TextColor(p.Label), s.SingleLine(true))
 				if src.Detail != "" {
-					ui.Text(c, src.Detail).FontSize(11).TextColor(p.Label3).SingleLine()
+					ui.Text(src.Detail).Style(s.FontSize(11), s.TextColor(p.Label3), s.SingleLine(true))
 				}
 			})
 		})
 	})
 
-	if card.Clicked() {
+	card.OnClick(func() {
+		defer kit.Changed()
+
 		if src.ID != a.sourceID {
 			a.chooseSource(src.ID)
 		}
 		a.closeSourcePicker()
-	}
+	})
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/native/kit"
@@ -44,49 +45,50 @@ func moduleVersion(path string) string {
 // aboutSettings is the About page: the app's icon, name and version, what
 // this build runs on, and what Ottr is made with, a row each with its
 // license and a link to it.
-func (a *App) aboutSettings(c *ui.Context, t *ui.Theme) {
+func (a *App) aboutSettings(t *ui.Theme) {
 	p := pal(t)
 	version := appVersion()
 	versionText := a.trf("Version %s", version)
 	if version == "" {
 		versionText = a.tr("Development build")
 	}
-	kit.Group(c, t, func() {
-		ui.Row(c).FillWidth().Padding(16, 16).Gap(16).AlignItems(ui.Center).Children(func() {
+	kit.Group(t, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(16, 16), s.Gap(16), s.Align(s.Center)).Children(func() {
 			if appIconBitmap != nil {
-				ui.Image(c, appIconBitmap).Size(64, 64).Shrink(0).Label("Ottr")
+				ui.Image(appIconBitmap).Style(s.Width(64), s.Height(64), s.NoShrink(true)).Label("Ottr")
 			}
-			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-				ui.Text(c, "Ottr").FontSize(kit.TextXL).FontWeight(600).TextColor(p.Label)
-				ui.Text(c, versionText).FontSize(kit.TextBase).TextColor(p.Label2).Selectable()
-				ui.Text(c, a.tr("A local-first screen recorder with live and offline transcription, translation and summaries.")).
-					FontSize(kit.TextBase).TextColor(p.Label3)
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+				ui.Text("Ottr").Style(s.FontSize(kit.TextXL), s.FontWeight(600), s.TextColor(p.Label))
+				ui.Text(versionText).Style(s.FontSize(kit.TextBase), s.TextColor(p.Label2)).Selectable()
+				ui.Text(a.tr("A local-first screen recorder with live and offline transcription, translation and summaries.")).
+					Style(s.FontSize(kit.TextBase), s.TextColor(p.Label3))
 			})
 		})
-		kit.GroupRow(c, t, false, a.tr("This computer"), "", func() {
-			mono(ui.Text(c, runtime.GOOS+"/"+runtime.GOARCH+" · "+runtime.Version())).FontSize(kit.TextSM).
-				TextColor(p.Label2).Selectable()
+		kit.GroupRow(t, false, a.tr("This computer"), "", func() {
+			mono(ui.Text(runtime.GOOS+"/"+runtime.GOARCH+" · "+runtime.Version())).Style(s.FontSize(kit.TextSM), s.TextColor(p.Label2)).Selectable()
 		})
 		if a.CheckUpdates != nil {
-			kit.GroupRow(c, t, false, a.tr("Software updates"), a.tr("Checks GitHub Releases for signed updates automatically."), func() {
-				if kit.Button(c.Key("check-updates"), t, kit.Secondary, nil, a.tr("Check for Updates"), false).Clicked() {
+			kit.GroupRow(t, false, a.tr("Software updates"), a.tr("Checks GitHub Releases for signed updates automatically."), func() {
+				kit.Button(t, kit.Secondary, nil, a.tr("Check for Updates"), false).OnClick(func() {
+					defer kit.Changed()
+
 					a.CheckUpdates()
-				}
+				})
 			})
 		}
 	})
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		kit.Label(c, t, a.tr("Made with"))
-		kit.Group(c, t, func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		kit.Label(t, a.tr("Made with"))
+		kit.Group(t, func() {
 			for i, credit := range credits {
 				name := credit.name
 				if v := moduleVersion(credit.module); credit.module != "" && v != "" {
 					name += " " + v
 				}
-				kit.GroupRow(c.Key(credit.name), t, i == 0, name, a.tr(credit.what), func() {
-					ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-						mono(ui.Text(c, credit.license)).FontSize(kit.TextSM).TextColor(p.Label3)
-						ui.Link(c, a.tr("Website"), credit.url).FontSize(kit.TextBase).TextColor(p.Label2).Underline().
+				kit.GroupRow(t, i == 0, name, a.tr(credit.what), func() {
+					ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+						mono(ui.Text(credit.license)).Style(s.FontSize(kit.TextSM), s.TextColor(p.Label3))
+						ui.Link(a.tr("Website"), credit.url).Style(s.FontSize(kit.TextBase), s.TextColor(p.Label2), s.Underline(true)).
 							Label(a.trf("%s website", credit.name))
 					})
 				})

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/native/kit"
@@ -503,14 +504,14 @@ func (a *App) exportLogs() {
 // logsSettings is the Settings › Performance & logs page: the top-bar
 // performance monitor switch, log count and actions (Report issue, Export,
 // Clear, Open folder), and the scrollable monospace list of recorded entries.
-func (a *App) logsSettings(c *ui.Context, t *ui.Theme) {
+func (a *App) logsSettings(t *ui.Theme) {
 	p := pal(t)
 	entries := a.logs().Entries()
-	kit.Group(c, t, func() {
+	kit.Group(t, func() {
 		on := a.perfMonitor
-		kit.GroupRow(c, t, true, a.tr("Performance monitor"),
+		kit.GroupRow(t, true, a.tr("Performance monitor"),
 			a.tr("Show CPU and memory usage beside the logo in the top bar, and record click events and resource usage."), func() {
-				kit.Switch(c, t, &on, a.tr("Show performance monitor"))
+				kit.Switch(t, &on, a.tr("Show performance monitor"))
 			})
 		if on != a.perfMonitor {
 			a.setPerfMonitor(on)
@@ -520,52 +521,61 @@ func (a *App) logsSettings(c *ui.Context, t *ui.Theme) {
 			countText = a.tr("1 entry")
 		}
 		hint := a.tr("Logs rotate daily and record errors, events and runtime messages.")
-		kit.GroupRow(c, t, false, countText, hint, func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				if kit.Button(c, t, kit.Secondary, iconShare, a.tr("Report issue"), false).
-					Tooltip(a.tr("Open a pre-filled GitHub issue with recent logs")).Clicked() {
+		kit.GroupRow(t, false, countText, hint, func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				kit.Button(t, kit.Secondary, iconShare, a.tr("Report issue"), false).
+					Tooltip(a.tr("Open a pre-filled GitHub issue with recent logs")).OnClick(func() {
+					defer kit.Changed()
+
 					a.reportGitHubIssue()
-				}
-				exp := kit.Button(c, t, kit.Secondary, iconDownload, a.tr("Export"), false).
+				})
+				exp := kit.Button(t, kit.Secondary, iconDownload, a.tr("Export"), false).
 					Label(a.tr("Export logs")).Disabled(len(entries) == 0)
-				if exp.Clicked() && len(entries) > 0 {
-					a.exportLogs()
-				}
-				clr := kit.Button(c, t, kit.Secondary, iconTrash, a.tr("Clear"), false).
+				exp.OnClick(func() {
+					defer kit.Changed()
+					if len(entries) > 0 {
+						a.exportLogs()
+					}
+				})
+				clr := kit.Button(t, kit.Secondary, iconTrash, a.tr("Clear"), false).
 					Label(a.tr("Clear logs")).Disabled(len(entries) == 0)
-				if clr.Clicked() && len(entries) > 0 {
-					a.logs().Clear()
-				}
+				clr.OnClick(func() {
+					defer kit.Changed()
+					if len(entries) > 0 {
+						a.logs().Clear()
+					}
+				})
 			})
 		})
 		if dir := a.logs().Dir(); dir != "" {
-			ui.Row(c).FillWidth().Padding(10, 16).Gap(10).AlignItems(ui.Center).Background(p.Grouped).
-				BorderWidth(1, 0, 0, 0).BorderColor(p.Separator).Children(func() {
-				ui.Icon(c, iconFolderOpen).FontSize(16).TextColor(p.Label2)
-				mono(ui.Text(c, displayPath(dir))).FontSize(12).TextColor(p.Label2).SingleLine().Grow(1).MinWidth(0).
+			ui.Row().Style(style.Width(style.Fill), style.Padding(10, 16), style.Gap(10), style.Align(style.Center), style.Background(p.Grouped), style.BorderColor(p.Separator), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+				ui.Icon(iconFolderOpen).Style(style.FontSize(16), style.TextColor(p.Label2))
+				mono(ui.Text(displayPath(dir))).Style(style.FontSize(12), style.TextColor(p.Label2), style.SingleLine(true), style.Grow(1), style.MinWidth(0)).
 					Tooltip(dir)
-				if kit.Button(c, t, kit.Ghost, nil, a.tr("Open folder"), false).
-					Tooltip(a.tr("Open the folder logs are stored in")).Clicked() {
+				kit.Button(t, kit.Ghost, nil, a.tr("Open folder"), false).
+					Tooltip(a.tr("Open the folder logs are stored in")).OnClick(func() {
+					defer kit.Changed()
+
 					mygo.Shell.OpenPath(dir)
-				}
+				})
 			})
 		}
 	})
 
-	kit.Group(c, t, func() {
+	kit.Group(t, func() {
 		if len(entries) == 0 {
-			ui.Column(c).FillWidth().Padding(28, 16).Center().Gap(4).Children(func() {
-				ui.Text(c, a.tr("No logs yet")).FontSize(kit.TextBase).FontWeight(500).TextColor(p.Label2)
-				ui.Text(c, a.tr("Events and runtime logs will appear here.")).FontSize(kit.TextSM).TextColor(p.Label3)
+			ui.Column().Style(style.Width(style.Fill), style.Padding(28, 16), style.Align(style.Center), style.Justify(style.Center), style.Gap(4)).Children(func() {
+				ui.Text(a.tr("No logs yet")).Style(style.FontSize(kit.TextBase), style.FontWeight(500), style.TextColor(p.Label2))
+				ui.Text(a.tr("Events and runtime logs will appear here.")).Style(style.FontSize(kit.TextSM), style.TextColor(p.Label3))
 			})
 			return
 		}
-		ui.Column(c).FillWidth().Padding(10, 14).Gap(4).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(10, 14), style.Gap(4)).Children(func() {
 			// Newest first so recent errors, clicks and samples are immediately visible.
 			for i := len(entries) - 1; i >= 0; i-- {
 				e := entries[i]
-				ui.Row(c.Key(i)).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
-					mono(ui.Text(c, e.At.Format("15:04:05.000"))).FontSize(11).TextColor(p.Label3).Shrink(0)
+				ui.Row().Key(i).Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Start)).Children(func() {
+					mono(ui.Text(e.At.Format("15:04:05.000"))).Style(style.FontSize(11), style.TextColor(p.Label3), style.NoShrink(true))
 					tagColor := p.Label2
 					switch e.Category {
 					case "error":
@@ -575,8 +585,8 @@ func (a *App) logsSettings(c *ui.Context, t *ui.Theme) {
 					case "perf":
 						tagColor = p.GreenInk
 					}
-					mono(ui.Text(c, "["+e.Category+"]")).FontSize(11).TextColor(tagColor).Shrink(0)
-					mono(ui.Text(c, e.Message)).FontSize(11).TextColor(p.Label).Grow(1).MinWidth(0).Selectable()
+					mono(ui.Text("["+e.Category+"]")).Style(style.FontSize(11), style.TextColor(tagColor), style.NoShrink(true))
+					mono(ui.Text(e.Message)).Style(style.FontSize(11), style.TextColor(p.Label), style.Grow(1), style.MinWidth(0)).Selectable()
 				})
 			}
 		})

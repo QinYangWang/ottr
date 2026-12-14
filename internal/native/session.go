@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/asr"
@@ -23,21 +24,21 @@ const (
 	tabSummary    = 1
 )
 
-func (a *App) sessionPage(c *ui.Context, t *ui.Theme, m library.Media) {
+func (a *App) sessionPage(t *ui.Theme, m library.Media) {
 	p := pal(t)
-	width, _ := c.Size()
+	width, _ := winSize()
 	layout := layoutOf(width)
 	if m.SummaryStatus == "done" && !a.sumLoaded && !a.sumLoading {
 		a.loadSummary() // the chapters under the player come from it
 	}
 	// The player's left edge is the title's, and its top the document card's.
-	inset := a.titleInset(c)
-	ui.Column(c).Grow(1).MinWidth(0).FillHeight().Background(p.Window).Children(func() {
-		a.sessionHead(c, t, m)
+	inset := a.titleInset()
+	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Background(p.Window)).Children(func() {
+		a.sessionHead(t, m)
 		if layout == "narrow" {
-			ui.Column(c).Shrink(0).Padding(4, 16, 12, inset).Gap(12).Children(func() { a.playerStage(c, t, m) })
-			ui.Column(c).Grow(1).MinHeight(0).BorderWidth(1, 0, 0, 0).BorderColor(p.Separator).Children(func() {
-				a.docPanel(c, t, m)
+			ui.Column().Style(style.NoShrink(true), style.Padding(4, 16, 12, inset), style.Gap(12)).Children(func() { a.playerStage(t, m) })
+			ui.Column().Style(style.Grow(1), style.MinHeight(0), style.BorderColor(p.Separator), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+				a.docPanel(t, m)
 			})
 			return
 		}
@@ -45,14 +46,13 @@ func (a *App) sessionPage(c *ui.Context, t *ui.Theme, m library.Media) {
 		if layout == "mid" {
 			panel = docWidthMid
 		}
-		ui.Row(c).Grow(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Padding(docPanelTop, 24, 14, inset).Gap(14).Children(func() {
-				a.playerStage(c, t, m)
-				a.waveformTimeline(c, t, m)
+		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Padding(docPanelTop, 24, 14, inset), style.Gap(14)).Children(func() {
+				a.playerStage(t, m)
+				a.waveformTimeline(t, m)
 			})
-			ui.Column(c).Width(panel).Shrink(0).FillHeight().MinWidth(0).Padding(docPanelTop, toolbarRightIcon(c), 14, 0).Children(func() {
-				ui.Column(c).Label(a.tr("Transcript and summary")).Fill().MinHeight(0).Radius(kit.RadiusPanel).
-					Border(1, p.Separator).Background(pal(t).Cell).Clip().Children(func() { a.docPanel(c, t, m) })
+			ui.Column().Style(style.Width(panel), style.NoShrink(true), style.Height(style.Fill), style.MinWidth(0), style.Padding(docPanelTop, toolbarRightIcon(), 14, 0)).Children(func() {
+				ui.Column().Label(a.tr("Transcript and summary")).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0), style.Radius(kit.RadiusPanel), style.BorderWidth(1), style.BorderColor(p.Separator), style.Background(pal(t).Cell), style.Overflow(style.Clip)).Children(func() { a.docPanel(t, m) })
 			})
 		})
 	})
@@ -64,102 +64,102 @@ const docPanelTop = 4
 
 // sessionHead is the item page's toolbar: the title (edited in place), and
 // what to do with the file — show it, export, delete — then close.
-func (a *App) sessionHead(c *ui.Context, t *ui.Theme, m library.Media) {
-	a.toolbar(c, t, func() {
-		a.sessionTitle(c, t, m)
+func (a *App) sessionHead(t *ui.Theme, m library.Media) {
+	a.toolbar(t, func() {
+		a.sessionTitle(t, m)
 	}, func() {
-		kit.IconButton(c, t, iconFolderOpen, a.tr("Show the file in its folder"), func() {
+		kit.IconButton(t, iconFolderOpen, a.tr("Show the file in its folder"), func() {
 			mygo.Shell.ShowItemInFolder(m.Path)
 		})
 		if len(a.segs) > 0 {
-			kit.IconButton(c, t, iconShare, a.tr("Export"), func() { a.openExport(m) })
+			kit.IconButton(t, iconShare, a.tr("Export"), func() { a.openExport(m) })
 		}
 		// Deleting under a running transcription would leave it writing to a
 		// record that is gone.
 		if m.TranscriptStatus != "pending" {
-			del := kit.DeleteButton(c, t, iconTrash, a.tr("Delete this media from the library"), func() { a.askDelete(m.ID) })
-			del.TextColor(pal(t).Red)
+			del := kit.DeleteButton(t, iconTrash, a.tr("Delete this media from the library"), func() { a.askDelete(m.ID) })
+			del.Style(style.TextColor(pal(t).Red))
 		}
-		kit.IconButton(c, t, iconCloseCircle, a.tr("Close"), a.closeDetail)
+		kit.IconButton(t, iconCloseCircle, a.tr("Close"), a.closeDetail)
 	})
 }
 
 // sessionTitle is the media name, edited in place.
-func (a *App) sessionTitle(c *ui.Context, t *ui.Theme, m library.Media) {
-	a.editable(c, t, "title-"+strconv.FormatInt(m.ID, 10), a.tr("Rename"), m.Name, 15, 700, pal(t).Label,
+func (a *App) sessionTitle(t *ui.Theme, m library.Media) {
+	a.editable(t, "title-"+strconv.FormatInt(m.ID, 10), a.tr("Rename"), m.Name, 15, 700, pal(t).Label,
 		func(name string) { a.saveRename(m.ID, name) })
 }
 
 // playerStage presents the media with MyGo's in-window player.
-func (a *App) playerStage(c *ui.Context, t *ui.Theme, m library.Media) {
-	a.nativePlayerStage(c, t, m)
+func (a *App) playerStage(t *ui.Theme, m library.Media) {
+	a.nativePlayerStage(t, m)
 }
 
 // ---------------------------------------------------------- document panel
 
 // docPanel is the right pane of a media's page: its tabs with search, export
 // and the settings menu across the top, and the chosen tab below.
-func (a *App) docPanel(c *ui.Context, t *ui.Theme, m library.Media) {
+func (a *App) docPanel(t *ui.Theme, m library.Media) {
 	p := pal(t)
-	width, _ := c.Size()
+	width, _ := winSize()
 	gap, pad := float32(20), float32(20)
 	if layoutOf(width) == "mid" {
 		gap, pad = 16, 16
 	}
-	ui.Column(c).Fill().MinHeight(0).Children(func() {
-		ui.Row(c).FillWidth().Height(54).Shrink(0).Padding(0, 10, 0, pad).Gap(gap/2).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.Separator).Children(func() {
-			ui.Row(c).Grow(1).MinWidth(0).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Height(54), style.NoShrink(true), style.Padding(0, 10, 0, pad), style.Gap(gap/2), style.Align(style.Center), style.BorderColor(p.Separator), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Row().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 				tabs := []int{tabTranscript, tabSummary}
 				chosen := 0
 				if a.tab == tabSummary {
 					chosen = 1
 				}
-				if i := kit.Segmented(c, t, []string{a.tr("Transcript"), a.tr("Summary")}, chosen, true); i >= 0 {
+				if i := kit.Segmented(t, []string{a.tr("Transcript"), a.tr("Summary")}, chosen, true); i >= 0 {
 					a.tab = tabs[i]
 				}
 			})
 			// Search and export always show, disabled while there is nothing
 			// for them; then the tab's model and language dropdowns.
-			ui.Row(c).Gap(2).Shrink(0).AlignItems(ui.Center).Children(func() {
-				a.searchButton(c, t)
-				a.exportButton(c, t, m)
+			ui.Row().Style(style.Gap(2), style.NoShrink(true), style.Align(style.Center)).Children(func() {
+				a.searchButton(t)
+				a.exportButton(t, m)
 				if a.tab == tabSummary {
-					a.summaryModelMenu(c, t)
-					a.summaryLanguageMenu(c, t)
+					a.summaryModelMenu(t)
+					a.summaryLanguageMenu(t)
 				} else {
-					a.transcriptionMenu(c, t, m)
-					a.translationMenu(c, t, m)
+					a.transcriptionMenu(t, m)
+					a.translationMenu(t, m)
 				}
 			})
 		})
 		if a.segSearchOpen {
-			ui.Row(c).FillWidth().Shrink(0).Padding(8, 12).
-				BorderWidth(0, 0, 1, 0).BorderColor(p.Separator).Background(p.Grouped).Children(func() {
-				a.searchBar(c, t, a.activeSearchCount())
+			ui.Row().Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(8, 12), style.BorderColor(p.Separator), style.Background(p.Grouped), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+				a.searchBar(t, a.activeSearchCount())
 			})
 		}
 		switch a.tab {
 		case tabSummary:
-			a.summaryTab(c, t, m)
+			a.summaryTab(t, m)
 		default:
-			a.transcriptTab(c, t, m)
+			a.transcriptTab(t, m)
 		}
 	})
 }
 
 // exportButton opens the export dialog, from any tab.
-func (a *App) exportButton(c *ui.Context, t *ui.Theme, m library.Media) {
+func (a *App) exportButton(t *ui.Theme, m library.Media) {
 	label, ready := a.tr("Export the transcript"), len(a.segs) > 0
 	if a.tab == tabSummary {
 		label, ready = a.tr("Export the summary"), a.sum.ContentMarkdown != ""
 	}
-	btn := kit.IconButton(c, t, iconDownload, label, nil).Disabled(!ready)
+	btn := kit.IconButton(t, iconDownload, label, nil).Disabled(!ready)
 	if !ready {
 		btn.Tooltip(label + " · " + a.tr("Nothing to export yet"))
 		return
 	}
-	if btn.Clicked() {
+	btn.OnClick(func() {
+		defer kit.Changed()
+
 		if a.tab == tabSummary && len(a.segs) == 0 {
 			a.exportSummary(m.ID)
 			return
@@ -168,23 +168,23 @@ func (a *App) exportButton(c *ui.Context, t *ui.Theme, m library.Media) {
 		if a.tab == tabSummary {
 			a.exportKind = 2
 		}
-	}
+	})
 }
 
 // ------------------------------------------------------------- transcript
 
-func (a *App) transcriptTab(c *ui.Context, t *ui.Theme, m library.Media) {
+func (a *App) transcriptTab(t *ui.Theme, m library.Media) {
 	p := pal(t)
 	if m.TranscriptStatus == "pending" {
 		if a.job.Kind == jobs.KindTranscribe {
-			a.transcribingPanel(c, t, m)
+			a.transcribingPanel(t, m)
 			return
 		}
-		a.working(c, t, "Transcribing", "Recognizing the speech in this file on this computer.")
+		a.working(t, "Transcribing", "Recognizing the speech in this file on this computer.")
 		return
 	}
 	if m.TranscriptStatus != "done" && a.provisionalID == m.ID && len(a.provisional) > 0 {
-		a.liveTranscriptTab(c, t, m)
+		a.liveTranscriptTab(t, m)
 		return
 	}
 	if m.TranscriptStatus != "done" {
@@ -195,17 +195,17 @@ func (a *App) transcriptTab(c *ui.Context, t *ui.Theme, m library.Media) {
 		case a.trErr != "":
 			detail = a.trErr
 		}
-		a.emptyTab(c, t, "No transcript yet", detail,
+		a.emptyTab(t, "No transcript yet", detail,
 			[]action{{"Transcribe", m.HasAudio, func() { a.startTranscribe(m.ID) }}})
 		return
 	}
 	if !a.trLoaded {
 		a.loadTranscript()
-		a.working(c, t, "Loading", "Reading the transcript.")
+		a.working(t, "Loading", "Reading the transcript.")
 		return
 	}
 	if len(a.segs) == 0 {
-		a.emptyTab(c, t, "The transcript is empty",
+		a.emptyTab(t, "The transcript is empty",
 			"No speech was recognized in this file.",
 			[]action{{"Transcribe again", true, func() { a.startTranscribe(m.ID) }}})
 		return
@@ -222,26 +222,29 @@ func (a *App) transcriptTab(c *ui.Context, t *ui.Theme, m library.Media) {
 	if len(hits) > 0 {
 		current = hits[min(a.segHit, len(hits)-1)]
 	}
-	ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Padding(10, 10, 16, 10).Gap(2).Children(func() {
+	kit.ScrollView("session/1").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+		ui.Column().Style(style.Padding(10, 10, 16, 10), style.Gap(2)).Children(func() {
 			for _, seg := range a.segs {
-				a.transcriptRow(c.Key(seg.ID), t, m, seg, translated[seg.ID], seg.ID == active, seg.ID == current)
+				a.transcriptRow(t, m, seg, translated[seg.ID], seg.ID == active, seg.ID == current)
 			}
 		})
 	})
-	a.docFooter(c, t, func() {
-		again := kit.IconButton(c, t, iconRefresh, a.tr("Transcribe again"), nil).Disabled(a.recording)
-		if again.Clicked() && !a.recording {
-			a.startTranscribe(m.ID)
-		}
-		ui.Spacer(c)
-		mono(ui.Text(c, a.trf("%d lines", len(a.segs)))).FontSize(11).TextColor(p.Label3)
+	a.docFooter(t, func() {
+		again := kit.IconButton(t, iconRefresh, a.tr("Transcribe again"), nil).Disabled(a.recording)
+		again.OnClick(func() {
+			defer kit.Changed()
+			if !a.recording {
+				a.startTranscribe(m.ID)
+			}
+		})
+		ui.Spacer()
+		mono(ui.Text(a.trf("%d lines", len(a.segs)))).Style(style.FontSize(11), style.TextColor(p.Label3))
 	})
 }
 
 // docFooter is the strip at the bottom of the document panel.
-func (a *App) docFooter(c *ui.Context, t *ui.Theme, children func()) {
-	ui.Row(c).FillWidth().Height(44).Shrink(0).Padding(0, 20, 0, 12).Gap(8).AlignItems(ui.Center).Children(children)
+func (a *App) docFooter(t *ui.Theme, children func()) {
+	ui.Row().Style(style.Width(style.Fill), style.Height(44), style.NoShrink(true), style.Padding(0, 20, 0, 12), style.Gap(8), style.Align(style.Center)).Children(children)
 }
 
 // activeSegment is the line under the playhead, or -1 when nothing plays.
@@ -261,19 +264,18 @@ func (a *App) activeSegment(m library.Media) int64 {
 // transcriptRow is one line: the speaker's avatar, name and time, the text,
 // and the translation under it. The line playing gets the highlighter: an
 // amber-soft fill and a 3px amber bar.
-func (a *App) transcriptRow(c *ui.Context, t *ui.Theme, m library.Media, seg asr.Segment, translation string, active, currentHit bool) {
+func (a *App) transcriptRow(t *ui.Theme, m library.Media, seg asr.Segment, translation string, active, currentHit bool) {
 	p := pal(t)
 	at := fmtDuration(seg.StartMs)
-	row := ui.ButtonBase(c).Label(a.tr("Seek to ")+at).Tooltip(a.tr("Seek to ")+at).FillWidth().
-		Padding(9, 10, 9, 10).Radius(kit.RadiusCard).Cursor(ui.CursorPointer)
+	row := ui.ButtonBase().Label(a.tr("Seek to ")+at).Tooltip(a.tr("Seek to ")+at).Style(style.Width(style.Fill), style.Padding(9, 10, 9, 10), style.Radius(kit.RadiusCard), style.Cursor(style.CursorPointer))
 	switch {
 	case active:
-		row.Background(p.AccentSoft)
-	case row.Hovered():
-		row.Background(p.Grouped)
+		row.Style(style.Background(p.AccentSoft))
+	default:
+		row.Style(style.Hover(style.Background(p.Grouped)))
 	}
 	if currentHit || seg.ID == a.scrollToSegID {
-		row.ScrollIntoView()
+		row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 		if seg.ID == a.scrollToSegID {
 			a.scrollToSegID = 0
 		}
@@ -282,35 +284,46 @@ func (a *App) transcriptRow(c *ui.Context, t *ui.Theme, m library.Media, seg asr
 		a.seekPlayback(m, time.Duration(seg.StartMs)*time.Millisecond)
 	}
 	row.Children(func() {
-		a.lineContent(c, t, at, seg.Text, translation, active, currentHit, seek)
+		a.lineContent(t, at, seg.Text, translation, active, currentHit, seek)
 	})
 	row.OnClick(seek)
 }
 
 // lineContent is a transcript line, set like a live caption: its timestamp,
 // then the text and its translation.
-func (a *App) lineContent(c *ui.Context, t *ui.Theme, at, text, translation string, active, current bool, seek func()) {
+func (a *App) lineContent(t *ui.Theme, at, text, translation string, active, current bool, seek func()) {
 	p := pal(t)
 	seekFromText := func(el ui.Element) {
+		// A press dragged across the text selects it, and does not seek.
+		var x0, y0 float32
+		dragged := false
+		el.ObserveInput(func(in ui.InputEvent) {
+			switch in.Kind {
+			case ui.InputPointerDown:
+				x0, y0, dragged = in.X, in.Y, false
+			case ui.InputPointerUp:
+				dragged = max(in.X-x0, x0-in.X, in.Y-y0, y0-in.Y) > 3
+			}
+		})
 		el.OnClick(func() {
-			start, end := el.TextSelection()
-			if start == end {
+			if !dragged {
 				seek()
+				kit.Changed()
 			}
 		})
 	}
-	ui.Row(c).FillWidth().AlignItems(ui.Start).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).MinHeight(20).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Start)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center), style.MinHeight(20)).Children(func() {
 				ink := p.Label3
 				if active {
 					ink = p.AccentInk
 				}
-				ui.Text(c, at).FontSize(11).FontFeatures("tnum").TextColor(ink)
+				ui.Text(at).Style(style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(ink))
 			})
-			seekFromText(a.highlightedText(c, t, text, a.subtitleSize(), p.Label, current))
+			seekFromText(a.highlightedText(t, text, a.subtitleSize(), p.Label, current))
 			if translation != "" {
-				seekFromText(ui.Text(c, translation).FontSize(max(a.subtitleSize()-0.5, 10)).TextColor(p.Label3).Selectable())
+				seekFromText(ui.Text(translation).Style(style.FontSize(max(a.subtitleSize()-0.5, 10)), style.TextColor(p.Label3)).Selectable())
 			}
 		})
 	})
@@ -318,27 +331,27 @@ func (a *App) lineContent(c *ui.Context, t *ui.Theme, at, text, translation stri
 
 // highlightedText draws text with the search query marked: amber-soft with an
 // amber underline, and solid amber on the match shown.
-func (a *App) highlightedText(c *ui.Context, t *ui.Theme, text string, size float32, ink ui.Color, current bool) ui.Element {
+func (a *App) highlightedText(t *ui.Theme, text string, size float32, ink style.Color, current bool) ui.Element {
 	p := pal(t)
 	q := strings.TrimSpace(a.segQuery)
 	if !a.segSearchOpen || q == "" {
-		return ui.Text(c, text).FontSize(size).TextColor(ink).Selectable()
+		return ui.Text(text).Style(style.FontSize(size), style.TextColor(ink)).Selectable()
 	}
 	lower, lq := strings.ToLower(text), strings.ToLower(q)
 	var spans []ui.Span
 	for {
 		i := strings.Index(lower, lq)
 		if i < 0 {
-			spans = append(spans, ui.Span{Text: text, Color: ink, Size: size})
+			spans = append(spans, ui.Span{Text: text, Style: style.Of(style.TextColor(ink), style.FontSize(size))})
 			break
 		}
 		if i > 0 {
-			spans = append(spans, ui.Span{Text: text[:i], Color: ink, Size: size})
+			spans = append(spans, ui.Span{Text: text[:i], Style: style.Of(style.TextColor(ink), style.FontSize(size))})
 		}
-		hit := ui.Span{Text: text[i : i+len(lq)], Color: ink, Size: size,
-			Background: p.FindSoft}
+		hit := ui.Span{Text: text[i : i+len(lq)], Style: style.Of(style.TextColor(ink), style.FontSize(size),
+			style.Background(p.FindSoft))}
 		if current {
-			hit.Background, hit.Color = p.Find, ui.Hex("#1D1D1F")
+			hit.Style = style.Of(style.TextColor(style.Hex("#1D1D1F")), style.FontSize(size), style.Background(p.Find))
 		}
 		spans = append(spans, hit)
 		text, lower = text[i+len(lq):], lower[i+len(lq):]
@@ -346,7 +359,7 @@ func (a *App) highlightedText(c *ui.Context, t *ui.Theme, text string, size floa
 			break
 		}
 	}
-	return ui.RichText(c, spans...).Selectable()
+	return ui.Spans(spans).Selectable()
 }
 
 // searchHits are the transcript lines that contain the query, in order.
@@ -407,31 +420,33 @@ func (a *App) activeSearchCount() int {
 
 // searchButton toggles the inline search bar inside the document panel without
 // switching away from the active tab.
-func (a *App) searchButton(c *ui.Context, t *ui.Theme) {
+func (a *App) searchButton(t *ui.Theme) {
 	p := pal(t)
 	ready := len(a.segs) > 0
 	if a.tab == tabSummary {
 		ready = a.summaryHasContent()
 	}
-	btn := kit.IconButton(c, t, iconSearch, a.tr("Search the subtitles"), nil).Disabled(!ready)
+	btn := kit.IconButton(t, iconSearch, a.tr("Search the subtitles"), nil).Disabled(!ready)
 	if !ready {
 		btn.Tooltip(a.tr("Search the subtitles") + " · " + a.tr("Nothing to search yet"))
 		return
 	}
 	if a.segSearchOpen {
-		btn.Background(p.Hover).TextColor(p.Label)
+		btn.Style(style.Background(p.Hover)).Style(style.TextColor(p.Label))
 	}
-	if btn.Clicked() {
+	btn.OnClick(func() {
+		defer kit.Changed()
+
 		a.segSearchOpen = !a.segSearchOpen
 		if !a.segSearchOpen {
 			a.segQuery = ""
 		}
-	}
+	})
 }
 
 // searchBar is the docked search row inside the document panel: the field,
 // "3 of 5", up and down through the hits, and close (Esc).
-func (a *App) searchBar(c *ui.Context, t *ui.Theme, hitCount int) {
+func (a *App) searchBar(t *ui.Theme, hitCount int) {
 	p := pal(t)
 	if a.segHit >= hitCount {
 		a.segHit = 0
@@ -440,42 +455,45 @@ func (a *App) searchBar(c *ui.Context, t *ui.Theme, hitCount int) {
 	if a.tab == tabSummary {
 		placeholder = a.tr("Search the summary")
 	}
-	ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
-		ui.Row(c).Grow(1).MinWidth(0).Height(32).Padding(0, 10).Gap(8).AlignItems(ui.Center).
-			Radius(kit.RadiusButton).Border(1, p.Accent).
-			Background(p.Window).Children(func() {
-			ui.Icon(c, iconSearch).FontSize(16).TextColor(p.Label3).Shrink(0)
-			field := ui.TextInputBase(c, &a.segQuery).Label(a.tr("Search the subtitles")).
-				Placeholder(placeholder).PlaceholderColor(p.Label3).
-				Grow(1).MinWidth(0).FontSize(13).TextColor(p.Label).AutoFocus()
-			if field.Changed() {
+	ui.Row().Style(style.Width(style.Fill), style.Gap(4), style.Align(style.Center)).Children(func() {
+		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Height(32), style.Padding(0, 10), style.Gap(8), style.Align(style.Center), style.Radius(kit.RadiusButton), style.BorderWidth(1), style.BorderColor(p.Accent), style.Background(p.Window)).Children(func() {
+			ui.Icon(iconSearch).Style(style.FontSize(16), style.TextColor(p.Label3), style.NoShrink(true))
+			query, edited := kit.Value(&a.segQuery, "segment-search")
+			field := ui.TextInputBase(query)
+			field.
+				Placeholder(placeholder).Label(a.tr("Search the subtitles")).
+				Style(style.PlaceholderColor(p.Label3), style.Grow(1), style.MinWidth(0), style.FontSize(13), style.TextColor(p.Label)).AutoFocus()
+			if edited {
 				a.segHit = 0
 			}
-			if field.Shortcut(0, ui.KeyEscape) {
+			if kit.KeyOn(field.Element, 0, ui.KeyEscape, "segment-search") {
 				a.segSearchOpen, a.segQuery = false, ""
 			}
-			if field.Submitted() && hitCount > 0 {
-				a.segHit = (a.segHit + 1) % hitCount
-			}
+			field.OnSubmit(func() {
+				defer kit.Changed()
+				if hitCount > 0 {
+					a.segHit = (a.segHit + 1) % hitCount
+				}
+			})
 			if strings.TrimSpace(a.segQuery) != "" {
 				count := a.trf("%d of %d", min(a.segHit+1, hitCount), hitCount)
 				if hitCount == 0 {
 					count = a.tr("No matches")
 				}
-				mono(ui.Text(c, count)).FontSize(12).TextColor(p.Label3).SingleLine().Shrink(0)
+				mono(ui.Text(count)).Style(style.FontSize(12), style.TextColor(p.Label3), style.SingleLine(true), style.NoShrink(true))
 			}
 		})
-		kit.IconButton(c, t, iconArrowUp, a.tr("Previous match"), func() {
+		kit.IconButton(t, iconArrowUp, a.tr("Previous match"), func() {
 			if hitCount > 0 {
 				a.segHit = (a.segHit + hitCount - 1) % hitCount
 			}
 		})
-		kit.IconButton(c, t, iconArrowDown, a.tr("Next match"), func() {
+		kit.IconButton(t, iconArrowDown, a.tr("Next match"), func() {
 			if hitCount > 0 {
 				a.segHit = (a.segHit + 1) % hitCount
 			}
 		})
-		kit.IconButton(c, t, iconClose, a.tr("Close search"), func() {
+		kit.IconButton(t, iconClose, a.tr("Close search"), func() {
 			a.segSearchOpen, a.segQuery = false, ""
 		})
 	})
@@ -483,8 +501,8 @@ func (a *App) searchBar(c *ui.Context, t *ui.Theme, hitCount int) {
 
 // transcriptSearchButton is kept for the live pane: the magnifier that opens
 // the search field.
-func (a *App) transcriptSearchButton(c *ui.Context, t *ui.Theme) {
-	kit.IconButton(c, t, iconSearch, a.tr("Search the subtitles"), func() {
+func (a *App) transcriptSearchButton(t *ui.Theme) {
+	kit.IconButton(t, iconSearch, a.tr("Search the subtitles"), func() {
 		a.segSearchOpen = !a.segSearchOpen
 		if !a.segSearchOpen {
 			a.segQuery = ""
@@ -494,22 +512,22 @@ func (a *App) transcriptSearchButton(c *ui.Context, t *ui.Theme) {
 
 // ---------------------------------------------------------------- summary
 
-func (a *App) summaryTab(c *ui.Context, t *ui.Theme, m library.Media) {
+func (a *App) summaryTab(t *ui.Theme, m library.Media) {
 	p := pal(t)
 	if m.TranscriptStatus != "done" {
-		a.emptyTab(c, t, "A transcript comes first", "",
+		a.emptyTab(t, "A transcript comes first", "",
 			[]action{{"Go to Transcript", true, func() { a.tab = tabTranscript }}})
 		return
 	}
 	if m.SummaryStatus == "pending" || a.jobRunning(jobs.KindSummarize) {
-		a.working(c, t, "Summarizing", "Asking the AI model for the overview, key points and chapters.")
+		a.working(t, "Summarizing", "Asking the AI model for the overview, key points and chapters.")
 		return
 	}
 	if !a.sumLoaded {
 		if !a.sumLoading {
 			a.loadSummary()
 		}
-		a.working(c, t, "Loading", "Reading the summary.")
+		a.working(t, "Loading", "Reading the summary.")
 		return
 	}
 	if a.sum.ContentMarkdown == "" {
@@ -519,157 +537,157 @@ func (a *App) summaryTab(c *ui.Context, t *ui.Theme, m library.Media) {
 		// An AI provider writes the summary: without one, the way to choose
 		// it takes Generate's place.
 		if _, ok := a.summaryProvider(); !ok {
-			a.emptyTab(c, t, "No summary yet", "",
+			a.emptyTab(t, "No summary yet", "",
 				[]action{{"Choose an AI provider", true, func() {
 					a.settingsTab = tabTranslate
 					a.openSettings()
 				}}})
 			return
 		}
-		a.emptyTab(c, t, "No summary yet",
+		a.emptyTab(t, "No summary yet",
 			"Generate an overview, key points, action items, chapters and highlights from the transcript.",
 			[]action{{"Generate", true, func() { a.startSummary(m.ID) }}})
 		return
 	}
-	ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Padding(16, 20, 20, 20).Gap(18).Children(func() {
+	kit.ScrollView("session/2").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+		ui.Column().Style(style.Padding(16, 20, 20, 20), style.Gap(18)).Children(func() {
 			if a.sum.Overview != "" {
-				ui.Column(c).Gap(8).Children(func() {
-					kit.Label(c, t, a.tr("Overview"))
-					a.highlightedText(c, t, a.sum.Overview, 13, p.Label, false)
+				ui.Column().Style(style.Gap(8)).Children(func() {
+					kit.Label(t, a.tr("Overview"))
+					a.highlightedText(t, a.sum.Overview, 13, p.Label, false)
 				})
 			}
 			if len(a.sum.KeyPoints) > 0 {
-				ui.Column(c).Gap(8).Children(func() {
-					kit.Label(c, t, a.tr("Key points"))
+				ui.Column().Style(style.Gap(8)).Children(func() {
+					kit.Label(t, a.tr("Key points"))
 					for i, point := range a.sum.KeyPoints {
-						ui.Row(c.Key(i)).Gap(10).AlignItems(ui.Start).Children(func() {
-							mono(ui.Text(c, fmt.Sprintf("%02d", i+1))).FontSize(11).TextColor(p.Label3).Padding(2, 0, 0, 0).Shrink(0)
-							ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-								a.highlightedText(c, t, point, 13, p.Label, false)
+						ui.Row().Key(i).Style(style.Gap(10), style.Align(style.Start)).Children(func() {
+							mono(ui.Textf("%02d", i+1)).Style(style.FontSize(11), style.TextColor(p.Label3), style.Padding(2, 0, 0, 0), style.NoShrink(true))
+							ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+								a.highlightedText(t, point, 13, p.Label, false)
 							})
 						})
 					}
 				})
 			}
 			if len(a.sum.ActionItems) > 0 {
-				ui.Column(c).Gap(0).Children(func() {
-					ui.Row(c).Padding(0, 0, 8, 0).Children(func() {
-						kit.Label(c, t, a.tr("Action items")).Grow(1)
-						mono(ui.Text(c, fmt.Sprintf("%d", len(a.sum.ActionItems)))).FontSize(11).TextColor(p.Label3)
+				ui.Column().Style(style.Gap(0)).Children(func() {
+					ui.Row().Style(style.Padding(0, 0, 8, 0)).Children(func() {
+						kit.Label(t, a.tr("Action items")).Style(style.Grow(1))
+						mono(ui.Textf("%d", len(a.sum.ActionItems))).Style(style.FontSize(11), style.TextColor(p.Label3))
 					})
 					for i, item := range a.sum.ActionItems {
-						ui.Row(c.Key(i)).FillWidth().Padding(8, 0).Gap(10).AlignItems(ui.Center).
-							BorderWidth(0, 0, 1, 0).BorderColor(p.Separator).Children(func() {
-							ui.Box(c).Size(16, 16).Radius(4).Border(1, p.Separator2).Shrink(0)
-							ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-								a.highlightedText(c, t, item, 13, p.Label, false)
+						ui.Row().Key(i).Style(style.Width(style.Fill), style.Padding(8, 0), style.Gap(10), style.Align(style.Center), style.BorderColor(p.Separator), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+							ui.Box().Style(style.Width(16), style.Height(16), style.Radius(4), style.BorderWidth(1), style.BorderColor(p.Separator2), style.NoShrink(true))
+							ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+								a.highlightedText(t, item, 13, p.Label, false)
 							})
 						})
 					}
 				})
 			}
 			if len(a.sum.Chapters) > 0 {
-				ui.Column(c).Gap(2).Children(func() {
-					kit.Label(c, t, a.tr("Chapters"))
-					for i, ch := range a.sum.Chapters {
-						a.timedRow(c.Key(i), t, m, ch.StartMs, ch.Title, ch.Summary)
+				ui.Column().Style(style.Gap(2)).Children(func() {
+					kit.Label(t, a.tr("Chapters"))
+					for _, ch := range a.sum.Chapters {
+						a.timedRow(t, m, ch.StartMs, ch.Title, ch.Summary)
 					}
 				})
 			}
 			if len(a.sum.Highlights) > 0 {
-				ui.Column(c).Gap(8).Children(func() {
-					kit.Label(c, t, a.tr("Highlights"))
-					for i, h := range a.sum.Highlights {
-						a.highlight(c.Key(i), t, m, h.StartMs, h.Note)
+				ui.Column().Style(style.Gap(8)).Children(func() {
+					kit.Label(t, a.tr("Highlights"))
+					for _, h := range a.sum.Highlights {
+						a.highlight(t, m, h.StartMs, h.Note)
 					}
 				})
 			}
 		})
 	})
-	a.docFooter(c, t, func() {
-		kit.IconButton(c, t, iconRefresh, a.tr("Generate again"), func() {
+	a.docFooter(t, func() {
+		kit.IconButton(t, iconRefresh, a.tr("Generate again"), func() {
 			a.startSummary(m.ID)
 		})
-		ui.Spacer(c)
-		kit.IconButton(c, t, iconCopy, a.tr("Copy the summary"), func() {
+		ui.Spacer()
+		kit.IconButton(t, iconCopy, a.tr("Copy the summary"), func() {
 			mygo.Clipboard.WriteText(a.sum.ContentMarkdown)
 		})
 	})
 }
 
 // numbered is a key point: its mono number and the text.
-func numbered(c *ui.Context, t *ui.Theme, n, text string) {
+func numbered(t *ui.Theme, n, text string) {
 	p := pal(t)
-	ui.Row(c).Gap(10).AlignItems(ui.Start).Children(func() {
-		mono(ui.Text(c, n)).FontSize(11).TextColor(p.Label3).Padding(2, 0, 0, 0).Shrink(0)
-		ui.Text(c, text).FontSize(13).TextColor(p.Label).Grow(1).Selectable()
+	ui.Row().Style(style.Gap(10), style.Align(style.Start)).Children(func() {
+		mono(ui.Text(n)).Style(style.FontSize(11), style.TextColor(p.Label3), style.Padding(2, 0, 0, 0), style.NoShrink(true))
+		ui.Text(text).Style(style.FontSize(13), style.TextColor(p.Label), style.Grow(1)).Selectable()
 	})
 }
 
 // timedRow is a chapter: its start, which seeks the player there, beside its
 // title and what it covers.
-func (a *App) timedRow(c *ui.Context, t *ui.Theme, m library.Media, at int64, title, detail string) {
+func (a *App) timedRow(t *ui.Theme, m library.Media, at int64, title, detail string) {
 	p := pal(t)
 	clock := fmtDuration(at)
-	row := ui.ButtonBase(c).Label(a.tr("Seek to ")+clock).Tooltip(a.tr("Seek to ")+clock).FillWidth().
-		Padding(6, 8).Radius(kit.RadiusControl).Justify(ui.Start).Cursor(ui.CursorPointer)
-	if row.Hovered() {
-		row.Background(p.Grouped)
-	}
+	row := ui.ButtonBase().Label(a.tr("Seek to ")+clock).Tooltip(a.tr("Seek to ")+clock).Style(style.Width(style.Fill), style.Padding(6, 8), style.Radius(kit.RadiusControl), style.Justify(style.Start), style.Cursor(style.CursorPointer))
+	row.Style(style.Hover(style.Background(p.Grouped)))
 	row.Children(func() {
-		ui.Row(c).Gap(12).AlignItems(ui.Start).Children(func() {
-			mono(ui.Text(c, clock)).FontSize(12).TextColor(p.AccentInk).Width(44).Shrink(0)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-				ui.Text(c, title).FontSize(13).TextColor(p.Label)
+		ui.Row().Style(style.Gap(12), style.Align(style.Start)).Children(func() {
+			mono(ui.Text(clock)).Style(style.FontSize(12), style.TextColor(p.AccentInk), style.Width(44), style.NoShrink(true))
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+				ui.Text(title).Style(style.FontSize(13), style.TextColor(p.Label))
 				if detail != "" {
-					ui.Text(c, detail).FontSize(12).TextColor(p.Label3)
+					ui.Text(detail).Style(style.FontSize(12), style.TextColor(p.Label3))
 				}
 			})
 		})
 	})
-	if row.Clicked() {
+	row.OnClick(func() {
+		defer kit.Changed()
+
 		a.seekPlayback(m, time.Duration(at)*time.Millisecond)
-	}
+	})
 }
 
 // highlight is a key moment as a quote in the highlighter, its time under it
 // seeking there.
-func (a *App) highlight(c *ui.Context, t *ui.Theme, m library.Media, at int64, note string) {
+func (a *App) highlight(t *ui.Theme, m library.Media, at int64, note string) {
 	p := pal(t)
 	clock := fmtDuration(at)
-	quote := ui.ButtonBase(c).Label(a.tr("Seek to ")+clock).Tooltip(a.tr("Seek to ")+clock).FillWidth().
-		Padding(12, 14).Radius(0, kit.RadiusControl, kit.RadiusControl, 0).BorderWidth(0, 0, 0, 3).
-		BorderColor(p.Accent).Background(p.AccentSoft).Justify(ui.Start).Cursor(ui.CursorPointer)
+	quote := ui.ButtonBase().Label(a.tr("Seek to ")+clock).Tooltip(a.tr("Seek to ")+clock).Style(style.Width(style.Fill), style.Padding(12, 14), style.BorderColor(p.Accent), style.Background(p.AccentSoft), style.Justify(style.Start), style.Cursor(style.CursorPointer), style.BorderWidth(0, 0, 0, 3), style.Radius(0, kit.RadiusControl, kit.RadiusControl, 0))
 	quote.Children(func() {
-		ui.Column(c).Gap(6).Children(func() {
-			ui.Text(c, "“"+note+"”").FontSize(13).TextColor(p.Label).Selectable()
-			mono(ui.Text(c, clock)).FontSize(12).TextColor(p.AccentInk)
+		ui.Column().Style(style.Gap(6)).Children(func() {
+			ui.Text("“"+note+"”").Style(style.FontSize(13), style.TextColor(p.Label)).Selectable()
+			mono(ui.Text(clock)).Style(style.FontSize(12), style.TextColor(p.AccentInk))
 		})
 	})
-	if quote.Clicked() {
+	quote.OnClick(func() {
+		defer kit.Changed()
+
 		a.seekPlayback(m, time.Duration(at)*time.Millisecond)
-	}
+	})
 }
 
 // ---------------------------------------------------------------- shared
 
 // emptyTab says why a tab has nothing, and offers what would fill it.
-func (a *App) emptyTab(c *ui.Context, t *ui.Theme, title, detail string, actions []action) {
+func (a *App) emptyTab(t *ui.Theme, title, detail string, actions []action) {
 	p := pal(t)
-	ui.Column(c).Grow(1).FillWidth().Center().Padding(24).Gap(8).Children(func() {
-		ui.Text(c, a.tr(title)).FontSize(15).FontWeight(600).TextColor(p.Label).TextAlign(ui.Center)
+	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(24), style.Gap(8)).Children(func() {
+		ui.Text(a.tr(title)).Style(style.FontSize(15), style.FontWeight(600), style.TextColor(p.Label), style.TextAlign(style.Center))
 		if detail != "" {
-			ui.Text(c, a.tr(detail)).FontSize(13).TextColor(p.Label3).MaxWidth(340).TextAlign(ui.Center)
+			ui.Text(a.tr(detail)).Style(style.FontSize(13), style.TextColor(p.Label3), style.MaxWidth(340), style.TextAlign(style.Center))
 		}
-		ui.Row(c).Gap(8).Padding(6, 0, 0, 0).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Padding(6, 0, 0, 0)).Children(func() {
 			for _, act := range actions {
 				if !act.enabled {
 					continue
 				}
-				if kit.Button(c, t, kit.Primary, nil, a.tr(act.label), false).Clicked() {
+				kit.Button(t, kit.Primary, nil, a.tr(act.label), false).OnClick(func() {
+					defer kit.Changed()
+
 					act.onChoose()
-				}
+				})
 			}
 		})
 	})
@@ -677,12 +695,12 @@ func (a *App) emptyTab(c *ui.Context, t *ui.Theme, title, detail string, actions
 
 // working shows what a long job is doing, how far it has come, and how to
 // stop it.
-func (a *App) working(c *ui.Context, t *ui.Theme, title, detail string) {
+func (a *App) working(t *ui.Theme, title, detail string) {
 	p := pal(t)
-	ui.Column(c).Grow(1).FillWidth().Center().Padding(24).Gap(8).Children(func() {
-		spinner(c, t, a.tr(title), 20)
-		ui.Text(c, a.tr(title)+"…").FontSize(13).FontWeight(500).TextColor(p.Label)
-		ui.Text(c, a.tr(detail)).FontSize(13).TextColor(p.Label3).MaxWidth(340).TextAlign(ui.Center)
+	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(24), style.Gap(8)).Children(func() {
+		spinner(t, a.tr(title), 20)
+		ui.Text(a.tr(title)+"…").Style(style.FontSize(13), style.FontWeight(500), style.TextColor(p.Label))
+		ui.Text(a.tr(detail)).Style(style.FontSize(13), style.TextColor(p.Label3), style.MaxWidth(340), style.TextAlign(style.Center))
 		if !a.job.Running() {
 			return
 		}
@@ -690,26 +708,28 @@ func (a *App) working(c *ui.Context, t *ui.Theme, title, detail string) {
 		if value <= 0 {
 			value = -1
 		}
-		progressBar(c, t, value, 240)
-		if kit.Button(c, t, kit.Secondary, nil, a.tr("Cancel"), false).Label(a.tr("Stop this job")).Clicked() {
+		progressBar(t, value, 240)
+		kit.Button(t, kit.Secondary, nil, a.tr("Cancel"), false).Label(a.tr("Stop this job")).OnClick(func() {
+			defer kit.Changed()
+
 			a.cancelJob()
-		}
+		})
 	})
 }
 
 // progressBar is the 6px amber bar of a job; a negative value is a bar of
 // unknown length.
-func progressBar(c *ui.Context, t *ui.Theme, value float64, width float32) {
+func progressBar(t *ui.Theme, value float64, width float32) {
 	p := pal(t)
 	if value < 0 {
-		ui.Progress(c, -1).Width(width)
+		ui.ProgressBar(-1).Style(style.Width(width))
 		return
 	}
-	bar := ui.Box(c).Height(6).Radius(3).Background(p.Hover)
+	bar := ui.Box().Style(style.Height(6), style.Radius(3), style.Background(p.Hover))
 	if width > 0 {
-		bar.Width(width)
+		bar.Style(style.Width(width))
 	} else {
-		bar.FillWidth()
+		bar.Style(style.Width(style.Fill))
 	}
 	fraction := float32(min(max(value, 0), 1))
 	bar.Draw(func(pt *ui.Painter, r ui.Rect) {

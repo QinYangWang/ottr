@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/asr"
@@ -145,10 +146,10 @@ func TestWindowShowsTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if menu := strings.Join(tt.Menu(), "|"); !strings.Contains(menu, "Model") || !strings.Contains(menu, "Language") {
-		t.Fatalf("the Translation dropdown offers %q", tt.Menu())
+	if menu := strings.Join(shownMenu(tt), "|"); !strings.Contains(menu, "Model") || !strings.Contains(menu, "Language") {
+		t.Fatalf("the Translation dropdown offers %q", shownMenu(tt))
 	}
-	if err := tt.ChooseMenuItem("Language", "English"); err != nil {
+	if err := chooseMenu(tt, "Language", "English"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -159,7 +160,7 @@ func TestWindowShowsTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Language", "Source language"); err != nil {
+	if err := chooseMenu(tt, "Language", "Source language"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -171,7 +172,7 @@ func TestWindowShowsTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Language", "English"); err != nil {
+	if err := chooseMenu(tt, "Language", "English"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -212,28 +213,28 @@ func TestPlaybackSliderSeeksOnRelease(t *testing.T) {
 	t.Cleanup(a.closePlayback)
 	a.posterID = id
 	// Render without draining background updates so only the seek request is tested.
-	tt := ui.NewTester(func(c *ui.Context) { a.frame(c, a.applyTheme(c)) }, 1100, 720)
+	tt := ui.NewTester(rooted(func() { a.frame(a.applyTheme()) }), 1100, 720)
 	tt.Frame()
 	// The seek bar lies over the picture, and only while the pointer is there.
 	if _, ok := tt.Find("Playback position"); ok {
 		t.Fatal("the seek bar shows with the pointer away from the picture")
 	}
 	play, _ := tt.Find("Play")
-	tt.Move(play.X+play.W/2, play.Y+play.H/2)
+	tt.MoveTo(ui.Point{X: play.X + play.W/2, Y: play.Y + play.H/2})
 	tt.Frame()
 	slider, ok := tt.Find("Playback position")
 	if !ok || slider.Y < play.Y || slider.Y > play.Y+play.H+400 {
 		t.Fatalf("no playback slider over the picture: %+v %q", slider, tt.Texts())
 	}
 	y := slider.Y + slider.H/2
-	tt.Press(slider.X+slider.W*0.2, y)
+	tt.Press(ui.Point{X: slider.X + slider.W*0.2, Y: y}, 0)
 	// Simulate ensurePoster completing while the pointer is held down.
 	a.poster = ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 16, 16)))
-	tt.Move(slider.X+slider.W*0.7, y)
+	tt.MoveTo(ui.Point{X: slider.X + slider.W*0.7, Y: y})
 	if !a.playback.seeking || a.playback.offset != 0 {
 		t.Fatalf("drag should not seek before release: seeking=%v offset=%v", a.playback.seeking, a.playback.offset)
 	}
-	tt.Release(slider.X+slider.W*0.7, y)
+	tt.Release(ui.Point{X: slider.X + slider.W*0.7, Y: y})
 	if a.playback.seekSeconds < 6.8 || a.playback.seekSeconds > 7.2 {
 		t.Fatalf("slider value after drag = %v", a.playback.seekSeconds)
 	}
@@ -596,7 +597,7 @@ func TestRecordingTakesTheWindow(t *testing.T) {
 	a.recording = true
 	a.recName = "Recording 2026-11-11 13.27.04.mp4"
 	a.startedAt = time.Now().Add(-23 * time.Second)
-	tt := ui.NewTester(func(c *ui.Context) { a.frame(c, a.applyTheme(c)) }, WideWidth, WideHeight)
+	tt := ui.NewTester(rooted(func() { a.frame(a.applyTheme()) }), WideWidth, WideHeight)
 	tt.Frame()
 	if _, ok := tt.Find("Recording preview"); !ok {
 		t.Fatalf("the recording page has no live picture: %q", tt.Texts())
@@ -622,12 +623,12 @@ func TestCompactRecordingShowsTimerOnce(t *testing.T) {
 	a, _ := newTestApp(t)
 	a.recording = true
 	a.startedAt = time.Now().Add(-23 * time.Second)
-	tt := ui.NewTester(func(c *ui.Context) {
-		t := a.applyTheme(c)
-		ui.Column(c).Fill().Children(func() {
-			a.recorderPage(c, t)
+	tt := ui.NewTester(rooted(func() {
+		t := a.applyTheme()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			a.recorderPage(t)
 		})
-	}, CompactWidth, CompactHeight)
+	}), CompactWidth, CompactHeight)
 	tt.Frame()
 	// The clock is shown once: the page's large clock in the side card. The
 	// toolbar and the sidebar do not repeat it.
@@ -708,7 +709,7 @@ func TestMainWindowLayouts(t *testing.T) {
 	}
 
 	a.recorderOpen = true
-	tt.SetSize(CompactWidth, CompactHeight)
+	tt.Resize(CompactWidth, CompactHeight)
 	tt.Frame()
 	if !tt.HasText("Start Recording") || tt.HasText("standup") {
 		t.Fatalf("the narrow window should show the recorder alone: %q", tt.Texts())
@@ -721,7 +722,7 @@ func TestMainWindowLayouts(t *testing.T) {
 		t.Fatalf("the library button did not show the library: %q", tt.Texts())
 	}
 
-	tt.SetSize(900, 620)
+	tt.Resize(900, 620)
 	a.recorderOpen = true
 	tt.Frame()
 	if !tt.HasText("Screen") || tt.HasText("standup") {
@@ -735,7 +736,7 @@ func TestMainWindowLayouts(t *testing.T) {
 		t.Fatalf("the rail's library button did not show the library: %q", tt.Texts())
 	}
 
-	tt.SetSize(WideWidth, WideHeight)
+	tt.Resize(WideWidth, WideHeight)
 	id := a.media[0].ID
 	a.openDetail(id)
 	// The library row already quotes the first line, so wait for the page's
@@ -768,9 +769,9 @@ func TestRecordingSettingsTab(t *testing.T) {
 	a.recording = true
 	a.startedAt = time.Now()
 	a.captionsOpen = true
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.recorderPage(c, a.applyTheme(c))
-	}, CompactWidth, CompactHeight)
+	tt := ui.NewTester(rooted(func() {
+		a.recorderPage(a.applyTheme())
+	}), CompactWidth, CompactHeight)
 	tt.Frame()
 	// The live captions' settings are icon buttons in their header: the
 	// spoken language and the translation, each opening its list.
@@ -781,10 +782,10 @@ func TestRecordingSettingsTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if menu := strings.Join(tt.Menu(), "|"); !strings.Contains(menu, "Model") || !strings.Contains(menu, "Language") {
-		t.Fatalf("the spoken language menu offers %q", tt.Menu())
+	if menu := strings.Join(shownMenu(tt), "|"); !strings.Contains(menu, "Model") || !strings.Contains(menu, "Language") {
+		t.Fatalf("the spoken language menu offers %q", shownMenu(tt))
 	}
-	if err := tt.ChooseMenuItem("Language", "English"); err != nil {
+	if err := chooseMenu(tt, "Language", "English"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(250 * time.Millisecond)
@@ -796,10 +797,10 @@ func TestRecordingSettingsTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if menu := strings.Join(tt.Menu(), "|"); !strings.Contains(menu, "Model") || !strings.Contains(menu, "Language") {
-		t.Fatalf("the translation menu offers %q", tt.Menu())
+	if menu := strings.Join(shownMenu(tt), "|"); !strings.Contains(menu, "Model") || !strings.Contains(menu, "Language") {
+		t.Fatalf("the translation menu offers %q", shownMenu(tt))
 	}
-	if err := tt.ChooseMenuItem("Language", "Español"); err != nil {
+	if err := chooseMenu(tt, "Language", "Español"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -810,7 +811,7 @@ func TestRecordingSettingsTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Language", "Off"); err != nil {
+	if err := chooseMenu(tt, "Language", "Off"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -823,9 +824,9 @@ func TestRecordingSettingsTab(t *testing.T) {
 // with the sans CJK families after it for the characters it lacks.
 func TestDefaultFont(t *testing.T) {
 	a := &App{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Text(c, a.applyTheme(c).Font)
-	}, 400, 60)
+	tt := ui.NewTester(rooted(func() {
+		ui.Text(a.applyTheme().Font)
+	}), 400, 60)
 	tt.Frame()
 	texts := tt.Texts()
 	if len(texts) != 1 {
@@ -915,7 +916,7 @@ func TestOnboardingAsksForAModelOnce(t *testing.T) {
 	a.modelList = []models.Offer{{
 		ID: "sensevoice", Name: "SenseVoice", Detail: "Fast, four languages", DownloadSize: 240 << 20,
 	}}
-	tt := ui.NewTester(func(c *ui.Context) { a.frame(c, a.applyTheme(c)) }, WideWidth, WideHeight)
+	tt := ui.NewTester(rooted(func() { a.frame(a.applyTheme()) }), WideWidth, WideHeight)
 	tt.Frame()
 	for _, want := range []string{"System permissions", "Screen recording", "System audio", "Microphone", "Camera", "Continue", "Later"} {
 		if !tt.HasText(want) {
@@ -1022,10 +1023,10 @@ func TestWindowsOnboardingChecksMicrophoneAccess(t *testing.T) {
 		}
 		return func() { stopped <- struct{}{} }, nil
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(rooted(func() {
 		a.drain()
-		a.frame(c, a.applyTheme(c))
-	}, WideWidth, WideHeight)
+		a.frame(a.applyTheme())
+	}), WideWidth, WideHeight)
 	tt.Frame()
 	before := strings.Join(tt.Texts(), "\n")
 	if a.onboardMic != onboardMicUnchecked || len(probes) != 0 {
@@ -1074,9 +1075,9 @@ func TestTranscriptTabShowsTheLiveLines(t *testing.T) {
 	m, _ := a.byID(id)
 	m.TranscriptStatus = "none"
 	a.trLoaded = true
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.transcriptTab(c, a.applyTheme(c), m)
-	}, WideWidth, WideHeight)
+	tt := ui.NewTester(rooted(func() {
+		a.transcriptTab(a.applyTheme(), m)
+	}), WideWidth, WideHeight)
 	tt.Frame()
 	for _, want := range []string{"the export dialog", "is the last blocker", "Transcribe again", "0:01", "0:04"} {
 		if !tt.HasText(want) {
@@ -1151,9 +1152,9 @@ func TestRowMenuIsLevelWithItsChips(t *testing.T) {
 		t.Errorf("More actions %v is not level with Transcribed %v, beside it", more, chip)
 	}
 	// It is 32px to hit, past the chips' line: a press near its top opens it.
-	tt.ClickAt(more.X+more.W/2, more.Y+3)
+	tt.ClickAt(ui.Point{X: more.X + more.W/2, Y: more.Y + 3})
 	tt.Frame()
-	if len(tt.Menu()) == 0 {
+	if len(shownMenu(tt)) == 0 {
 		t.Error("a press near the top of More actions opened no menu")
 	}
 }
@@ -1173,7 +1174,7 @@ func TestTranscriptionLanguagePersistsBeforeTranscribe(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Language", "日本語"); err != nil {
+	if err := chooseMenu(tt, "Language", "日本語"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -1272,8 +1273,8 @@ func TestSummaryTabModelAndLanguageMenu(t *testing.T) {
 		t.Fatalf("Summary tab has no Model dropdown: %v", err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("DeepSeek"); err != nil {
-		t.Fatalf("Summary Model dropdown failed to pick DeepSeek: %v (%q)", err, tt.Menu())
+	if err := chooseMenu(tt, "DeepSeek"); err != nil {
+		t.Fatalf("Summary Model dropdown failed to pick DeepSeek: %v (%q)", err, shownMenu(tt))
 	}
 	tt.Frame()
 	if a.sumCfg.Provider != p.ID {
@@ -1283,8 +1284,8 @@ func TestSummaryTabModelAndLanguageMenu(t *testing.T) {
 		t.Fatalf("Summary tab has no separate Language dropdown: %v", err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("中文"); err != nil {
-		t.Fatalf("Summary Language dropdown failed to pick 中文: %v (%q)", err, tt.Menu())
+	if err := chooseMenu(tt, "中文"); err != nil {
+		t.Fatalf("Summary Language dropdown failed to pick 中文: %v (%q)", err, shownMenu(tt))
 	}
 	tt.Frame()
 	if a.sumCfg.Language != "zh" {

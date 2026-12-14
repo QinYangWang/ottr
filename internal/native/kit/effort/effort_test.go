@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,19 +17,21 @@ var testLabels = Labels{
 // The slider fills the window, 300 DIPs, less the room of the widest name.
 const testW = 300
 
-func newTester(s *Slider, changes *int) *ui.Tester {
-	view := func(c *ui.Context) {
-		c.Root().Padding(0)
-		if s.View(c, ui.DarkTheme(), testLabels) {
-			*changes++
-		}
+func newTester(s *Slider, changes *int) (*ui.Tester, func() time.Time) {
+	var c *ui.Context
+	view := func() {
+		c = ui.Current()
+		c.Root().Style(style.Padding(0))
+		s.View(ui.DarkTheme(), testLabels, func(int) { *changes++ })
 	}
-	return ui.NewTester(view, testW, 200)
+	tt := ui.NewTester(view, testW, 200)
+	tt.Frame()
+	return tt, func() time.Time { return c.Now() }
 }
 
-func at(pos float32) (float32, float32) {
+func at(pos float32) ui.Point {
 	first, gap := stops(testW, testLabels)
-	return first + gap*pos, brainY
+	return ui.Point{X: first + gap*pos, Y: brainY}
 }
 
 // The thumb stays under the pointer while it drags, choosing the nearest
@@ -37,15 +40,16 @@ func TestSlider(t *testing.T) {
 	Prepare(testLabels.Levels...)
 	var s Slider
 	changes := 0
-	tt := newTester(&s, &changes)
-	now := tt.Now()
+	tt, clock := newTester(&s, &changes)
+	now := clock()
 
-	tt.Press(at(0))
-	tt.Move(at(1.3))
+	tt.Press(at(0), 0)
+	tt.MoveTo(at(1.3))
 	if pos, _ := s.thumb(now); math.Abs(pos-1.3) > 0.02 || s.Level() != 1 {
 		t.Errorf("dragged to 1.3, the thumb is at %.2f, level %d", pos, s.Level())
 	}
-	tt.Move(at(2.4))
+	tt.MoveTo(at(2.4))
+	now = clock()
 	tt.Release(at(2.4))
 	if pos, moving := s.thumb(now); math.Abs(pos-2.4) > 0.02 || !moving || s.Level() != 2 {
 		t.Errorf("let go at 2.4, the thumb is at %.2f, moving %v, level %d", pos, moving, s.Level())
@@ -72,25 +76,25 @@ func TestSlider(t *testing.T) {
 func TestGalaxy(t *testing.T) {
 	var s Slider
 	changes := 0
-	tt := newTester(&s, &changes)
+	tt, clock := newTester(&s, &changes)
 	tt.ClickAt(at(0))
 	tt.Key(0, ui.KeyEnd)
-	if g := s.galaxyLevel(tt.Now()); s.Level() != 3 || g != 0 {
+	if g := s.galaxyLevel(s.galaxyAt); s.Level() != 3 || g != 0 {
 		t.Fatalf("End went to level %d, Galaxy %.2f in", s.Level(), g)
 	}
 	tt.Advance(time.Second)
-	if g := s.galaxyLevel(tt.Now()); g != 1 {
+	if g := s.galaxyLevel(clock()); g != 1 {
 		t.Errorf("a second into Galaxy, it is %.2f in", g)
 	}
 	tt.Key(0, ui.KeyLeft)
 	tt.Advance(galaxyOut)
-	if g := s.galaxyLevel(tt.Now()); s.Level() != 2 || g != 0 {
+	if g := s.galaxyLevel(clock()); s.Level() != 2 || g != 0 {
 		t.Errorf("after leaving Galaxy, level %d and Galaxy %.2f in", s.Level(), g)
 	}
 
 	s.Set(3)
 	tt.Frame()
-	if g := s.galaxyLevel(tt.Now()); g != 1 || tt.Now().Sub(s.galaxyAt) < burstTime {
-		t.Errorf("Set to Galaxy, it is %.2f in, %v after it began", g, tt.Now().Sub(s.galaxyAt))
+	if g := s.galaxyLevel(clock()); g != 1 || clock().Sub(s.galaxyAt) < burstTime {
+		t.Errorf("Set to Galaxy, it is %.2f in, %v after it began", g, clock().Sub(s.galaxyAt))
 	}
 }

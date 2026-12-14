@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/models"
@@ -19,7 +20,7 @@ import (
 // saved with their video, and the database's folder, each with what changes
 // it, then how far a move has come, or the restart a moved database waits
 // for.
-func (a *App) storageGroup(c *ui.Context, t *ui.Theme) {
+func (a *App) storageGroup(t *ui.Theme) {
 	if !a.subtitlesLoaded {
 		a.subtitlesLoaded = true
 		if a.Prefs != nil {
@@ -27,58 +28,61 @@ func (a *App) storageGroup(c *ui.Context, t *ui.Theme) {
 		}
 	}
 	busy := a.storageBusy != ""
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		kit.Label(c, t, a.tr("Storage"))
-		kit.Group(c, t, func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		kit.Label(t, a.tr("Storage"))
+		kit.Group(t, func() {
 			if a.Rec != nil {
-				kit.GroupPathRow(c, t, true, a.tr("Recordings"), a.tr("Recordings already there move with the folder."), func() {
-					a.storagePath(c, t, a.Rec.Dir)
+				kit.GroupPathRow(t, true, a.tr("Recordings"), a.tr("Recordings already there move with the folder."), func() {
+					a.storagePath(t, a.Rec.Dir)
 				}, func() {
-					change := kit.Button(c, t, kit.Secondary, nil, a.tr("Change"), false).Label(a.tr("Change the recordings folder"))
+					change := kit.Button(t, kit.Secondary, nil, a.tr("Change"), false).Label(a.tr("Change the recordings folder"))
 					switch {
 					case a.recording:
 						change.Disabled(true).Tooltip(a.tr("Stop the recording first."))
 					case busy:
 						change.Disabled(true).Tooltip(a.tr("Another folder is moving."))
 					}
-					if change.Clicked() && !a.recording && !busy {
+					if kit.Clicked(change, "storage-change-45") && !a.recording && !busy {
 						a.pickFolder(a.tr("Choose the recordings folder"), a.Rec.Dir, a.moveRecordings)
 					}
 				})
 			}
-			kit.GroupRow(c, t, a.Rec == nil, a.tr("Save subtitles with the video"),
+			kit.GroupRow(t, a.Rec == nil, a.tr("Save subtitles with the video"),
 				a.tr("Finished transcripts and translations are saved as .srt files beside the video, with its name, so players load them. Export opens there too."), func() {
 					on := !a.subtitlesOff
-					kit.Switch(c, t, &on, a.tr("Save subtitles with the video"))
+					kit.Switch(t, &on, a.tr("Save subtitles with the video"))
 					if on == a.subtitlesOff {
 						a.setSubtitlesWithVideo(on)
 					}
 				})
 			if a.DataPath != "" {
-				kit.GroupPathRow(c, t, false, a.tr("App data"), a.tr("Ottr uses the new folder as soon as the database moves."), func() {
-					a.storagePath(c, t, filepath.Dir(a.DataPath))
+				kit.GroupPathRow(t, false, a.tr("App data"), a.tr("Ottr uses the new folder as soon as the database moves."), func() {
+					a.storagePath(t, filepath.Dir(a.DataPath))
 				}, func() {
-					move := kit.Button(c, t, kit.Secondary, nil, a.tr("Move"), false).Label(a.tr("Move the app data"))
+					move := kit.Button(t, kit.Secondary, nil, a.tr("Move"), false).Label(a.tr("Move the app data"))
 					switch {
 					case a.dataMovedTo != "":
 						move.Disabled(true).Tooltip(a.tr("Restart Ottr before moving app data again."))
 					case busy:
 						move.Disabled(true).Tooltip(a.tr("Another folder is moving."))
 					}
-					if move.Clicked() && a.dataMovedTo == "" && !busy {
+					if kit.Clicked(move, "storage-move-69") && a.dataMovedTo == "" && !busy {
 						a.pickFolder(a.tr("Choose the app data folder"), filepath.Dir(a.DataPath), a.moveData)
 					}
 				})
 			}
 			if busy && a.storageBusy != "models" {
-				a.storageProgressRow(c, t)
+				a.storageProgressRow(t)
 			}
 			if a.dataMovedTo != "" {
-				kit.GroupRow(c, t, false, a.trf("App data moved to %s.", filepath.Dir(a.dataMovedTo)),
+				kit.GroupRow(t, false, a.trf("App data moved to %s.", filepath.Dir(a.dataMovedTo)),
 					a.tr("Ottr deletes the old copy on its next start."), func() {
-						if kit.Button(c, t, kit.Primary, nil, a.tr("Restart now"), false).Clicked() && a.win != nil {
-							mygo.App.Relaunch()
-						}
+						kit.Button(t, kit.Primary, nil, a.tr("Restart now"), false).OnClick(func() {
+							defer kit.Changed()
+							if a.win != nil {
+								mygo.App.Relaunch()
+							}
+						})
 					})
 			}
 		})
@@ -87,20 +91,18 @@ func (a *App) storageGroup(c *ui.Context, t *ui.Theme) {
 
 // storagePath is a folder as a storage row shows it: as the system writes it
 // (displayPath), cut short at the end where it is long, whole on hover.
-func (a *App) storagePath(c *ui.Context, t *ui.Theme, dir string) {
-	mono(ui.Text(c, displayPath(dir))).FontSize(12).TextColor(pal(t).Label2).SingleLine().MaxWidth(320).MinWidth(0).Shrink(1).
-		Margin(0, 8, 0, 0).Tooltip(dir)
+func (a *App) storagePath(t *ui.Theme, dir string) {
+	mono(ui.Text(displayPath(dir))).Style(s.FontSize(12), s.TextColor(pal(t).Label2), s.SingleLine(true), s.MaxWidth(320), s.MinWidth(0), s.Shrink(1), s.Margin(0, 8, 0, 0)).Tooltip(dir)
 }
 
 // storageProgressRow is how far the folder moving has come.
-func (a *App) storageProgressRow(c *ui.Context, t *ui.Theme) {
+func (a *App) storageProgressRow(t *ui.Theme) {
 	p := pal(t)
-	kit.GroupDivider(c, t, 14)
-	ui.Row(c).FillWidth().Padding(10, 14).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, a.tr("Moving…")).FontSize(13).TextColor(p.Label2).Grow(1)
-		meter(c, t, float32(a.storageProgress), 160)
-		mono(ui.Text(c, a.trf("%d%%", int(a.storageProgress*100)))).FontSize(12).TextColor(p.Label2).Width(36).
-			TextAlign(ui.End)
+	kit.GroupDivider(t, 14)
+	ui.Row().Style(s.Width(s.Fill), s.Padding(10, 14), s.Gap(10), s.Align(s.Center)).Children(func() {
+		ui.Text(a.tr("Moving…")).Style(s.FontSize(13), s.TextColor(p.Label2), s.Grow(1))
+		meter(t, float32(a.storageProgress), 160)
+		mono(ui.Text(a.trf("%d%%", int(a.storageProgress*100)))).Style(s.FontSize(12), s.TextColor(p.Label2), s.Width(36), s.TextAlign(s.End))
 	})
 }
 
@@ -221,10 +223,10 @@ func (a *App) deleteModel(offer models.Offer) {
 
 // modelDeleteButton is the trash of a downloaded model's row, which asks in
 // the row before it deletes; disabled while the model folder moves.
-func (a *App) modelDeleteButton(c *ui.Context, t *ui.Theme, offer models.Offer) {
-	del := kit.DeleteButton(c, t, iconTrash, a.trf("Delete %s", offer.Name), func() {
+func (a *App) modelDeleteButton(t *ui.Theme, offer models.Offer) {
+	del := kit.DeleteButton(t, iconTrash, a.trf("Delete %s", offer.Name), func() {
 		if a.storageBusy == "" {
-			a.modelDelete = offer.Path
+			a.modelDelete = offer.ID
 		}
 	})
 	if a.storageBusy != "" {
