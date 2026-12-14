@@ -71,8 +71,8 @@ func TestMixerSumsWithoutClipping(t *testing.T) {
 	}
 }
 
-// Resampling a non-48kHz ramp across chunk boundaries must interpolate
-// monotonically even when carry is negative.
+// Resampling a non-48kHz ramp across chunk boundaries must stay monotonic: no
+// chunk may restart the resampler. (Its tail at flush rings down to silence.)
 func TestMixerResampleNegativeCarryMonotonic(t *testing.T) {
 	var out []float32
 	m := newMixer(1, func(pcm []float32, _ time.Duration) error {
@@ -87,7 +87,6 @@ func TestMixerResampleNegativeCarryMonotonic(t *testing.T) {
 		}
 		m.write("system", chunk, 44100, 1)
 	}
-	m.flush()
 	if len(out) < 4000 {
 		t.Fatalf("resampled too few samples: %d", len(out))
 	}
@@ -95,5 +94,12 @@ func TestMixerResampleNegativeCarryMonotonic(t *testing.T) {
 		if out[i]+1e-4 < out[i-2] {
 			t.Fatalf("non-monotonic sample at frame %d: %v < %v", i/2, out[i], out[i-2])
 		}
+	}
+}
+
+// A 44.1 kHz device must leave no images in the 48 kHz mix.
+func TestMixerResampleLeavesNoImages(t *testing.T) {
+	if got := imageDBc(); got > -60 {
+		t.Fatalf("a 15 kHz tone leaves an 18.9 kHz image at %.1f dBc, want below -60", got)
 	}
 }

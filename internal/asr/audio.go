@@ -2,9 +2,9 @@ package asr
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/egoist/mygo/plugins/audiocapture"
 	"io"
 	"math"
 	"os"
@@ -260,9 +260,8 @@ func writePCMToWav(wavPath string, stream func(func([]float32) error) error) err
 // wavFile is a 16 kHz mono 16-bit WAV being written, its sizes filled in at
 // the end.
 type wavFile struct {
-	f       *os.File
-	written int64
-	pcm     []byte
+	f *os.File
+	w *audiocapture.WAVWriter
 }
 
 func createWav(path string) (*wavFile, error) {
@@ -270,62 +269,14 @@ func createWav(path string) (*wavFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := writeWavHeader(f); err != nil {
+	w, err := audiocapture.NewWAVWriter(f, audiocapture.PresetSpeech, audiocapture.WAVPCM16)
+	if err != nil {
 		f.Close()
 		return nil, err
 	}
-	return &wavFile{f: f}, nil
+	return &wavFile{f: f, w: w}, nil
 }
 
-func (w *wavFile) write(samples []float32) error {
-	if len(samples) == 0 {
-		return nil
-	}
-	need := len(samples) * 2
-	if cap(w.pcm) < need {
-		w.pcm = make([]byte, need)
-	}
-	pcm := w.pcm[:need]
-	for i, v := range samples {
-		binary.LittleEndian.PutUint16(pcm[i*2:], uint16(int16(max(-1, min(1, v))*32767)))
-	}
-	n, err := w.f.Write(pcm)
-	w.written += int64(n)
-	return err
-}
+func (w *wavFile) write(samples []float32) error { return w.w.WriteFloat32(samples) }
 
-func (w *wavFile) finish() error { return finishWavHeader(w.f, w.written) }
-
-// writeWavHeader leaves room for the sizes, which only the end knows.
-func writeWavHeader(w io.WriteSeeker) error {
-	header := make([]byte, 44)
-	copy(header[0:], "RIFF")
-	copy(header[8:], "WAVEfmt ")
-	binary.LittleEndian.PutUint32(header[16:], 16)    // fmt chunk size
-	binary.LittleEndian.PutUint16(header[20:], 1)     // PCM
-	binary.LittleEndian.PutUint16(header[22:], 1)     // mono
-	binary.LittleEndian.PutUint32(header[24:], 16000) // samples a second
-	binary.LittleEndian.PutUint32(header[28:], 32000) // bytes a second
-	binary.LittleEndian.PutUint16(header[32:], 2)     // bytes a frame
-	binary.LittleEndian.PutUint16(header[34:], 16)    // bits a sample
-	copy(header[36:], "data")
-	_, err := w.Write(header)
-	return err
-}
-
-func finishWavHeader(w io.WriteSeeker, dataLen int64) error {
-	size := make([]byte, 4)
-	binary.LittleEndian.PutUint32(size, uint32(36+dataLen))
-	if _, err := w.Seek(4, io.SeekStart); err != nil {
-		return err
-	}
-	if _, err := w.Write(size); err != nil {
-		return err
-	}
-	binary.LittleEndian.PutUint32(size, uint32(dataLen))
-	if _, err := w.Seek(40, io.SeekStart); err != nil {
-		return err
-	}
-	_, err := w.Write(size)
-	return err
-}
+func (w *wavFile) finish() error { return w.w.Close() }
