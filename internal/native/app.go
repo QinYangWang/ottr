@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/asr"
@@ -191,8 +192,9 @@ type App struct {
 	pausedTotal        time.Duration
 	liveWarn           string // why live text is behind, when it is
 	late               []liveLine
-	liveScroll         ui.ScrollState
 	liveFollowDetached bool
+	liveFollowLines    int     // the lines the captions last followed to
+	playerStageW       float32 // the player's width as last laid out
 	// provisional keeps the live lines of the recording that just stopped,
 	// shown dimmed while its full pass runs.
 	provisional   []liveLine
@@ -378,6 +380,9 @@ type App struct {
 	// window's own Update does that for a window, and a test has none.
 	queueMu sync.Mutex
 	queue   []func()
+
+	tickAt     time.Time // when after next remakes the windows
+	tickCancel func()
 }
 
 // liveLine is one line of live text the recording pane shows: a finalized
@@ -551,116 +556,136 @@ func (a *App) toggleLibrary(float32) {
 // strip. The window is created with a hidden native title bar of this height.
 const TitleBarHeight = 40
 
-func (a *App) view(c *ui.Context) {
-	t := a.applyTheme(c)
+// remakeEveryFrame makes the windows' views anew in every frame, as tests
+// expect of the state they set between frames.
+var remakeEveryFrame bool
+
+// view is the main window: what build makes, made anew as the app's state
+// changes (kit.Changed in handlers, update from goroutines, after).
+func (a *App) view() { kit.Root(a, remakeEveryFrame, a.build) }
+
+func (a *App) build() {
+	t := a.applyTheme()
 	a.drain()
-	a.mirror(c)
-	a.poll(c)
-	a.frame(c, t)
-	if a.overlay != nil {
-		a.overlay.Invalidate() // the overlay shows the lines this frame drew
+	a.mirror()
+	a.poll()
+	a.frame(t)
+}
+
+// after makes the app's windows anew once d has passed, as the earlier
+// view asked for a frame then: to show what goroutines and the clock
+// change without telling.
+func (a *App) after(d time.Duration) {
+	c := ui.Current()
+	at := c.Now().Add(d)
+	if a.tickCancel != nil && !a.tickAt.After(at) {
+		return
 	}
-	if a.livePopout != nil {
-		a.livePopout.Invalidate()
+	if a.tickCancel != nil {
+		a.tickCancel()
 	}
+	a.tickAt = at
+	a.tickCancel = c.After(d, func() {
+		a.tickCancel = nil
+		kit.ChangedIn(a)
+	})
 }
 
 // frame lays out QQ's desktop shell: a full-width title strip in the frame's
 // colour, then one inset white section holding the icon rail, an optional
 // mode list, and the page.
 // The narrow window keeps one pane and its bottom tab bar.
-func (a *App) frame(c *ui.Context, t *ui.Theme) {
+func (a *App) frame(t *ui.Theme) {
 	p := pal(t)
-	width, _ := c.Size()
+	width, _ := winSize()
 	layout := layoutOf(width)
 	a.syncAudioMonitors()
 	a.syncPreview()
 	if m, detail := a.current(); a.videoFull && detail {
-		a.fullScreenPlayer(c, t, m)
-		a.dialogs(c, t)
+		a.fullScreenPlayer(t, m)
+		a.dialogs(t)
 		return
 	} else if a.videoFull {
 		a.exitFullScreen() // the media it showed is gone
 	}
-	ui.Column(c).Fill().Background(kit.Chrome(t)).ObserveInput(a.observeInput).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(kit.Chrome(t))).ObserveInput(a.observeInput).Children(func() {
 		if layout != "narrow" {
-			a.appTopBar(c, t)
+			a.appTopBar(t)
 		}
 		// Below the top bar the rail and the page share one white section,
 		// inset from the window's edges, rounded, and floating over the frame.
 		// The inset is the frame's padding: a margin beside a full width would
 		// push the section past the window's right edge.
-		inset := ui.Column(c).FillWidth().Grow(1).MinHeight(0)
+		inset := ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
 		lower := func(children func()) {
 			if layout == "narrow" {
-				ui.Row(c).Fill().AlignItems(ui.Stretch).Children(children)
+				ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(children)
 				return
 			}
-			kit.Floating(ui.Row(c).Fill().MinWidth(0).MinHeight(0).AlignItems(ui.Stretch).
-				Radius(kit.RadiusPane).Clip().Background(p.Window), t).Children(children)
+			kit.Floating(ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch), style.Radius(kit.RadiusPane), style.Overflow(style.Clip), style.Background(p.Window)), t).Children(children)
 		}
 		if layout != "narrow" {
-			inset.Padding(0, 8, 8, 8)
+			inset.Style(style.Padding(0, 8, 8, 8))
 		}
 		inset.Children(func() {
 			lower(func() {
 				if a.onboarding && !a.recording {
-					a.onboardingPage(c, t)
+					a.onboardingPage(t)
 					return
 				}
 				if layout != "narrow" {
-					a.railSidebar(c, t)
+					a.railSidebar(t)
 					if a.settingsOpen {
-						a.settingsSidebar(c, t)
+						a.settingsSidebar(t)
 					}
 				}
-				pane := ui.Column(c).Grow(1).MinWidth(0).Clip().Background(p.Window)
+				pane := ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip), style.Background(p.Window))
 				if layout == "narrow" {
-					pane.Margin(8).Radius(kit.RadiusPane).Border(1, p.Separator)
+					pane.Style(style.Margin(8), style.Radius(kit.RadiusPane), style.BorderWidth(1), style.BorderColor(p.Separator))
 				}
 				pane.Children(func() {
 					m, detail := a.current()
 					switch {
 					case a.recording && a.audioRecording:
-						a.audioNotesPage(c, t)
+						a.audioNotesPage(t)
 					case a.recording:
-						a.recorderPage(c, t)
+						a.recorderPage(t)
 					case a.settingsOpen:
-						a.settingsPage(c, t)
+						a.settingsPage(t)
 					case detail && !a.recording:
-						a.sessionPage(c, t, m)
+						a.sessionPage(t, m)
 					case a.subtitlesOpen:
-						a.subtitlesPage(c, t)
+						a.subtitlesPage(t)
 					case a.audioNotesOpen:
-						a.audioNotesPage(c, t)
+						a.audioNotesPage(t)
 					case !a.recorderOpen:
-						a.libraryPage(c, t)
+						a.libraryPage(t)
 					default:
-						a.recorderPage(c, t)
+						a.recorderPage(t)
 					}
 					if layout == "narrow" {
-						a.tabBar(c, t)
+						a.tabBar(t)
 					}
 				})
 			})
 		})
 	})
-	a.recordShortcut(c)
-	if a.settingsOpen && c.Shortcut(0, ui.KeyEscape) {
+	a.recordShortcut()
+	if a.settingsOpen && kit.Shortcut(0, ui.KeyEscape, "settings-escape") {
 		a.closeSettings()
 	}
 	if a.err != "" {
-		a.banner(c, t)
+		a.banner(t)
 	}
-	a.dialogs(c, t)
+	a.dialogs(t)
 }
 
 // wordmark is the lowercase name with its blue dot.
-func wordmark(c *ui.Context, t *ui.Theme) {
+func wordmark(t *ui.Theme) {
 	p := pal(t)
-	ui.Row(c).Label("Ottr").Height(22).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Text(c, "ottr").FontSize(18).LineHeight(1).FontWeight(700).LetterSpacing(-0.5).TextColor(p.Label)
-		ui.Box(c).Size(6, 6).Radius(3).Background(p.Accent).Margin(5, 0, 0, 0)
+	ui.Row().Label("Ottr").Style(style.Height(22), style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+		ui.Text("ottr").Style(style.FontSize(18), style.LineHeight(1), style.FontWeight(700), style.LetterSpacing(-0.5), style.TextColor(p.Label))
+		ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(p.Accent), style.Margin(5, 0, 0, 0))
 	})
 }
 
@@ -679,12 +704,7 @@ func (a *App) update(fn func()) {
 	if a.win != nil {
 		a.win.Update(func() {
 			fn()
-			if a.overlay != nil {
-				a.overlay.Invalidate()
-			}
-			if a.livePopout != nil {
-				a.livePopout.Invalidate()
-			}
+			kit.ChangedIn(a)
 		})
 		return
 	}
@@ -710,7 +730,7 @@ func (a *App) drain() {
 
 // mirror copies what the recorder and the services did elsewhere into the
 // view's state, and keeps frames coming while something moves.
-func (a *App) mirror(c *ui.Context) {
+func (a *App) mirror() {
 	st := a.Rec.State()
 	switch {
 	case a.recording && st.Gone && !a.busy:
@@ -746,7 +766,7 @@ func (a *App) mirror(c *ui.Context) {
 				}
 			}
 			a.grabPreview()
-			c.After(200 * time.Millisecond)
+			a.after(200 * time.Millisecond)
 		}
 		return
 	}
@@ -764,7 +784,7 @@ func (a *App) mirror(c *ui.Context) {
 		})
 	}
 	a.grabPreview()
-	c.After(150 * time.Millisecond)
+	a.after(150 * time.Millisecond)
 }
 
 // reviseLive puts a live subtitle revision on the pane: a revision of the same
@@ -821,7 +841,7 @@ func (a *App) liveIndex(utterance int64) int {
 // poll keeps frames coming while something the window shows is still moving,
 // and reads what a job did: the services announce theirs to pages, and a
 // window of native UI has none.
-func (a *App) poll(c *ui.Context) {
+func (a *App) poll() {
 	prev := a.job
 	a.refreshJob()
 	if prev.State != a.job.State && (prev.Running() || a.job.Running()) {
@@ -831,7 +851,7 @@ func (a *App) poll(c *ui.Context) {
 		}
 	}
 	if !a.recording && a.pending() {
-		c.After(250 * time.Millisecond)
+		a.after(250 * time.Millisecond)
 	}
 }
 
@@ -1021,60 +1041,71 @@ func (a *App) pending() bool {
 	return false
 }
 
-func (a *App) dialogs(c *ui.Context, t *ui.Theme) {
+func (a *App) dialogs(t *ui.Theme) {
 	if a.discard {
-		a.modal(c, t, &a.discard, 440, func() {
-			dialogHead(c, t, iconTrash, true, a.tr("Delete this recording?"),
+		a.modal(t, &a.discard, 440, func() {
+			dialogHead(t, iconTrash, true, a.tr("Delete this recording?"),
 				a.tr("The file is deleted from disk, and the library keeps nothing."), &a.discard)
-			a.dialogFooter(c, t, nil, func() {
-				if kit.Button(c, t, kit.Secondary, nil, a.tr("Keep recording"), false).Clicked() {
+			a.dialogFooter(t, nil, func() {
+				kit.Button(t, kit.Secondary, nil, a.tr("Keep recording"), false).OnClick(func() {
+					defer kit.Changed()
+
 					a.discard = false
-				}
-				if kit.Button(c, t, kit.Danger, iconTrash, a.tr("Delete"), false).Clicked() {
+				})
+				kit.Button(t, kit.Danger, iconTrash, a.tr("Delete"), false).OnClick(func() {
+					defer kit.Changed()
+
 					a.discard = false
 					a.stopRecording(true)
-				}
+				})
 			})
 		})
 	}
 	if a.confirmOrphans {
-		a.modal(c, t, &a.confirmOrphans, 440, func() {
-			dialogHead(c, t, iconTrash, true, a.trf("Delete %d recording files?", len(a.orphans)),
+		a.modal(t, &a.confirmOrphans, 440, func() {
+			dialogHead(t, iconTrash, true, a.trf("Delete %d recording files?", len(a.orphans)),
 				a.tr("They were recorded here but no record in the library holds them. Deleting them cannot be undone."), &a.confirmOrphans)
-			a.dialogFooter(c, t, nil, func() {
-				if kit.Button(c, t, kit.Secondary, nil, a.tr("Keep files"), false).Clicked() {
+			a.dialogFooter(t, nil, func() {
+				kit.Button(t, kit.Secondary, nil, a.tr("Keep files"), false).OnClick(func() {
+					defer kit.Changed()
+
 					a.confirmOrphans = false
-				}
-				if kit.Button(c, t, kit.Danger, iconTrash, a.tr("Delete"), false).Clicked() {
+				})
+				kit.Button(t, kit.Danger, iconTrash, a.tr("Delete"), false).OnClick(func() {
+					defer kit.Changed()
+
 					a.confirmOrphans = false
 					a.deleteOrphans()
-				}
+				})
 			})
 		})
 	}
-	a.deleteDialog(c, t)
-	a.exportDialog(c, t)
-	a.failedDialog(c, t)
-	a.providerDialog(c, t)
-	a.sourcePickerDialog(c, t)
+	a.deleteDialog(t)
+	a.exportDialog(t)
+	a.failedDialog(t)
+	a.providerDialog(t)
+	a.sourcePickerDialog(t)
 }
 
-func (a *App) banner(c *ui.Context, t *ui.Theme) {
-	p := pal(t)
+func (a *App) banner(t *ui.Theme) {
+	c := ui.Current(
 	// Below the title bar, so that the app's name and the window controls stay
 	// reachable while an error is up.
-	top := max(c.TitleBar().Height, float32(TitleBarHeight)) + 8
-	ui.Overlay(c, func() {
-		row := ui.Row(c).Attach(ui.AnchorTop, ui.AnchorTop).Top(top).MaxWidth(680).
-			Padding(8, 8, 8, 14).Radius(kit.RadiusCard).Gap(12).AlignItems(ui.Center).
-			Background(p.Menu).Border(1, p.Separator).TextColor(p.Label)
+	)
+	p := pal(t)
+
+	top := max(c.TitleBar().Get().Height, float32(TitleBarHeight)) + 8
+	ui.Overlay(func() {
+		row := ui.Row().Style(style.Attach(style.AnchorTop, style.AnchorTop), style.Top(top), style.MaxWidth(680), style.Padding(8, 8, 8, 14), style.Radius(kit.RadiusCard), style.Gap(12), style.Align(style.Center), style.Background(p.Menu), style.BorderWidth(1), style.BorderColor(p.Separator), style.TextColor(p.Label))
 		popoverShadow(row, t)
 		row.Children(func() {
-			ui.Icon(c, iconAlert).FontSize(16).TextColor(p.Red).Shrink(0)
-			ui.Text(c, a.err).FontSize(13).Grow(1).Selectable()
-			if kit.Button(c, t, kit.Ghost, nil, a.tr("Dismiss"), false).Clicked() {
+			ui.Icon(iconAlert).Style(style.FontSize(16), style.TextColor(p.Red), style.NoShrink(true))
+			ui.Text(a.err).Style(style.FontSize(13), style.Grow(1)).Selectable()
+			kit.Button(t, kit.Ghost, nil, a.tr("Dismiss"), false).OnClick(func() {
+				defer kit.Changed()
+
 				a.err = ""
-			}
+			})
 		})
 	})
 }
@@ -1089,4 +1120,11 @@ func fmtDuration(ms int64) string {
 		return fmt.Sprintf("%d:%02d:%02d", h, m, sec)
 	}
 	return fmt.Sprintf("%d:%02d", m, sec)
+}
+
+// winSize is the window's width and height; read in a view, a resize remakes it.
+func winSize() (float32, float32) {
+	c := ui.Current()
+	sz := c.Size().Get()
+	return sz.Width, sz.Height
 }

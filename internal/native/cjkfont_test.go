@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,16 +15,16 @@ import (
 // hash the same, whatever baseline the family put them on.
 func inkFace(t *testing.T, family, text string) string {
 	t.Helper()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
 		th := themeFor(false)
 		th.Font = family
-		c.SetTheme(th)
-		ui.Column(c).Fill().Background(ui.RGB(255, 255, 255)).Padding(4, 4, 4, 4).Children(func() {
-			ui.Text(c, text).FontSize(24).TextColor(ui.RGB(0, 0, 0))
+		ui.Themed(th).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255)), s.Padding(4, 4, 4, 4)).Children(func() {
+			ui.Text(text).Style(s.FontSize(24), s.TextColor(s.RGB(0, 0, 0)))
 		})
 	}, 500, 80)
 	tt.Frame()
 	img := tt.Image()
+
 	minX, minY, maxX, maxY := 500, 80, 0, 0
 	for y := 0; y < 80; y++ {
 		for x := 0; x < 500; x++ {

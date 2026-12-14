@@ -2,6 +2,7 @@ package native
 
 import (
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/native/kit"
@@ -77,25 +78,26 @@ func (a *App) closeLivePopout(restoreMain bool) {
 }
 
 // livePopoutView is the standalone pop-out window's root view callback.
-func (a *App) livePopoutView(c *ui.Context) {
-	t := a.applyTheme(c)
+func (a *App) livePopoutView() { kit.Root(a, remakeEveryFrame, a.livePopoutBuild) }
+
+func (a *App) livePopoutBuild() {
+	t := a.applyTheme()
 	a.drain()
-	a.mirror(c)
-	a.poll(c)
-	a.livePopoutFrame(c, t)
+	a.mirror()
+	a.poll()
+	a.livePopoutFrame(t)
 }
 
 // livePopoutFrame renders the standalone floating recording subtitle window:
 // a draggable top bar with live recording progress & controls (pause/resume,
 // stop, dock back), followed by the language/translation controls and live
 // scrolling captions.
-func (a *App) livePopoutFrame(c *ui.Context, t *ui.Theme) {
+func (a *App) livePopoutFrame(t *ui.Theme) {
 	p := pal(t)
 
-	ui.Column(c).Fill().Background(p.Window).Border(1, p.Separator2).Clip().Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.Window), s.BorderWidth(1), s.BorderColor(p.Separator2), s.Overflow(s.Clip)).Children(func() {
 		// Top recording progress & control strip (draggable window handle).
-		ui.Row(c).FillWidth().Height(44).Padding(0, 12).Gap(8).AlignItems(ui.Center).
-			Background(kit.Chrome(t)).BorderWidth(0, 0, 1, 0).BorderColor(p.Separator).
+		ui.Row().Style(s.Width(s.Fill), s.Height(44), s.Padding(0, 12), s.Gap(8), s.Align(s.Center), s.Background(kit.Chrome(t)), s.BorderColor(p.Separator), s.BorderWidth(0, 0, 1, 0)).
 			DragWindow().Children(func() {
 			dotColor := p.Red
 			statusText := a.tr("Recording")
@@ -103,11 +105,10 @@ func (a *App) livePopoutFrame(c *ui.Context, t *ui.Theme) {
 				dotColor = p.Amber
 				statusText = a.tr("Paused")
 			}
-			ui.Box(c).Size(8, 8).Radius(4).Background(dotColor).Shrink(0)
-			ui.Text(c, statusText).FontSize(12).FontWeight(600).TextColor(p.Label).SingleLine()
-			mono(ui.Text(c, fmtClock(a.recordingElapsed().Milliseconds()))).FontSize(12).FontWeight(500).
-				TextColor(p.Label2).SingleLine()
-			ui.Spacer(c)
+			ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(dotColor), s.NoShrink(true))
+			ui.Text(statusText).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.Label), s.SingleLine(true))
+			mono(ui.Text(fmtClock(a.recordingElapsed().Milliseconds()))).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(p.Label2), s.SingleLine(true))
+			ui.Spacer()
 
 			if a.recording {
 				pauseIcon := iconPause
@@ -116,34 +117,35 @@ func (a *App) livePopoutFrame(c *ui.Context, t *ui.Theme) {
 					pauseIcon = iconPlay
 					pauseLabel = a.tr("Resume")
 				}
-				kit.IconButton(c.Key("popout-pause"), t, pauseIcon, pauseLabel, func() {
+				kit.IconButton(t, pauseIcon, pauseLabel, func() {
 					if a.Rec != nil && !a.busy {
 						a.Rec.SetPaused(!a.recordingPaused)
 					}
 				}).Tooltip(pauseLabel)
 
-				if kit.Button(c.Key("popout-stop"), t, kit.Danger, iconStopSolid, a.tr("Stop"), a.busy).
-					Tooltip(a.tr("Stop recording")).Clicked() {
+				kit.Button(t, kit.Danger, iconStopSolid, a.tr("Stop"), a.busy).
+					Tooltip(a.tr("Stop recording")).OnClick(func() {
+					defer kit.Changed()
+
 					a.stopRecording(false)
-				}
+				})
 			}
 
-			kit.IconButton(c.Key("popout-dock"), t, iconExitFull, a.tr("Dock back"), func() {
+			kit.IconButton(t, iconExitFull, a.tr("Dock back"), func() {
 				a.closeLivePopout(true)
 			}).Tooltip(a.tr("Dock back into Ottr"))
 		})
 
 		// Sub-header: spoken language & translation target menus.
-		ui.Row(c).FillWidth().Padding(6, 10).Gap(4).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.Separator).Children(func() {
-			a.liveLanguageMenu(c, t)
+		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 10), s.Gap(4), s.Align(s.Center), s.BorderColor(p.Separator), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			a.liveLanguageMenu(t)
 			if a.canTranslateLive() {
-				a.liveTargetMenu(c, t)
+				a.liveTargetMenu(t)
 			}
-			ui.Spacer(c)
-			ui.Text(c, a.tr("Hidden from recording")).FontSize(11).TextColor(p.Label3).SingleLine()
+			ui.Spacer()
+			ui.Text(a.tr("Hidden from recording")).Style(s.FontSize(11), s.TextColor(p.Label3), s.SingleLine(true))
 		})
 
-		a.liveTranscriptLines(c, t)
+		a.liveTranscriptLines(t)
 	})
 }

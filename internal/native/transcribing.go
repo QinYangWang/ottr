@@ -1,6 +1,7 @@
 package native
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/asr"
@@ -85,51 +86,51 @@ func (a *App) autoTranscribe(m library.Media) {
 }
 
 // liveNote is the dashed band that says where the lines under it came from.
-func (a *App) liveNote(c *ui.Context, t *ui.Theme, text string) {
+func (a *App) liveNote(t *ui.Theme, text string) {
 	p := pal(t)
-	ui.Row(c).FillWidth().Padding(8, 12).Gap(8).AlignItems(ui.Center).Radius(kit.RadiusCard).
-		BorderStyle(ui.BorderDashed).Border(1, p.Separator2).Background(p.Grouped).Children(func() {
-		ui.Icon(c, iconCaptions).FontSize(14).TextColor(p.Label3)
-		ui.Text(c, text).FontSize(12).TextColor(p.Label2)
+	ui.Row().Style(s.Width(s.Fill), s.Padding(8, 12), s.Gap(8), s.Align(s.Center), s.Radius(kit.RadiusCard), s.BorderStyle(s.Dashed), s.BorderWidth(1), s.BorderColor(p.Separator2), s.Background(p.Grouped)).Children(func() {
+		ui.Icon(iconCaptions).Style(s.FontSize(14), s.TextColor(p.Label3))
+		ui.Text(text).Style(s.FontSize(12), s.TextColor(p.Label2))
 	})
 }
 
 // provisionalLines are the lines the live pass heard while the recording was
 // written, shown with their timestamps until the full pass finishes.
-func (a *App) provisionalLines(c *ui.Context, t *ui.Theme, dimmed bool) {
+func (a *App) provisionalLines(t *ui.Theme, dimmed bool) {
 	p := pal(t)
 	for _, line := range a.provisional {
 		if !line.final {
 			continue
 		}
-		row := ui.Column(c.Key(line.utterance)).FillWidth().Gap(3)
+		row := ui.Column().Key(line.utterance).Style(s.Width(s.Fill), s.Gap(3))
 		if dimmed {
-			row.Opacity(0.75)
+			row.Style(s.Opacity(0.75))
 		}
 		row.Children(func() {
-			mono(ui.Text(c, fmtDuration(line.at))).FontSize(11).TextColor(p.Label3)
-			ui.Text(c, line.text).FontSize(13).TextColor(p.Label2)
+			mono(ui.Text(fmtDuration(line.at))).Style(s.FontSize(11), s.TextColor(p.Label3))
+			ui.Text(line.text).Style(s.FontSize(13), s.TextColor(p.Label2))
 		})
 	}
 }
 
 // liveTranscriptTab is the transcript a recording already has when it stops:
 // the lines heard live, with the full pass one click away.
-func (a *App) liveTranscriptTab(c *ui.Context, t *ui.Theme, m library.Media) {
+func (a *App) liveTranscriptTab(t *ui.Theme, m library.Media) {
 	p := pal(t)
-	ui.Column(c).Fill().MinHeight(0).Children(func() {
-		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(12, 20, 16, 20).Gap(12).Children(func() {
-				a.liveNote(c, t, a.tr("Transcribed live while recording. The full pass refines the transcript."))
-				a.provisionalLines(c, t, false)
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+		kit.ScrollView("transcribing/1").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+			ui.Column().Style(s.Padding(12, 20, 16, 20), s.Gap(12)).Children(func() {
+				a.liveNote(t, a.tr("Transcribed live while recording. The full pass refines the transcript."))
+				a.provisionalLines(t, false)
 			})
 		})
-		ui.Row(c).FillWidth().Shrink(0).Padding(12, 20).Gap(8).AlignItems(ui.Center).
-			BorderWidth(1, 0, 0, 0).BorderColor(p.Separator).Children(func() {
-			ui.Spacer(c)
-			if kit.Button(c, t, kit.Secondary, iconRefresh, a.tr("Transcribe again"), false).Clicked() {
+		ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(12, 20), s.Gap(8), s.Align(s.Center), s.BorderColor(p.Separator), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+			ui.Spacer()
+			kit.Button(t, kit.Secondary, iconRefresh, a.tr("Transcribe again"), false).OnClick(func() {
+				defer kit.Changed()
+
 				a.startTranscribe(m.ID)
-			}
+			})
 		})
 	})
 }
@@ -161,33 +162,32 @@ func (a *App) transcribeStage(job jobs.Job) string {
 // the step it is in, how far it has come in all, and the bar under them;
 // Cancel; then the live lines of the recording until the full pass replaces
 // them.
-func (a *App) transcribingPanel(c *ui.Context, t *ui.Theme, m library.Media) {
+func (a *App) transcribingPanel(t *ui.Theme, m library.Media) {
 	p := pal(t)
 	job := a.job
-	ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Padding(16, 20, 20, 20).Gap(14).Children(func() {
+	kit.ScrollView("transcribing/2").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Padding(16, 20, 20, 20), s.Gap(14)).Children(func() {
 			// The stage and the share done over the bar; Stop sits to the right of
 			// all of it, an x.
-			ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Gap(8).Label(a.tr("Transcription progress")).Children(func() {
-					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, a.transcribeStage(job)).FontSize(13).FontWeight(500).TextColor(p.Label).
-							SingleLine().Grow(1).MinWidth(0)
-						mono(ui.Text(c, a.trf("%d%%", int(job.Progress*100)))).FontSize(12).TextColor(p.Label2).Shrink(0)
+			ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(8)).Label(a.tr("Transcription progress")).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Text(a.transcribeStage(job)).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.Label), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+						mono(ui.Text(a.trf("%d%%", int(job.Progress*100)))).Style(s.FontSize(12), s.TextColor(p.Label2), s.NoShrink(true))
 					})
 					value := job.Progress
 					if !job.Running() || value <= 0 {
 						value = -1
 					}
-					progressBar(c, t, value, 0)
+					progressBar(t, value, 0)
 				})
 				if job.Running() {
-					kit.IconButton(c, t, iconClose, a.tr("Stop this job"), a.cancelJob)
+					kit.IconButton(t, iconClose, a.tr("Stop this job"), a.cancelJob)
 				}
 			})
 			if a.provisionalID == m.ID && len(a.provisional) > 0 {
-				a.liveNote(c, t, a.tr("Live transcript shown until the full pass replaces it."))
-				a.provisionalLines(c, t, true)
+				a.liveNote(t, a.tr("Live transcript shown until the full pass replaces it."))
+				a.provisionalLines(t, true)
 			}
 		})
 	})

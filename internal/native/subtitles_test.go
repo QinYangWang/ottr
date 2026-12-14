@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/asr"
@@ -60,7 +61,7 @@ func TestLiveSubtitlesPreviewSpansTheRow(t *testing.T) {
 	a, _ := newTestApp(t)
 	a.showSubtitles()
 	for _, size := range [][2]int{{WideWidth, WideHeight}, {900, 620}} {
-		tt := ui.NewTester(a.view, size[0], size[1])
+		tt := ui.NewTester(a.view, float32(size[0]), float32(size[1]))
 		tt.Frame()
 		preview, ok := tt.Find("Overlay preview")
 		start, startOK := tt.Find("Start Subtitles")
@@ -103,7 +104,7 @@ func TestLiveSubtitlesTextStyleIsSaved(t *testing.T) {
 		t.Fatalf("no preview line or text size: %q", tt.Texts())
 	}
 	// The slider ends 10px before its value, its track 8px inside that.
-	tt.ClickAt(px.X-12, px.Y+px.H/2)
+	tt.ClickAt(ui.Point{X: px.X - 12, Y: px.Y + px.H/2})
 	tt.Frame()
 	if a.subSize != subSizeMax {
 		t.Fatalf("the slider's end set the size to %v, not %v", a.subSize, subSizeMax)
@@ -165,10 +166,10 @@ func TestHexColor(t *testing.T) {
 func TestSubtitleTextShadowsOnlyAtRest(t *testing.T) {
 	a, _ := newTestApp(t)
 	ink := func(shadow bool) (dark int) {
-		tt := ui.NewTester(func(c *ui.Context) {
-			a.applyTheme(c)
-			ui.Column(c).Fill().Center().Children(func() { a.subtitleText(c, "月がきれい", "", shadow) })
-		}, 300, 80)
+		tt := ui.NewTester(rooted(func() {
+			a.applyTheme()
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() { a.subtitleText("月がきれい", "", shadow) })
+		}), 300, 80)
 		tt.SetDark(false)
 		tt.Frame()
 		img := tt.Image()

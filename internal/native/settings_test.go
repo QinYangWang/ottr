@@ -87,7 +87,7 @@ func TestTranslateSettingsPage(t *testing.T) {
 	if !ok {
 		t.Fatalf("the prompts did not open: %q", tt.Texts())
 	}
-	tt.ClickAt(title.X+20, title.Y+title.H+40) // in its box, under the title
+	tt.ClickAt(ui.Point{X: title.X + 20, Y: title.Y + title.H + 40}) // in its box, under the title
 	tt.Frame()
 	if !tt.Focused("Summarize transcript") {
 		t.Fatal("the summary prompt box did not take the focus")
@@ -274,15 +274,15 @@ func TestTranslateSettingsAIProviders(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		return tt.ChooseMenuItem(path...)
+		return chooseMenu(tt, path...)
 	}
 	if err := choose("Model", "Google"); err == nil {
 		t.Error("the menu offers Google")
 	}
-	tt.CloseMenu()
+	closeMenu(tt)
 	tt.Frame()
 	if err := choose("Model", "Index-Translate"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Menu())
+		t.Fatalf("%v: %q", err, shownMenu(tt))
 	}
 	waitUntil(t, tt, "the menu did not choose Index-Translate", func() bool { return a.Trans.InUse() == translate.ProviderIndex })
 	if err := choose("Model", "Mine"); err != nil {
@@ -402,7 +402,7 @@ func TestSummaryTabWithoutAnAIProvider(t *testing.T) {
 // settingsTester draws the main window with one Settings section open.
 func settingsTester(a *App, tab, width, height int) *ui.Tester {
 	a.settingsOpen, a.settingsTab = true, tab
-	return ui.NewTester(a.view, width, height)
+	return ui.NewTester(a.view, float32(width), float32(height))
 }
 
 // With nothing installed, the transcription page says what to do and offers

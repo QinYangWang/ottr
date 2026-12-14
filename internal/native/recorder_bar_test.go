@@ -37,8 +37,8 @@ func choose(t *testing.T, tt *ui.Tester, button, item string) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem(item); err != nil {
-		t.Fatalf("%s offers %q: %v", button, tt.Menu(), err)
+	if err := chooseMenu(tt, item); err != nil {
+		t.Fatalf("%s offers %q: %v", button, shownMenu(tt), err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
@@ -147,8 +147,8 @@ func TestRecorderBarMenusChoose(t *testing.T) {
 
 	_ = tt.Click("Camera")
 	tt.Frame()
-	if len(tt.Menu()) != 0 {
-		t.Errorf("the camera, not built yet, opened %q", tt.Menu())
+	if len(shownMenu(tt)) != 0 {
+		t.Errorf("the camera, not built yet, opened %q", shownMenu(tt))
 	}
 }
 
@@ -187,17 +187,17 @@ func TestRecorderCaptionsPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if menu := strings.Join(tt.Menu(), "|"); !strings.Contains(menu, "Model") || !strings.Contains(menu, "Language") {
-		t.Fatalf("the spoken language menu offers %q", tt.Menu())
+	if menu := strings.Join(shownMenu(tt), "|"); !strings.Contains(menu, "Model") || !strings.Contains(menu, "Language") {
+		t.Fatalf("the spoken language menu offers %q", shownMenu(tt))
 	}
 	if err := tt.Click("Translate into"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if menu := strings.Join(tt.Menu(), "|"); !strings.Contains(menu, "Model") || !strings.Contains(menu, "Language") {
-		t.Fatalf("the translation menu offers %q", tt.Menu())
+	if menu := strings.Join(shownMenu(tt), "|"); !strings.Contains(menu, "Model") || !strings.Contains(menu, "Language") {
+		t.Fatalf("the translation menu offers %q", shownMenu(tt))
 	}
-	if err := tt.ChooseMenuItem("Language", "Español"); err != nil {
+	if err := chooseMenu(tt, "Language", "Español"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(250 * time.Millisecond)
@@ -220,7 +220,7 @@ func TestRecorderBarWhileRecording(t *testing.T) {
 	a := recorderBarApp(t)
 	a.recording = true
 	a.startedAt = time.Now().Add(-23 * time.Second)
-	tt := ui.NewTester(func(c *ui.Context) { a.frame(c, a.applyTheme(c)) }, WideWidth, WideHeight)
+	tt := ui.NewTester(rooted(func() { a.frame(a.applyTheme()) }), WideWidth, WideHeight)
 	tt.Frame()
 	for _, want := range []string{"00:00:23", "Stop Recording", "Pause"} {
 		if !tt.HasText(want) {
@@ -233,8 +233,8 @@ func TestRecorderBarWhileRecording(t *testing.T) {
 	before := a.sourceID
 	_ = tt.Click("Screen")
 	tt.Frame()
-	if len(tt.Menu()) != 0 || a.sourceID != before {
-		t.Errorf("the source could be changed while recording: %q %q", tt.Menu(), a.sourceID)
+	if len(shownMenu(tt)) != 0 || a.sourceID != before {
+		t.Errorf("the source could be changed while recording: %q %q", shownMenu(tt), a.sourceID)
 	}
 }
 
@@ -253,11 +253,11 @@ func TestRecordingFeedsTheLevelHistories(t *testing.T) {
 	a.startedAt = time.Now()
 	// a.view would mirror the idle test recorder; drain what a.update queued
 	// and draw the frame instead.
-	tt := ui.NewTester(func(c *ui.Context) {
-		th := a.applyTheme(c)
+	tt := ui.NewTester(rooted(func() {
+		th := a.applyTheme()
 		a.drain()
-		a.frame(c, th)
-	}, WideWidth, WideHeight)
+		a.frame(th)
+	}), WideWidth, WideHeight)
 	tt.Frame()
 	if len(starts) != 0 {
 		t.Fatalf("a monitor opened beside the recording: %q", starts)
@@ -294,7 +294,7 @@ func TestRecordingFeedsTheLevelHistories(t *testing.T) {
 // filled Pause before Stop while recording.
 func TestRecordButtonSaysStartAndStop(t *testing.T) {
 	a := recorderBarApp(t)
-	tt := ui.NewTester(func(c *ui.Context) { a.frame(c, a.applyTheme(c)) }, WideWidth, WideHeight)
+	tt := ui.NewTester(rooted(func() { a.frame(a.applyTheme()) }), WideWidth, WideHeight)
 	tt.Frame()
 	if !tt.HasText("Start") || tt.HasText("Pause") {
 		t.Fatalf("the idle button does not say Start alone: %q", tt.Texts())
@@ -327,31 +327,32 @@ func TestLiveCaptionsAutoScrollAndResume(t *testing.T) {
 			final:     true,
 		})
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.liveTranscript(c, a.applyTheme(c))
-	}, 340, 320)
+	tt := ui.NewTester(rooted(func() {
+		a.liveTranscript(a.applyTheme())
+	}), 340, 320)
 	tt.Frame()
-	if a.liveScroll.MaxY <= 0 {
-		t.Fatalf("expected scrollable live captions, MaxY=%v", a.liveScroll.MaxY)
+	if a.liveScroll().MaxY() <= 0 {
+		t.Fatalf("expected scrollable live captions, MaxY=%v", a.liveScroll().MaxY())
 	}
-	if a.liveScroll.Y < a.liveScroll.MaxY-1 {
-		t.Fatalf("default did not scroll to bottom: Y=%v MaxY=%v", a.liveScroll.Y, a.liveScroll.MaxY)
+	if a.liveScroll().Y() < a.liveScroll().MaxY()-1 {
+		t.Fatalf("default did not scroll to bottom: Y=%v MaxY=%v", a.liveScroll().Y(), a.liveScroll().MaxY())
 	}
 	if _, ok := tt.Find("Jump to latest"); ok {
 		t.Fatal("Jump to latest button should be hidden while following bottom")
 	}
 
 	// New line arrives while following -> stays pinned to new bottom.
-	oldMax := a.liveScroll.MaxY
+	oldMax := a.liveScroll().MaxY()
 	a.late = append(a.late, liveLine{at: 26000, utterance: 26, text: "newest line", final: true})
 	tt.Frame()
-	if a.liveScroll.MaxY <= oldMax || a.liveScroll.Y < a.liveScroll.MaxY-1 {
-		t.Fatalf("did not follow new line: Y=%v MaxY=%v (oldMax=%v)", a.liveScroll.Y, a.liveScroll.MaxY, oldMax)
+	if a.liveScroll().MaxY() <= oldMax || a.liveScroll().Y() < a.liveScroll().MaxY()-1 {
+		t.Fatalf("did not follow new line: Y=%v MaxY=%v (oldMax=%v)", a.liveScroll().Y(), a.liveScroll().MaxY(), oldMax)
 	}
 
 	// User scrolls up -> detaches, new lines do NOT force scroll back down, button appears.
-	a.liveScroll.Y = 0
+	a.liveScroll().ScrollTo(0, 0)
 	tt.Frame()
+	tt.Frame() // where a scroll lands is known as its frame shows: the next one follows it
 	if !a.liveFollowDetached {
 		t.Fatal("scrolling up did not detach auto-follow")
 	}
@@ -360,8 +361,8 @@ func TestLiveCaptionsAutoScrollAndResume(t *testing.T) {
 	}
 	a.late = append(a.late, liveLine{at: 27000, utterance: 27, text: "another line while reading", final: true})
 	tt.Frame()
-	if a.liveScroll.Y > 1 {
-		t.Fatalf("detached scroll jumped to Y=%v when new line arrived", a.liveScroll.Y)
+	if a.liveScroll().Y() > 1 {
+		t.Fatalf("detached scroll jumped to Y=%v when new line arrived", a.liveScroll().Y())
 	}
 
 	// Clicking Jump to latest snaps to bottom, hides button, and resumes follow.
@@ -369,21 +370,23 @@ func TestLiveCaptionsAutoScrollAndResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.liveFollowDetached || a.liveScroll.Y < a.liveScroll.MaxY-1 {
-		t.Fatalf("Jump to latest left detached=%v Y=%v MaxY=%v", a.liveFollowDetached, a.liveScroll.Y, a.liveScroll.MaxY)
+	if a.liveFollowDetached || a.liveScroll().Y() < a.liveScroll().MaxY()-1 {
+		t.Fatalf("Jump to latest left detached=%v Y=%v MaxY=%v", a.liveFollowDetached, a.liveScroll().Y(), a.liveScroll().MaxY())
 	}
 	if _, ok := tt.Find("Jump to latest"); ok {
 		t.Fatal("Jump to latest button stayed visible after jumping to bottom")
 	}
 
 	// Detach again, then manually scroll back to the bottom -> resumes follow automatically.
-	a.liveScroll.Y = 0
+	a.liveScroll().ScrollTo(0, 0)
 	tt.Frame()
+	tt.Frame() // where a scroll lands is known as its frame shows: the next one follows it
 	if !a.liveFollowDetached {
 		t.Fatal("second scroll up did not detach")
 	}
-	a.liveScroll.Y = a.liveScroll.MaxY
+	a.liveScroll().ScrollTo(0, a.liveScroll().MaxY())
 	tt.Frame()
+	tt.Frame() // where a scroll lands is known as its frame shows: the next one follows it
 	if a.liveFollowDetached {
 		t.Fatal("manually scrolling back to bottom did not resume auto-follow")
 	}
@@ -472,9 +475,9 @@ func TestLiveSubtitlePopoutWindow(t *testing.T) {
 	}
 
 	// Render the recording subtitle panel and click Pop out.
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.liveTranscript(c, a.applyTheme(c))
-	}, 420, 520)
+	tt := ui.NewTester(rooted(func() {
+		a.liveTranscript(a.applyTheme())
+	}), 420, 520)
 	tt.Frame()
 	if err := tt.Click("Pop out"); err != nil {
 		t.Fatalf("expected Pop out button on recording subtitle header: %v", err)
@@ -486,9 +489,9 @@ func TestLiveSubtitlePopoutWindow(t *testing.T) {
 
 	// Render the standalone pop-out window view and verify top recording
 	// progress, controls, and live captions.
-	pop := ui.NewTester(func(c *ui.Context) {
-		a.livePopoutFrame(c, a.applyTheme(c))
-	}, livePopoutWidth, livePopoutHeight)
+	pop := ui.NewTester(rooted(func() {
+		a.livePopoutFrame(a.applyTheme())
+	}), livePopoutWidth, livePopoutHeight)
 	pop.Frame()
 	for _, want := range []string{"Recording", "00:01:", "Stop", "Hidden from recording", "Hello from the standup"} {
 		if !strings.Contains(strings.Join(pop.Texts(), " "), want) {
@@ -518,7 +521,7 @@ func TestAudioNotesPageRendersSplitTranscriptAndNotes(t *testing.T) {
 	a.audioNotes = []audioKeyNote{
 		{atMs: 12000, text: "Follow up on push protocol"},
 	}
-	tt := ui.NewTester(func(c *ui.Context) { a.frame(c, a.applyTheme(c)) }, WideWidth, WideHeight)
+	tt := ui.NewTester(rooted(func() { a.frame(a.applyTheme()) }), WideWidth, WideHeight)
 	tt.Frame()
 	joined := strings.Join(tt.Texts(), " ")
 	for _, want := range []string{"New recording", "Audio-only meeting check", "Live summary", "Follow up on push protocol"} {

@@ -220,8 +220,8 @@ func TestOverlayDock(t *testing.T) {
 	if err := tt.Click("Translate into"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("Deutsch"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Menu())
+	if err := chooseMenu(tt, "Deutsch"); err != nil {
+		t.Fatalf("%v: %q", err, shownMenu(tt))
 	}
 	tt.Frame()
 	if a.trLang != "de" || !a.liveTranslate {
@@ -249,8 +249,8 @@ func TestOverlayDock(t *testing.T) {
 	if lit := tt.Image().RGBAAt(int(spoken.X)+1, int(spoken.Y)+16); int(lit.R)-int(dim.R) < 20 {
 		t.Errorf("the button does not stay lit while its menu shows: %v then %v", dim, lit)
 	}
-	if err := tt.ChooseMenuItem("日本語"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Menu())
+	if err := chooseMenu(tt, "日本語"); err != nil {
+		t.Fatalf("%v: %q", err, shownMenu(tt))
 	}
 	tt.Frame()
 	if a.defaultLanguage != "ja" {
@@ -315,13 +315,13 @@ func TestOverlayDragMovesAndSaves(t *testing.T) {
 			t.Fatalf("no %q: %q", label, tt.Texts())
 		}
 		x, y := r.X+r.W/2, r.Y+r.H/2
-		tt.Press(x, y)
+		tt.Press(ui.Point{X: x, Y: y}, 0)
 		tt.Frame()
 		for i := float32(1); i <= 4; i++ {
-			tt.Move(x+dx*i/4, y+dy*i/4)
+			tt.MoveTo(ui.Point{X: x + dx*i/4, Y: y + dy*i/4})
 			tt.Frame()
 		}
-		tt.Release(x+dx, y+dy)
+		tt.Release(ui.Point{X: x + dx, Y: y + dy})
 		tt.Frame()
 	}
 	drag("Drag to move the subtitles", 128, -50)

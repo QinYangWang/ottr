@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/library"
@@ -77,32 +78,30 @@ func (a *App) sidebarVisible(layout string) bool {
 // appTopBar is QQ's full-width desktop title strip: the brand on the left,
 // optional performance stats beside it, window controls on the right, and drag
 // room between them.
-func (a *App) appTopBar(c *ui.Context, t *ui.Theme) {
+func (a *App) appTopBar(t *ui.Theme) {
+	c := ui.Current()
 	bar := c.TitleBar()
-	ui.Row(c).FillWidth().Height(TitleBarHeight).Shrink(0).
-		Padding(0, bar.Right+12, 0, bar.Left+16).Gap(10).AlignItems(ui.Center).
-		Background(kit.Chrome(t)).DragWindow().Children(func() {
-		wordmark(c, t)
+	ui.Row().Style(s.Width(s.Fill), s.Height(TitleBarHeight), s.NoShrink(true), s.Padding(0, bar.Get().Right+12, 0, bar.Get().Left+16), s.Gap(10), s.Align(s.Center), s.Background(kit.Chrome(t))).DragWindow().Children(func() {
+		wordmark(t)
 		if a.perfMonitor {
-			a.perfBadge(c, t)
+			a.perfBadge(t)
 		}
-		ui.Spacer(c)
-		a.windowButtons(c, t)
+		ui.Spacer()
+		a.windowButtons(t)
 	})
 }
 
 const perfInterval = time.Second
 
-func (a *App) perfBadge(c *ui.Context, t *ui.Theme) {
+func (a *App) perfBadge(t *ui.Theme) {
 	p := pal(t)
 	now := time.Now()
 	if a.perfAt.IsZero() || now.Sub(a.perfAt) >= perfInterval {
 		a.samplePerfNow()
 	}
-	c.After(perfInterval)
-	ui.Row(c).Height(22).Padding(2, 8, 0, 8).Margin(1, 0, 0, 0).Radius(kit.RadiusSM).AlignItems(ui.Center).
-		Background(p.Hover).Shrink(0).Tooltip(a.perfTooltip()).Children(func() {
-		mono(ui.Text(c, a.perfSummary())).FontSize(11).LineHeight(1).TextColor(p.Label2).SingleLine()
+	a.after(perfInterval)
+	ui.Row().Style(s.Height(22), s.Padding(2, 8, 0, 8), s.Margin(1, 0, 0, 0), s.Radius(kit.RadiusSM), s.Align(s.Center), s.Background(p.Hover), s.NoShrink(true)).Tooltip(a.perfTooltip()).Children(func() {
+		mono(ui.Text(a.perfSummary())).Style(s.FontSize(11), s.LineHeight(1), s.TextColor(p.Label2), s.SingleLine(true))
 	})
 }
 
@@ -240,22 +239,22 @@ func formatPerfFull(cpu float64, mem uint64, asrProcs int, asrCPU float64, asrMe
 
 // toolbar is a page's second-row title and tools. On desktop the global top
 // bar owns the brand and window controls; the narrow pane keeps them here.
-func (a *App) toolbar(c *ui.Context, t *ui.Theme, lead, tools func()) {
+func (a *App) toolbar(t *ui.Theme, lead, tools func()) {
+	c := ui.Current()
 	p := pal(t)
 	bar := c.TitleBar()
-	width, _ := c.Size()
+	width, _ := winSize()
 	layout := layoutOf(width)
 	_, detail := a.current()
-	left, right := toolbarLeft(c), float32(16)
+	left, right := toolbarLeft(), float32(16)
 	if layout == "narrow" {
-		right = bar.Right + 8
+		right = bar.Get().Right + 8
 	}
-	ui.Row(c).FillWidth().Height(kit.ToolbarHeight).Shrink(0).
-		Padding(0, right, 0, left).Gap(8).AlignItems(ui.Center).
+	ui.Row().Style(s.Width(s.Fill), s.Height(kit.ToolbarHeight), s.NoShrink(true), s.Padding(0, right, 0, left), s.Gap(8), s.Align(s.Center)).
 		DragWindow().Children(func() {
-		leadRow := ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center)
+		leadRow := ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(6), s.Align(s.Center))
 		if a.recording {
-			leadRow.Basis(0)
+			leadRow.Style(s.Basis(0))
 		}
 		leadRow.Children(func() {
 			if a.sidebarToggleShown(layout) {
@@ -263,28 +262,28 @@ func (a *App) toolbar(c *ui.Context, t *ui.Theme, lead, tools func()) {
 				if a.sidebarVisible(layout) {
 					label = a.tr("Hide Sidebar")
 				}
-				kit.IconButton(c, t, iconPanelLeft, label, func() { a.sidebarToggled = !a.sidebarToggled })
+				kit.IconButton(t, iconPanelLeft, label, func() { a.sidebarToggled = !a.sidebarToggled })
 			}
 			if layout == "narrow" && !(detail || a.settingsOpen) {
-				wordmark(c, t)
+				wordmark(t)
 				if lead != nil {
-					ui.Box(c).Width(1).Height(22).Shrink(0).Background(p.Separator)
+					ui.Box().Style(s.Width(1), s.Height(22), s.NoShrink(true), s.Background(p.Separator))
 				}
 			}
 			if lead != nil {
 				lead()
 			}
 		})
-		toolsRow := ui.Row(c).Shrink(0).Gap(6).AlignItems(ui.Center).Justify(ui.End)
+		toolsRow := ui.Row().Style(s.NoShrink(true), s.Gap(6), s.Align(s.Center), s.Justify(s.End))
 		if a.recording {
-			toolsRow.Grow(1).Basis(0).Shrink(1).MinWidth(0)
+			toolsRow.Style(s.Grow(1), s.Basis(0), s.Shrink(1), s.MinWidth(0))
 		}
 		toolsRow.Children(func() {
 			if tools != nil {
 				tools()
 			}
 			if layout == "narrow" {
-				a.windowButtons(c, t)
+				a.windowButtons(t)
 			}
 		})
 	})
@@ -292,10 +291,11 @@ func (a *App) toolbar(c *ui.Context, t *ui.Theme, lead, tools func()) {
 
 // toolbarLeft is the toolbar's left padding: room for the window's own
 // controls in the narrow pane, 16 elsewhere.
-func toolbarLeft(c *ui.Context) float32 {
-	width, _ := c.Size()
+func toolbarLeft() float32 {
+	c := ui.Current()
+	width, _ := winSize()
 	if layoutOf(width) == "narrow" {
-		return 10 + c.TitleBar().Left
+		return 10 + c.TitleBar().Get().Left
 	}
 	return 16
 }
@@ -311,8 +311,8 @@ func (a *App) sidebarToggleShown(layout string) bool {
 // button: the toolbar's 16 DIPs of room plus the icon's inset in the button
 // ((32 − 16)/2), so the margin lines up with the icon, not the button's
 // edge. In the narrow layout the window's own buttons are the right edge.
-func toolbarRightIcon(c *ui.Context) float32 {
-	width, _ := c.Size()
+func toolbarRightIcon() float32 {
+	width, _ := winSize()
 	if layoutOf(width) == "narrow" {
 		return 16
 	}
@@ -321,9 +321,9 @@ func toolbarRightIcon(c *ui.Context) float32 {
 
 // titleInset is where a toolbar's title starts, from the page's left edge,
 // so that what is under the title can line up with it.
-func (a *App) titleInset(c *ui.Context) float32 {
-	width, _ := c.Size()
-	inset := toolbarLeft(c)
+func (a *App) titleInset() float32 {
+	width, _ := winSize()
+	inset := toolbarLeft()
 	if a.sidebarToggleShown(layoutOf(width)) {
 		inset += 32 + 6 // the button and the lead row's gap
 	}
@@ -331,10 +331,9 @@ func (a *App) titleInset(c *ui.Context) float32 {
 }
 
 // toolbarTitle is the single title in a toolbar.
-func toolbarTitle(c *ui.Context, t *ui.Theme, title string) {
+func toolbarTitle(t *ui.Theme, title string) {
 	p := pal(t)
-	ui.Text(c, title).FontSize(15).FontWeight(600).LetterSpacing(-0.2).
-		TextColor(p.Label).SingleLine().MinWidth(0).Shrink(1)
+	ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.LetterSpacing(-0.2), s.TextColor(p.Label), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 }
 
 // ---------------------------------------------------------------- sidebar
@@ -342,48 +341,47 @@ func toolbarTitle(c *ui.Context, t *ui.Theme, title string) {
 // navSidebar is the 240px sidebar, full height: the wordmark, New Recording,
 // the library and its collections, the speakers, and at the bottom the disk
 // and Settings.
-func (a *App) navSidebar(c *ui.Context, t *ui.Theme) {
+func (a *App) navSidebar(t *ui.Theme) {
+	c := ui.Current()
 	bar := c.TitleBar()
-	width, _ := c.Size()
-	ui.Column(c).Width(sidebarWidth).Shrink(0).Padding(0, 10, 10, 10).
-		Margin(8, 0, 8, 8).Radius(kit.RadiusPane).Background(pal(t).Sidebar).Children(func() {
-		ui.Row(c).FillWidth().Height(kit.ToolbarHeight).Shrink(0).
-			Padding(0, 0, 0, 10+bar.Left).AlignItems(ui.Center).DragWindow().Children(func() {
-			wordmark(c, t)
-			ui.Spacer(c)
+	width, _ := winSize()
+	ui.Column().Style(s.Width(sidebarWidth), s.NoShrink(true), s.Padding(0, 10, 10, 10), s.Margin(8, 0, 8, 8), s.Radius(kit.RadiusPane), s.Background(pal(t).Sidebar)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(kit.ToolbarHeight), s.NoShrink(true), s.Padding(0, 0, 0, 10+bar.Get().Left), s.Align(s.Center)).DragWindow().Children(func() {
+			wordmark(t)
+			ui.Spacer()
 			if layoutOf(width) != "narrow" {
-				kit.IconButton(c, t, iconPanelLeft, a.tr("Hide Sidebar"), func() { a.sidebarToggled = !a.sidebarToggled })
+				kit.IconButton(t, iconPanelLeft, a.tr("Hide Sidebar"), func() { a.sidebarToggled = !a.sidebarToggled })
 			}
 		})
-		a.sidebarSearch(c, t)
-		a.navModes(c, t)
-		navLabel(c, t, a.tr("Library"))
-		a.navFilter(c, t, iconLibrary, "All Media", filterAll)
-		a.navFilter(c, t, iconVideo, "Recordings", filterRecordings)
-		a.navFilter(c, t, iconImport, "Imports", filterImports)
-		navLabel(c, t, a.tr("Collections"))
-		a.navFilter(c, t, iconSparkles, "Summaries", filterSummary)
-		a.navFilter(c, t, iconAlertTriangle, "Needs Attention", filterAttention)
-		ui.Spacer(c)
-		a.statusCard(c, t)
-		ui.Box(c).Height(4)
-		if a.navRow(c, t, iconSettings, "Settings", "", a.settingsOpen, false) {
+		a.sidebarSearch(t)
+		a.navModes(t)
+		navLabel(t, a.tr("Library"))
+		a.navFilter(t, iconLibrary, "All Media", filterAll)
+		a.navFilter(t, iconVideo, "Recordings", filterRecordings)
+		a.navFilter(t, iconImport, "Imports", filterImports)
+		navLabel(t, a.tr("Collections"))
+		a.navFilter(t, iconSparkles, "Summaries", filterSummary)
+		a.navFilter(t, iconAlertTriangle, "Needs Attention", filterAttention)
+		ui.Spacer()
+		a.statusCard(t)
+		ui.Box().Style(s.Height(4))
+		if a.navRow(t, iconSettings, "Settings", "", a.settingsOpen, false) {
 			a.openSettings()
 			a.closeDetail()
 		}
 	})
 }
 
-func navLabel(c *ui.Context, t *ui.Theme, text string) {
-	ui.Row(c).Padding(14, 8, 4, 8).Children(func() {
-		ui.Text(c, text).FontSize(12).FontWeight(500).TextColor(pal(t).Label3).SingleLine()
+func navLabel(t *ui.Theme, text string) {
+	ui.Row().Style(s.Padding(14, 8, 4, 8)).Children(func() {
+		ui.Text(text).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(pal(t).Label3), s.SingleLine(true))
 	})
 }
 
 // navFilter is one library view in the sidebar.
-func (a *App) navFilter(c *ui.Context, t *ui.Theme, icon *ui.SVG, label, filter string) {
+func (a *App) navFilter(t *ui.Theme, icon *ui.SVG, label, filter string) {
 	on := a.libraryLit(filter)
-	if a.navRow(c, t, icon, label, strconv.Itoa(a.countOf(filter)), on, false) {
+	if a.navRow(t, icon, label, strconv.Itoa(a.countOf(filter)), on, false) {
 		a.closeSettings()
 		a.subtitlesOpen = false
 		a.filter = filter
@@ -396,41 +394,40 @@ func (a *App) navFilter(c *ui.Context, t *ui.Theme, icon *ui.SVG, label, filter 
 // navRow is one 28px row of the sidebar: a pastel line icon (a red dot when
 // icon is nil), the label, and a count in the meta colour. live tints it red
 // while recording.
-func (a *App) navRow(c *ui.Context, t *ui.Theme, icon *ui.SVG, label, count string, on, live bool) bool {
+func (a *App) navRow(t *ui.Theme, icon *ui.SVG, label, count string, on, live bool) bool {
 	p := pal(t)
 	tint := navTint(p, label)
 	key := "nav-" + label
 	label = a.tr(label)
-	row := ui.ButtonBase(c.Key(key)).Label(label).FillWidth().Height(28).Padding(0, 8).Gap(9).
-		Radius(7).AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer)
+	row := ui.ButtonBase().Key(key).Label(label).Style(s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Gap(9), s.Radius(7), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer))
 	ink := p.Label
 	switch {
 	case live:
-		row.Background(p.RedSoft)
+		row.Style(s.Background(p.RedSoft))
 		ink = p.RedInk
 	case on:
-		row.Background(p.Selected)
-	case row.Hovered():
-		row.Background(p.Hover)
+		row.Style(s.Background(p.Selected))
+	default:
+		row.Style(s.Hover(s.Background(p.Hover)))
 	}
 	row.Children(func() {
 		if icon == nil {
-			ui.Box(c).Size(10, 10).Radius(5).Shrink(0).Margin(0, 3, 0, 3).Background(p.Red)
+			ui.Box().Style(s.Width(10), s.Height(10), s.Radius(5), s.NoShrink(true), s.Margin(0, 3, 0, 3), s.Background(p.Red))
 		} else {
-			ui.Icon(c, icon).FontSize(16).TextColor(tint).Shrink(0)
+			ui.Icon(icon).Style(s.FontSize(16), s.TextColor(tint), s.NoShrink(true))
 		}
-		text := ui.Text(c, label).FontSize(13).TextColor(ink).SingleLine().Grow(1).MinWidth(0)
+		text := ui.Text(label).Style(s.FontSize(13), s.TextColor(ink), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 		if on || live {
-			text.FontWeight(500)
+			text.Style(s.FontWeight(500))
 		}
 		if count != "" {
-			n := ui.Text(c, count).FontSize(12).FontFeatures("tnum").TextColor(p.Label3)
+			n := ui.Text(count).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.Label3))
 			if live {
-				n.TextColor(p.RedInk).FontWeight(600)
+				n.Style(s.TextColor(p.RedInk), s.FontWeight(600))
 			}
 		}
 	})
-	return row.Clicked()
+	return kit.Clicked(row, key)
 }
 
 // showRecorder opens the recorder: the capture page, or the live page while
@@ -445,13 +442,13 @@ func (a *App) showRecorder() {
 }
 
 // meter is the 4px bar a share is drawn with, a download or the disk.
-func meter(c *ui.Context, t *ui.Theme, value, width float32) {
+func meter(t *ui.Theme, value, width float32) {
 	p := pal(t)
-	bar := ui.Box(c).Height(4).Radius(2).Background(p.Fill)
+	bar := ui.Box().Style(s.Height(4), s.Radius(2), s.Background(p.Fill))
 	if width > 0 {
-		bar.Width(width).Shrink(0)
+		bar.Style(s.Width(width), s.NoShrink(true))
 	} else {
-		bar.FillWidth()
+		bar.Style(s.Width(s.Fill))
 	}
 	bar.Draw(func(pt *ui.Painter, r ui.Rect) {
 		pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * min(max(value, 0), 1), H: r.H}, p.Accent, 2)
@@ -460,16 +457,15 @@ func meter(c *ui.Context, t *ui.Theme, value, width float32) {
 
 // statusCard is the room left on the volume recordings go to, seen before it
 // matters: how much is available, and how much of the disk is used.
-func (a *App) statusCard(c *ui.Context, t *ui.Theme) {
+func (a *App) statusCard(t *ui.Theme) {
 	p := pal(t)
 	if !a.details.loaded {
 		a.loadDetails()
 	}
 	d := a.details
-	ui.Column(c).FillWidth().Padding(10).Gap(7).Radius(kit.RadiusCard).Border(1, p.Separator).
-		Background(pal(t).Cell).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, a.tr("Storage")).FontSize(12).TextColor(p.Label2).Grow(1)
+	ui.Column().Style(s.Width(s.Fill), s.Padding(10), s.Gap(7), s.Radius(kit.RadiusCard), s.BorderWidth(1), s.BorderColor(p.Separator), s.Background(pal(t).Cell)).Children(func() {
+		ui.Row().Style(s.Align(s.Center)).Children(func() {
+			ui.Text(a.tr("Storage")).Style(s.FontSize(12), s.TextColor(p.Label2), s.Grow(1))
 			text := "—"
 			switch {
 			case d.freeErr != "":
@@ -477,7 +473,7 @@ func (a *App) statusCard(c *ui.Context, t *ui.Theme) {
 			case d.free > 0:
 				text = a.trf("%s available", fmtSize(int64(d.free)))
 			}
-			label := ui.Text(c, text).FontSize(12).FontFeatures("tnum").TextColor(p.Label2)
+			label := ui.Text(text).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.Label2))
 			if d.freeErr != "" {
 				label.Tooltip(d.freeErr)
 			}
@@ -486,40 +482,40 @@ func (a *App) statusCard(c *ui.Context, t *ui.Theme) {
 		if d.total > 0 && d.free < d.total {
 			used = float32(d.total-d.free) / float32(d.total)
 		}
-		meter(c, t, used, 0)
+		meter(t, used, 0)
 	})
 }
 
 // tabBar is the narrow window's way around, at the bottom: Library, Record,
 // Speakers and Settings.
-func (a *App) tabBar(c *ui.Context, t *ui.Theme) {
+func (a *App) tabBar(t *ui.Theme) {
 	p := pal(t)
 	_, detail := a.current()
 	recorder := !a.settingsOpen && a.recorderOpen && (!detail || a.recording)
-	ui.Row(c).FillWidth().Height(60).Shrink(0).Padding(0, 0, 4, 0).Background(p.Sidebar).
-		BorderWidth(1, 0, 0, 0).BorderColor(p.Separator).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Height(60), s.NoShrink(true), s.Padding(0, 0, 4, 0), s.Background(p.Sidebar), s.BorderColor(p.Separator), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 		tab := func(icon *ui.SVG, label string, on bool, open func()) {
-			btn := ui.ButtonBase(c.Key(label)).Label(a.tr(label)).Grow(1).Basis(0).FillHeight().Center().
-				Cursor(ui.CursorPointer)
+			btn := ui.ButtonBase().Key(label).Label(a.tr(label)).Style(s.Grow(1), s.Basis(0), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer))
 			ink := p.Label3
 			if on {
 				ink = p.Accent
 			}
 			btn.Children(func() {
-				ui.Column(c).AlignItems(ui.Center).Gap(3).Children(func() {
+				ui.Column().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
 					if icon == nil {
-						ui.Column(c).Size(22, 22).Radius(11).Border(2, ink).Center().Children(func() {
-							ui.Box(c).Size(12, 12).Radius(6).Background(p.Red)
+						ui.Column().Style(s.Width(22), s.Height(22), s.Radius(11), s.BorderWidth(2), s.BorderColor(ink), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+							ui.Box().Style(s.Width(12), s.Height(12), s.Radius(6), s.Background(p.Red))
 						})
 					} else {
-						ui.Icon(c, icon).FontSize(21).TextColor(ink)
+						ui.Icon(icon).Style(s.FontSize(21), s.TextColor(ink))
 					}
-					ui.Text(c, a.tr(label)).FontSize(11).FontWeight(500).TextColor(ink).SingleLine()
+					ui.Text(a.tr(label)).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(ink), s.SingleLine(true))
 				})
 			})
-			if btn.Clicked() {
+			btn.OnClick(func() {
+				defer kit.Changed()
+
 				open()
-			}
+			})
 		}
 		tab(iconLibrary, "Library", !a.recorderOpen && !a.settingsOpen, func() {
 			a.closeSettings()
@@ -538,7 +534,7 @@ func (a *App) tabBar(c *ui.Context, t *ui.Theme) {
 
 // navTint is the pastel a sidebar entry's icon is drawn in, so that sections
 // tell apart at a glance.
-func navTint(p kit.Palette, label string) ui.Color {
+func navTint(p kit.Palette, label string) s.Color {
 	switch label {
 	case "All Media", "Settings":
 		return p.Label2
@@ -562,52 +558,53 @@ func navTint(p kit.Palette, label string) ui.Color {
 
 // sidebarSearch is the search at the top of the sidebar: it searches titles
 // and transcripts, and shows the library while there is a query.
-func (a *App) sidebarSearch(c *ui.Context, t *ui.Theme) {
+func (a *App) sidebarSearch(t *ui.Theme) {
 	p := pal(t)
-	ui.Row(c).FillWidth().Height(30).Padding(0, 8, 0, 9).Gap(7).Margin(2, 0, 6, 0).AlignItems(ui.Center).
-		Radius(kit.RadiusButton).Background(p.Fill).Border(1, p.Separator).Children(func() {
-		ui.Icon(c, iconSearch).FontSize(14).TextColor(p.Label3).Shrink(0)
-		field := ui.TextInputBase(c, &a.query).Label(a.tr("Search the library")).Placeholder(a.tr("Search")).
-			PlaceholderColor(p.Label3).Grow(1).MinWidth(0).FontSize(13).TextColor(p.Label)
-		if field.Changed() {
+	ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 8, 0, 9), s.Gap(7), s.Margin(2, 0, 6, 0), s.Align(s.Center), s.Radius(kit.RadiusButton), s.Background(p.Fill), s.BorderWidth(1), s.BorderColor(p.Separator)).Children(func() {
+		ui.Icon(iconSearch).Style(s.FontSize(14), s.TextColor(p.Label3), s.NoShrink(true))
+		query, edited := kit.Value(&a.query, "sidebar-search")
+		field := ui.TextInputBase(query)
+		field.Placeholder(a.tr("Search")).Label(a.tr("Search the library")).
+			Style(s.PlaceholderColor(p.Label3), s.Grow(1), s.MinWidth(0), s.FontSize(13), s.TextColor(p.Label))
+		if edited {
 			a.closeSettings()
 			a.closeDetail()
 			a.subtitlesOpen, a.recorderOpen = false, false
 			a.reload()
 		}
-		if c.Shortcut(ui.Ctrl, ui.KeyK) {
+		ui.Shortcut(ui.Ctrl, ui.KeyK, func() {
 			field.Focus()
-		}
-		if field.Shortcut(0, ui.KeyEscape) && a.query != "" {
+		})
+		if kit.KeyOn(field.Element, 0, ui.KeyEscape, "sidebar-search") && a.query != "" {
 			a.query = ""
 			a.reload()
 		}
-		ui.Text(c, "Ctrl K").FontSize(11).TextColor(p.Label3).Shrink(0)
+		ui.Text("Ctrl K").Style(s.FontSize(11), s.TextColor(p.Label3), s.NoShrink(true))
 	})
 }
 
 // windowButtons are the window controls Ottr draws itself on Windows and
 // Linux: minimize, maximize and close as 30px buttons, the height of Record,
 // at the end of the toolbar. macOS keeps its traffic lights.
-func (a *App) windowButtons(c *ui.Context, t *ui.Theme) {
+func (a *App) windowButtons(t *ui.Theme) {
 	if runtime.GOOS == "darwin" || a.win == nil {
 		return
 	}
 	p := pal(t)
-	ui.Row(c).Gap(2).Margin(0, 0, 0, 6).Shrink(0).Children(func() {
+	ui.Row().Style(s.Gap(2), s.Margin(0, 0, 0, 6), s.NoShrink(true)).Children(func() {
 		btn := func(icon *ui.SVG, label string, danger bool, do func()) {
-			b := kit.ButtonShell(c.Key(label), label).Size(36, kit.ControlHeight).TextColor(p.Label2)
-			if b.Hovered() {
-				if danger {
-					b.Background(p.Red).TextColor(onMedia())
-				} else {
-					b.Background(p.Hover).TextColor(p.Label)
-				}
+			b := kit.ButtonShell(label).Style(s.Width(36), s.Height(kit.ControlHeight)).Style(s.TextColor(p.Label2))
+			if danger {
+				b.Style(s.Hover(s.Background(p.Red), s.TextColor(onMedia())))
+			} else {
+				b.Style(s.Hover(s.Background(p.Hover), s.TextColor(p.Label)))
 			}
-			b.Children(func() { ui.Icon(c, icon).FontSize(15) })
-			if b.Clicked() {
+			b.Children(func() { ui.Icon(icon).Style(s.FontSize(15)) })
+			b.OnClick(func() {
+				defer kit.Changed()
+
 				do()
-			}
+			})
 		}
 		btn(iconMinus, a.tr("Minimize"), false, a.win.Minimize)
 		btn(iconSquare, a.tr("Maximize"), false, a.win.ToggleMaximize)
@@ -617,32 +614,31 @@ func (a *App) windowButtons(c *ui.Context, t *ui.Theme) {
 
 // railSidebar is the narrow column of icons below the desktop title strip:
 // modes first, library and people under them, and Settings at the bottom.
-func (a *App) railSidebar(c *ui.Context, t *ui.Theme) {
+func (a *App) railSidebar(t *ui.Theme) {
 	p := pal(t)
 	free := !a.settingsOpen
-	ui.Column(c).Width(railWidth).Shrink(0).Padding(10, 0, 12, 0).Gap(6).AlignItems(ui.Center).
-		Background(p.Window).BorderWidth(0, 1, 0, 0).BorderColor(p.Separator).Children(func() {
-		if a.railButton(c, t, railRecord, "Record", false, a.recordLit()) {
+	ui.Column().Style(s.Width(railWidth), s.NoShrink(true), s.Padding(10, 0, 12, 0), s.Gap(6), s.Align(s.Center), s.Background(p.Window), s.BorderColor(p.Separator), s.BorderWidth(0, 1, 0, 0)).Children(func() {
+		if a.railButton(t, railRecord, "Record", false, a.recordLit()) {
 			a.showRecorder()
 		}
-		if a.railButton(c, t, railSubtitles, "Live Subtitles", false, free && a.subtitlesOpen) {
+		if a.railButton(t, railSubtitles, "Live Subtitles", false, free && a.subtitlesOpen) {
 			a.showSubtitles()
 		}
-		if a.railButton(c, t, railMic, "Voice Note", false, free && (a.audioNotesOpen || (a.recording && a.audioRecording))) {
+		if a.railButton(t, railMic, "Voice Note", false, free && (a.audioNotesOpen || (a.recording && a.audioRecording))) {
 			a.showAudioNotes()
 		}
-		a.railButton(c, t, railPractice, "Practice", true, false)
-		a.railButton(c, t, railMic, "Virtual Mic", true, false)
-		ui.Box(c).Width(24).Height(1).Margin(4, 0).Background(p.Separator2)
-		if a.railButton(c, t, railLibrary, "All Media", false, a.libraryLit(a.filter)) {
+		a.railButton(t, railPractice, "Practice", true, false)
+		a.railButton(t, railMic, "Virtual Mic", true, false)
+		ui.Box().Style(s.Width(24), s.Height(1), s.Margin(4, 0), s.Background(p.Separator2))
+		if a.railButton(t, railLibrary, "All Media", false, a.libraryLit(a.filter)) {
 			a.closeSettings()
 			a.closeDetail()
 			a.subtitlesOpen, a.recorderOpen, a.audioNotesOpen = false, false, false
 			a.filter = filterAll
 			a.reload()
 		}
-		ui.Spacer(c)
-		if a.railButton(c, t, railSettings, "Settings", false, a.settingsOpen) {
+		ui.Spacer()
+		if a.railButton(t, railSettings, "Settings", false, a.settingsOpen) {
 			a.openSettings()
 			a.closeDetail()
 		}
@@ -652,51 +648,49 @@ func (a *App) railSidebar(c *ui.Context, t *ui.Theme) {
 // railButton is one quiet 40px icon, drawn as an outline. The current mode
 // swaps it for the filled shape in blue, with nothing behind it; the pointer
 // lifts the others on a subtle shadow.
-func (a *App) railButton(c *ui.Context, t *ui.Theme, icon iconPair, label string, soon, on bool) bool {
+func (a *App) railButton(t *ui.Theme, icon iconPair, label string, soon, on bool) bool {
 	p := pal(t)
 	name := a.tr(label)
 	if soon {
 		name += " · " + a.tr("Coming soon")
 	}
-	b := kit.ButtonShell(c.Key("rail-"+label), a.tr(label)).Tooltip(name).Size(40, 40)
+	b := kit.ButtonShell(a.tr(label)).Tooltip(name).Style(s.Width(40), s.Height(40))
 	shape, ink := icon.outline, p.Label2
+	hoverInk := ink
 	switch {
 	case soon:
-		b.Disabled(true).Opacity(0.4).Cursor(ui.CursorDefault)
+		b.Disabled(true).Style(ui.LiveOpacity(0.4)).Style(s.Cursor(s.CursorDefault))
 	case on:
-		b.Cursor(ui.CursorPointer)
+		b.Style(s.Cursor(s.CursorPointer))
 		shape, ink = icon.filled, p.Accent
 	default:
-		b.Cursor(ui.CursorPointer)
-		if b.Hovered() {
-			kit.HoverLift(b, t)
-			ink = p.Label
-		}
+		b.Style(s.Cursor(s.CursorPointer))
+		kit.HoverLift(b.Group(), t)
+		hoverInk = p.Label
 	}
 	b.Children(func() {
-		ui.Icon(c, shape).FontSize(22).TextColor(ink)
+		ui.Icon(shape).Style(s.FontSize(22), s.TextColor(ink), s.GroupHover(s.TextColor(hoverInk)))
 	})
-	return !soon && b.Clicked()
+	return kit.Clicked(b, "rail-"+label) && !soon
 }
 
 // mediaColumn is the list beside the rail in the Record mode: the search on
 // top, then every recording and import as a compact row; the one open is
 // tinted, the page beside it shows it.
-func (a *App) mediaColumn(c *ui.Context, t *ui.Theme) {
+func (a *App) mediaColumn(t *ui.Theme) {
 	p := pal(t)
-	ui.Column(c).Width(mediaColumnWidth).Shrink(0).Padding(0, 0, 8, 8).
-		Background(p.Window).BorderWidth(0, 1, 0, 0).BorderColor(p.Separator).Children(func() {
-		ui.Row(c).FillWidth().Height(kit.ToolbarHeight).Shrink(0).Padding(0, 8, 0, 0).AlignItems(ui.Center).DragWindow().
-			Children(func() { a.sidebarSearch(c, t) })
-		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
+	ui.Column().Style(s.Width(mediaColumnWidth), s.NoShrink(true), s.Padding(0, 0, 8, 8), s.Background(p.Window), s.BorderColor(p.Separator), s.BorderWidth(0, 1, 0, 0)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(kit.ToolbarHeight), s.NoShrink(true), s.Padding(0, 8, 0, 0), s.Align(s.Center)).DragWindow().
+			Children(func() { a.sidebarSearch(t) })
+		kit.ScrollView("shell/1").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			// The rows keep clear of the scroll bar, in the column's right gutter.
-			ui.Column(c).FillWidth().Padding(0, kit.ScrollGutter, 0, 0).Gap(2).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(0, kit.ScrollGutter, 0, 0), s.Gap(2)).Children(func() {
 				items := a.visibleMedia()
 				if len(items) == 0 {
-					ui.Text(c, a.tr("Nothing recorded yet.")).FontSize(13).TextColor(p.Label3).Padding(12, 8)
+					ui.Text(a.tr("Nothing recorded yet.")).Style(s.FontSize(13), s.TextColor(p.Label3), s.Padding(12, 8))
 				}
 				for _, m := range items {
-					a.mediaListRow(c, t, m)
+					a.mediaListRow(t, m)
 				}
 			})
 		})
@@ -708,33 +702,32 @@ const mediaColumnWidth = 272
 
 // mediaListRow is one row of the list: the thumbnail, the title with its
 // date, and its length and state under it.
-func (a *App) mediaListRow(c *ui.Context, t *ui.Theme, m library.Media) {
+func (a *App) mediaListRow(t *ui.Theme, m library.Media) {
 	p := pal(t)
 	on := m.ID == a.sel
-	row := ui.ButtonBase(c.Key(m.ID)).Label(m.Name).FillWidth().Height(60).Padding(0, 8).Gap(10).
-		Radius(kit.RadiusCard).AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer)
+	row := ui.ButtonBase().Key(m.ID).Label(m.Name).Style(s.Width(s.Fill), s.Height(60), s.Padding(0, 8), s.Gap(10), s.Radius(kit.RadiusCard), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer))
 	switch {
 	case on:
-		row.Background(p.Selected)
-	case row.Hovered():
-		row.Background(p.Hover)
+		row.Style(s.Background(p.Selected))
+	default:
+		row.Style(s.Hover(s.Background(p.Hover)))
 	}
 	row.Children(func() {
-		ui.Column(c).Size(44, 44).Radius(10).Clip().Shrink(0).Background(p.Media).Center().Children(func() {
+		ui.Column().Style(s.Width(44), s.Height(44), s.Radius(10), s.Overflow(s.Clip), s.NoShrink(true), s.Background(p.Media), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			if picture := a.thumbs[m.ID]; picture != nil {
-				ui.Image(c, picture).Fit(ui.Cover).Grow(1).FillWidth()
+				ui.Image(picture).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
 			} else {
 				icon := iconPlay
 				if !m.HasVideo {
 					icon = iconWaveform
 				}
-				ui.Icon(c, icon).FontSize(16).TextColor(p.Label3)
+				ui.Icon(icon).Style(s.FontSize(16), s.TextColor(p.Label3))
 			}
 		})
-		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, m.Name).FontSize(13).FontWeight(600).TextColor(p.Label).SingleLine().Grow(1).MinWidth(0)
-				ui.Text(c, a.shortDate(m.CreatedAt)).FontSize(11).TextColor(p.Label3).Shrink(0)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Text(m.Name).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.Label), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+				ui.Text(a.shortDate(m.CreatedAt)).Style(s.FontSize(11), s.TextColor(p.Label3), s.NoShrink(true))
 			})
 			meta := fmtDuration(m.DurationMs)
 			ink := p.Label3
@@ -747,12 +740,14 @@ func (a *App) mediaListRow(c *ui.Context, t *ui.Theme, m library.Media) {
 				meta += " · " + a.tr("Failed")
 				ink = p.RedInk
 			}
-			ui.Text(c, meta).FontSize(12).TextColor(ink).SingleLine()
+			ui.Text(meta).Style(s.FontSize(12), s.TextColor(ink), s.SingleLine(true))
 		})
 	})
-	if row.Clicked() {
+	row.OnClick(func() {
+		defer kit.Changed()
+
 		a.openDetail(m.ID)
-	}
+	})
 	a.mediaMenu(row, m)
 }
 

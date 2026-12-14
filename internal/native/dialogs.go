@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/asr"
@@ -12,12 +13,11 @@ import (
 	"ottr/internal/native/kit"
 )
 
-func (a *App) modal(c *ui.Context, t *ui.Theme, open *bool, width float32, build func()) {
+func (a *App) modal(t *ui.Theme, open *bool, width float32, build func()) {
 	p := pal(t)
-	ui.DialogBase(c, open, func(back, panel ui.Element) {
-		back.Background(ui.RGBA(0, 0, 0, 0.32))
-		panel.Width(width).Padding(24, 22, 20, 22).Gap(14).
-			Radius(kit.RadiusDialog).Background(p.Cell).Border(1, p.Separator)
+	ui.DialogBase(kit.Bound(open, nil), func(back, panel ui.Element) {
+		back.Style(s.Background(s.RGBA(0, 0, 0, 0.32)))
+		panel.Style(s.Width(width), s.Padding(24, 22, 20, 22), s.Gap(14), s.Radius(kit.RadiusDialog), s.Background(p.Cell), s.BorderWidth(1), s.BorderColor(p.Separator))
 		kit.DialogShadow(panel, t)
 		build()
 	})
@@ -26,48 +26,52 @@ func (a *App) modal(c *ui.Context, t *ui.Theme, open *bool, width float32, build
 // dialogHead is the top of a dialog. An alert (an icon and no close button)
 // is centred, macOS style: a 52px tinted tile, the title and what it means. A
 // sheet (a close button) has its title on the left and the close on the right.
-func dialogHead(c *ui.Context, t *ui.Theme, icon *ui.SVG, danger bool, title, detail string, close *bool) {
+func dialogHead(t *ui.Theme, icon *ui.SVG, danger bool, title, detail string, close *bool) {
 	p := pal(t)
 	if icon != nil && close == nil {
-		ui.Column(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
 			fill, ink := p.AccentSoft, p.AccentInk
 			if danger {
 				fill, ink = p.RedSoft, p.Red
 			}
-			ui.Column(c).Size(52, 52).Radius(14).Center().Shrink(0).Background(fill).Margin(0, 0, 10, 0).
-				Children(func() { ui.Icon(c, icon).FontSize(26).TextColor(ink) })
-			ui.Text(c, title).FontSize(15).FontWeight(600).LetterSpacing(-0.2).TextColor(p.Label).TextAlign(ui.Center)
+			ui.Column().Style(s.Width(52), s.Height(52), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Background(fill), s.Margin(0, 0, 10, 0)).
+				Children(func() {
+					ui.Icon(icon).Style(s.FontSize(26), s.TextColor(ink))
+				})
+			ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.LetterSpacing(-0.2), s.TextColor(p.Label), s.TextAlign(s.Center))
 			if detail != "" {
-				ui.Text(c, detail).FontSize(13).TextColor(p.Label2).TextAlign(ui.Center)
+				ui.Text(detail).Style(s.FontSize(13), s.TextColor(p.Label2), s.TextAlign(s.Center))
 			}
 		})
 		return
 	}
-	ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Start).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, title).FontSize(15).FontWeight(600).LetterSpacing(-0.2).TextColor(p.Label)
+	ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Start)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.LetterSpacing(-0.2), s.TextColor(p.Label))
 			if detail != "" {
-				ui.Text(c, detail).FontSize(12).TextColor(p.Label3)
+				ui.Text(detail).Style(s.FontSize(12), s.TextColor(p.Label3))
 			}
 		})
 		if close != nil {
-			btn := kit.ButtonShell(c, "Close").Size(26, 26).Background(p.Fill).TextColor(p.Label2)
-			btn.Children(func() { ui.Icon(c, iconClose).FontSize(13) })
-			if btn.Clicked() {
+			btn := kit.ButtonShell("Close").Style(s.Width(26), s.Height(26)).Style(s.Background(p.Fill)).Style(s.TextColor(p.Label2))
+			btn.Children(func() { ui.Icon(iconClose).Style(s.FontSize(13)) })
+			btn.OnClick(func() {
+				defer kit.Changed()
+
 				*close = false
-			}
+			})
 		}
 	})
 }
 
 // dialogFooter is the row of a dialog's buttons, right-aligned, with
 // something quiet on the left when left is set.
-func (a *App) dialogFooter(c *ui.Context, t *ui.Theme, left, right func()) {
-	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Padding(4, 0, 0, 0).Children(func() {
+func (a *App) dialogFooter(t *ui.Theme, left, right func()) {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Padding(4, 0, 0, 0)).Children(func() {
 		if left != nil {
 			left()
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		right()
 	})
 }
@@ -82,7 +86,7 @@ func (a *App) askDelete(id int64) {
 // deleteDialog confirms deleting a media: the recording's file goes with it,
 // an imported file stays where the user keeps it, and the transcript can be
 // kept as text.
-func (a *App) deleteDialog(c *ui.Context, t *ui.Theme) {
+func (a *App) deleteDialog(t *ui.Theme) {
 	if !a.confirmDel {
 		return
 	}
@@ -93,7 +97,7 @@ func (a *App) deleteDialog(c *ui.Context, t *ui.Theme) {
 	}
 	imported := m.Source == "import"
 	p := pal(t)
-	a.modal(c, t, &a.confirmDel, 440, func() {
+	a.modal(t, &a.confirmDel, 440, func() {
 		detail := a.tr("The video, transcript and summary are removed from this computer. This can't be undone.")
 		if imported {
 			detail = a.tr("The transcript and summary are removed from the library. The original file stays where it is.")
@@ -102,32 +106,35 @@ func (a *App) deleteDialog(c *ui.Context, t *ui.Theme) {
 		if imported {
 			title = a.tr("Remove this file from the library?")
 		}
-		dialogHead(c, t, iconTrash, true, title, detail, nil)
-		ui.Row(c).FillWidth().Gap(10).Padding(10, 12).Radius(kit.RadiusCard).
-			Background(p.Grouped).Border(1, p.Separator).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconFilm).FontSize(16).TextColor(p.Label3)
-			ui.Text(c, m.Name).FontSize(13).FontWeight(500).SingleLine().Grow(1).MinWidth(0)
+		dialogHead(t, iconTrash, true, title, detail, nil)
+		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Padding(10, 12), s.Radius(kit.RadiusCard), s.Background(p.Grouped), s.BorderWidth(1), s.BorderColor(p.Separator), s.Align(s.Center)).Children(func() {
+			ui.Icon(iconFilm).Style(s.FontSize(16), s.TextColor(p.Label3))
+			ui.Text(m.Name).Style(s.FontSize(13), s.FontWeight(500), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 			facts := durationOrDash(m)
 			if m.Size > 0 {
 				facts += " · " + fmtSize(m.Size)
 			}
-			mono(ui.Text(c, facts)).FontSize(12).TextColor(p.Label3)
+			mono(ui.Text(facts)).Style(s.FontSize(12), s.TextColor(p.Label3))
 		})
 		if m.TranscriptStatus == "done" {
-			ui.Checkbox(c, &a.keepText, a.tr("Keep the transcript as a .txt file"))
+			ui.Checkbox(kit.Bound(&a.keepText, nil), a.tr("Keep the transcript as a .txt file"))
 		}
-		a.dialogFooter(c, t, nil, func() {
-			if kit.Button(c, t, kit.Secondary, nil, a.tr("Cancel"), false).Clicked() {
+		a.dialogFooter(t, nil, func() {
+			kit.Button(t, kit.Secondary, nil, a.tr("Cancel"), false).OnClick(func() {
+				defer kit.Changed()
+
 				a.confirmDel = false
-			}
+			})
 			label := a.tr("Delete recording")
 			if imported {
 				label = a.tr("Remove")
 			}
-			if kit.Button(c, t, kit.Danger, iconTrash, label, false).Clicked() {
+			kit.Button(t, kit.Danger, iconTrash, label, false).OnClick(func() {
+				defer kit.Changed()
+
 				a.confirmDel = false
 				a.deleteMedia(m, !imported, a.keepText && m.TranscriptStatus == "done")
-			}
+			})
 		})
 	})
 }
@@ -185,7 +192,7 @@ func (a *App) openExport(m library.Media) {
 	}
 }
 
-func (a *App) exportDialog(c *ui.Context, t *ui.Theme) {
+func (a *App) exportDialog(t *ui.Theme) {
 	if !a.exportOpen {
 		return
 	}
@@ -195,37 +202,36 @@ func (a *App) exportDialog(c *ui.Context, t *ui.Theme) {
 		return
 	}
 	p := pal(t)
-	a.modal(c, t, &a.exportOpen, 460, func() {
-		dialogHead(c, t, nil, false, a.tr("Export"),
+	a.modal(t, &a.exportOpen, 460, func() {
+		dialogHead(t, nil, false, a.tr("Export"),
 			a.trf("%s · %d segments", m.Name, len(a.segs)), &a.exportOpen)
-		a.exportKinds(c, t)
+		a.exportKinds(t)
 		ext := a.exportFormat
 		switch a.exportKind {
 		case 1:
 			if len(a.trans.Segments) == 0 {
-				ui.Text(c, a.tr("Translate the transcript first")).FontSize(13).TextColor(p.Label3).
-					Padding(12, 0)
+				ui.Text(a.tr("Translate the transcript first")).Style(s.FontSize(13), s.TextColor(p.Label3), s.Padding(12, 0))
 			}
-			ui.Column(c).FillWidth().Gap(6).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 				for _, f := range exportTransFormats {
-					a.formatOption(c, t, &a.exportTransFormat, f.ext, f.name, f.detail)
+					a.formatOption(t, &a.exportTransFormat, f.ext, f.name, f.detail)
 				}
 			})
 			ext = strings.TrimPrefix(a.exportTransFormat, "bilingual_")
 		case 2:
 			if a.sum.ContentMarkdown == "" {
-				ui.Text(c, a.tr("Generate the summary first")).FontSize(13).TextColor(p.Label3).Padding(12, 0)
+				ui.Text(a.tr("Generate the summary first")).Style(s.FontSize(13), s.TextColor(p.Label3), s.Padding(12, 0))
 			}
 			md := "md"
-			a.formatOption(c, t, &md, "md", "Markdown", ".md · overview, chapters, key points")
+			a.formatOption(t, &md, "md", "Markdown", ".md · overview, chapters, key points")
 			ext = "md"
 		default:
-			ui.Column(c).FillWidth().Gap(6).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 				for _, f := range exportFormats {
-					a.formatOption(c, t, &a.exportFormat, f.ext, f.name, f.detail)
+					a.formatOption(t, &a.exportFormat, f.ext, f.name, f.detail)
 				}
 			})
-			ui.Column(c).FillWidth().Children(func() {
+			ui.Column().Style(s.Width(s.Fill)).Children(func() {
 				transWhy := ""
 				if len(a.trans.Segments) == 0 {
 					transWhy = a.tr("Translate the transcript first")
@@ -234,108 +240,115 @@ func (a *App) exportDialog(c *ui.Context, t *ui.Theme) {
 				if name := langName(a.transLang); name != "" {
 					transLabel = a.trf("Include %s under each line", name)
 				}
-				a.exportSwitch(c, t, transLabel, &a.exportTranslation, transWhy)
+				a.exportSwitch(t, transLabel, &a.exportTranslation, transWhy)
 				timesWhy := ""
 				if a.exportFormat == "srt" {
 					timesWhy = a.tr("Subtitles are always timed")
 				}
-				a.exportSwitch(c, t, "Timestamps", &a.exportTimestamps, timesWhy)
+				a.exportSwitch(t, "Timestamps", &a.exportTimestamps, timesWhy)
 			})
 		}
-		a.dialogFooter(c, t, func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
-				ui.Icon(c, iconFolderOpen).FontSize(14).TextColor(p.Label3)
-				ui.Text(c, displayPath(filepath.Dir(m.Path))).FontSize(12).TextColor(p.Label3).SingleLine().
-					MinWidth(0).Tooltip(filepath.Dir(m.Path))
+		a.dialogFooter(t, func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0), s.Shrink(1)).Children(func() {
+				ui.Icon(iconFolderOpen).Style(s.FontSize(14), s.TextColor(p.Label3))
+				ui.Text(displayPath(filepath.Dir(m.Path))).Style(s.FontSize(12), s.TextColor(p.Label3), s.SingleLine(true), s.MinWidth(0)).Tooltip(filepath.Dir(m.Path))
 			})
 		}, func() {
-			if kit.Button(c, t, kit.Secondary, nil, a.tr("Cancel"), false).Clicked() {
+			kit.Button(t, kit.Secondary, nil, a.tr("Cancel"), false).OnClick(func() {
+				defer kit.Changed()
+
 				a.exportOpen = false
-			}
+			})
 			ready := a.exportKind == 0 || a.exportKind == 1 && len(a.trans.Segments) > 0 ||
 				a.exportKind == 2 && a.sum.ContentMarkdown != ""
-			if kit.Button(c, t, kit.Primary, iconDownload, a.trf("Export .%s", ext), false).Disabled(!ready).Clicked() && ready {
-				a.exportOpen = false
-				switch a.exportKind {
-				case 1:
-					a.exportTranslated(m)
-				case 2:
-					a.exportSummary(m.ID)
-				default:
-					a.runExport(m)
+			kit.Button(t, kit.Primary, iconDownload, a.trf("Export .%s", ext), false).Disabled(!ready).OnClick(func() {
+				defer kit.Changed()
+				if ready {
+					a.exportOpen = false
+					switch a.exportKind {
+					case 1:
+						a.exportTranslated(m)
+					case 2:
+						a.exportSummary(m.ID)
+					default:
+						a.runExport(m)
+					}
 				}
-			}
+			})
 		})
 	})
 }
 
 // exportKinds is the segmented control over what is exported.
-func (a *App) exportKinds(c *ui.Context, t *ui.Theme) {
+func (a *App) exportKinds(t *ui.Theme) {
 	p := pal(t)
-	ui.Row(c).FillWidth().Height(34).Padding(3).Gap(2).Radius(8).Background(p.Hover).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Height(34), s.Padding(3), s.Gap(2), s.Radius(8), s.Background(p.Hover)).Children(func() {
 		for i, name := range []string{"Transcript", "Translation", "Summary"} {
-			seg := ui.ButtonBase(c.Key(i)).Label(a.tr(name)).Role(ui.RoleTab).Checked(a.exportKind == i).
-				Grow(1).Width(0).FillHeight().Radius(kit.RadiusControl).Center().Cursor(ui.CursorPointer)
+			seg := ui.ButtonBase().Key(i).Label(a.tr(name)).Role(ui.RoleTab).Checked(a.exportKind == i).
+				Style(s.Grow(1), s.Width(0), s.Height(s.Fill), s.Radius(kit.RadiusControl), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer))
 			if a.exportKind == i {
-				seg.Background(p.Window).Border(1, p.Separator).TextColor(p.Label)
+				seg.Style(s.Background(p.Window), s.BorderWidth(1), s.BorderColor(p.Separator), s.TextColor(p.Label))
 			} else {
-				seg.TextColor(p.Label2)
+				seg.Style(s.TextColor(p.Label2))
 			}
-			seg.Children(func() { ui.Text(c, a.tr(name)).FontSize(13).FontWeight(500) })
-			if seg.Clicked() {
+			seg.Children(func() { ui.Text(a.tr(name)).Style(s.FontSize(13), s.FontWeight(500)) })
+			seg.OnClick(func() {
+				defer kit.Changed()
+
 				a.exportKind = i
-			}
+			})
 		}
 	})
 }
 
 // formatOption is one format, a radio row chosen by a click.
-func (a *App) formatOption(c *ui.Context, t *ui.Theme, chosen *string, ext, name, detail string) {
+func (a *App) formatOption(t *ui.Theme, chosen *string, ext, name, detail string) {
 	p := pal(t)
 	on := *chosen == ext
-	card := ui.ButtonBase(c.Key(ext)).Label(a.tr(name)).Role(ui.RoleRadio).Checked(on).
-		FillWidth().Padding(10, 14).Gap(14).Radius(kit.RadiusCard).AlignItems(ui.Center).
-		Cursor(ui.CursorPointer).Background(p.Window)
+	card := ui.ButtonBase().Key(ext).Label(a.tr(name)).Role(ui.RoleRadio).Checked(on).
+		Style(s.Width(s.Fill), s.Padding(10, 14), s.Gap(14), s.Radius(kit.RadiusCard), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Background(p.Window))
 	if on {
-		card.Border(1, p.Accent).InsetShadow(0, 0, 0, 2, p.Accent)
+		card.Style(s.BorderWidth(1), s.BorderColor(p.Accent), s.Shadow(s.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 2, Color: p.Accent, Inset: true}))
 	} else {
-		card.Border(1, p.Separator)
-		if card.Hovered() {
-			card.Background(p.Grouped)
-		}
+		card.Style(s.BorderWidth(1), s.BorderColor(p.Separator))
+		card.Style(s.Hover(s.Background(p.Grouped)))
 	}
 	card.Children(func() {
-		radio(c, t, on)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, a.tr(name)).FontSize(13).FontWeight(500).TextColor(p.Label)
-			mono(ui.Text(c, a.tr(detail))).FontSize(11).TextColor(p.Label3).SingleLine()
+		radio(t, on)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(a.tr(name)).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.Label))
+			mono(ui.Text(a.tr(detail))).Style(s.FontSize(11), s.TextColor(p.Label3), s.SingleLine(true))
 		})
 	})
-	if card.Clicked() {
+	card.OnClick(func() {
+		defer kit.Changed()
+
 		*chosen = ext
-	}
+	})
 }
 
 // radio is the round mark of a choice: ink with a white dot when on.
-func radio(c *ui.Context, t *ui.Theme, on bool) {
+func radio(t *ui.Theme, on bool) {
 	p := pal(t)
-	mark := ui.Column(c).Size(16, 16).Radius(8).Center().Shrink(0)
+	mark := ui.Column().Style(s.Width(16), s.Height(16), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true))
 	if on {
-		mark.Background(p.Label).Children(func() { ui.Box(c).Size(6, 6).Radius(3).Background(p.Window) })
+		mark.Style(s.Background(p.Label)).Children(func() {
+			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(p.Window))
+		})
 		return
 	}
-	mark.Border(1, p.Separator2).Background(p.Window)
+	mark.Style(s.BorderWidth(1), s.BorderColor(p.Separator2), s.Background(p.Window))
 }
 
 // exportSwitch is one option row; why, when set, says why it is off.
-func (a *App) exportSwitch(c *ui.Context, t *ui.Theme, label string, on *bool, why string) {
+func (a *App) exportSwitch(t *ui.Theme, label string, on *bool, why string) {
 	p := pal(t)
 	label = a.tr(label)
-	ui.Row(c.Key(label)).FillWidth().Padding(6, 0).AlignItems(ui.Center).Children(func() {
-		text := ui.Text(c, label).FontSize(13).TextColor(p.Label).Grow(1)
-		sw := kit.Switch(c, t, on, label)
+	ui.Row().Key(label).Style(s.Width(s.Fill), s.Padding(6, 0), s.Align(s.Center)).Children(func() {
+		text := ui.Text(label).Style(s.FontSize(13), s.TextColor(p.Label), s.Grow(1))
+		sw := kit.Switch(t, on, label)
 		if why != "" {
-			text.TextColor(p.Label4)
+			text.Style(s.TextColor(p.Label4))
 			sw.Disabled(true).Tooltip(why)
 		}
 	})
@@ -390,7 +403,7 @@ func speakerCount(segs []asr.Segment) int {
 
 // failedDialog says a transcription stopped, where, and what to do next:
 // retry, choose another model, or leave it for later.
-func (a *App) failedDialog(c *ui.Context, t *ui.Theme) {
+func (a *App) failedDialog(t *ui.Theme) {
 	if !a.failedOpen {
 		return
 	}
@@ -400,37 +413,43 @@ func (a *App) failedDialog(c *ui.Context, t *ui.Theme) {
 		return
 	}
 	p := pal(t)
-	a.modal(c, t, &a.failedOpen, 460, func() {
+	a.modal(t, &a.failedOpen, 460, func() {
 		meta := []string{m.Name, durationOrDash(m)}
 		if model := a.modelInUseName(); model != "" {
 			meta = append(meta, model)
 		}
-		dialogHead(c, t, iconAlertTriangle, true, a.tr("Transcription failed"), strings.Join(meta, " · "), nil)
+		dialogHead(t, iconAlertTriangle, true, a.tr("Transcription failed"), strings.Join(meta, " · "), nil)
 		if a.failedJob.Error != "" {
-			mono(ui.Text(c, a.failedJob.Error)).FontSize(12).TextColor(p.Label).Selectable().
-				Padding(10, 12).Radius(kit.RadiusControl).Background(p.Grouped).Border(1, p.Separator).FillWidth()
+			mono(ui.Text(a.failedJob.Error)).Style(s.FontSize(12), s.TextColor(p.Label), s.Padding(10, 12), s.Radius(kit.RadiusControl), s.Background(p.Grouped), s.BorderWidth(1), s.BorderColor(p.Separator), s.Width(s.Fill)).Selectable()
+
 		}
 		detail := a.trf("“%s” could not be transcribed. The video is safe — only the text is missing.", m.Name)
 		if at, ok := stoppedAt(a.failedJob, m); ok {
 			detail = a.trf("“%s” stopped at %s of %s. The video is safe — only the text is incomplete.",
 				m.Name, fmtDuration(at), fmtDuration(m.DurationMs))
 		}
-		ui.Text(c, detail+" "+a.tr("Check that system audio or the microphone was on while recording, or try another model in Settings › Speech.")).
-			FontSize(13).TextColor(p.Label2)
-		a.dialogFooter(c, t, func() {
-			if kit.Button(c, t, kit.Ghost, nil, a.tr("Dismiss"), false).Clicked() {
+		ui.Text(detail+" "+a.tr("Check that system audio or the microphone was on while recording, or try another model in Settings › Speech.")).
+			Style(s.FontSize(13), s.TextColor(p.Label2))
+		a.dialogFooter(t, func() {
+			kit.Button(t, kit.Ghost, nil, a.tr("Dismiss"), false).OnClick(func() {
+				defer kit.Changed()
+
 				a.failedOpen = false
-			}
+			})
 		}, func() {
-			if kit.Button(c, t, kit.Secondary, nil, a.tr("Open settings"), false).Clicked() {
+			kit.Button(t, kit.Secondary, nil, a.tr("Open settings"), false).OnClick(func() {
+				defer kit.Changed()
+
 				a.failedOpen = false
 				a.settingsTab = tabSpeech
 				a.openSettings()
-			}
-			if kit.Button(c, t, kit.Primary, iconRefresh, a.tr("Try again"), false).Clicked() {
+			})
+			kit.Button(t, kit.Primary, iconRefresh, a.tr("Try again"), false).OnClick(func() {
+				defer kit.Changed()
+
 				a.failedOpen = false
 				a.startTranscribe(m.ID)
-			}
+			})
 		})
 	})
 }

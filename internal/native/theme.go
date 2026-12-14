@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/native/kit"
@@ -58,8 +59,8 @@ func themeFor(dark bool) *ui.Theme {
 	t.Text = p.Label
 	t.TextMuted = p.Label3
 	t.Accent = p.Btn
-	t.AccentHover = p.Btn.Mix(ui.RGB(128, 128, 128), 0.14)
-	t.AccentPressed = p.Btn.Mix(ui.RGB(128, 128, 128), 0.24)
+	t.AccentHover = p.Btn.Mix(s.RGB(128, 128, 128), 0.14)
+	t.AccentPressed = p.Btn.Mix(s.RGB(128, 128, 128), 0.24)
 	t.AccentText = p.BtnInk
 	t.Danger = p.RedBtn
 	t.Warning = p.Find
@@ -113,13 +114,20 @@ func uiFont() string {
 
 // applyTheme is the look of the frame, applied before anything is drawn so
 // that the window, its widgets and the elements built here all share it.
-func (a *App) applyTheme(c *ui.Context) *ui.Theme {
+func (a *App) applyTheme() *ui.Theme {
+	c := ui.Current()
 	_ = registerFonts()
-	t := themeFor(c.Theme().Dark)
-	t.Font = uiFont()
-	c.SetTheme(t)
-	return t
+	if _, set := themed.LoadOrStore(c, true); !set {
+		light, dark := themeFor(false), themeFor(true)
+		light.Font, dark.Font = uiFont(), uiFont()
+		c.SetThemes(light, dark)
+	}
+	return c.Theme()
 }
+
+// themed holds the windows whose looks are set: once, as setting them makes
+// the views that read the look anew.
+var themed sync.Map // *ui.Context → bool
 
 // pal is the palette of the look t is in.
 func pal(t *ui.Theme) kit.Palette { return kit.P(t) }
@@ -132,13 +140,14 @@ func mono(e ui.Element) ui.Element { return kit.Mono(e) }
 
 // onMedia is the text drawn over media — a duration, a badge — which is light
 // in both looks, because the ground under it always is dark.
-func onMedia() ui.Color { return ui.Hex("#FFFFFF") }
+func onMedia() s.Color { return s.Hex("#FFFFFF") }
 
 // spinner is the one loading mark: Vadivam's refresh-cw turning once a
 // second, named for what is loading. It is drawn in the meta colour; over
 // media, set its colour to onMedia.
-func spinner(c *ui.Context, t *ui.Theme, label string, size float32) ui.Element {
-	spin := ui.Icon(c, iconRefresh).FontSize(size).Label(label).Role(ui.RoleProgress).
-		TextColor(pal(t).Label3).Shrink(0)
-	return spin.Rotate(spin.Loop("spin", time.Second, ui.Linear) * 360)
+func spinner(t *ui.Theme, label string, size float32) ui.Element {
+	spin := ui.Icon(iconRefresh).Style(s.FontSize(size), s.TextColor(pal(t).Label3), s.NoShrink(true)).Label(label).Role(ui.RoleProgress)
+
+	turn := ui.Loop(time.Second, ui.Linear)
+	return spin.Style(s.Rotate(func() float32 { return turn.Get() * 360 }))
 }
