@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,13 +17,13 @@ func TestRecordingShowsOneClock(t *testing.T) {
 	a.startedAt = time.Now().Add(-23 * time.Second)
 	// a.view would mirror the test recorder, which is idle; draw the frame's
 	// parts directly instead.
-	tt := ui.NewTester(func(c *ui.Context) {
-		t := a.applyTheme(c)
-		ui.Row(c).Fill().Children(func() {
-			a.navSidebar(c, t)
-			ui.Column(c).Grow(1).FillHeight().Children(func() { a.recorderPage(c, t) })
+	tt := ui.NewTester(rooted(func() {
+		t := a.applyTheme()
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			a.navSidebar(t)
+			ui.Column().Style(s.Grow(1), s.Height(s.Fill)).Children(func() { a.recorderPage(t) })
 		})
-	}, WideWidth, WideHeight)
+	}), WideWidth, WideHeight)
 	tt.Frame()
 	count := 0
 	for _, text := range tt.Texts() {

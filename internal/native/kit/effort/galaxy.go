@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,20 +14,20 @@ import (
 // pixels, and dotted rays stream out of the brain.
 
 var (
-	galaxyStroke              = ui.Hex("#22137c")
-	galaxyFrom, galaxyTo      = ui.Hex("#8b91fd"), ui.Hex("#b781f3")
-	galaxyTrack, galaxyTrack2 = ui.Hex("#0f0a21"), ui.Hex("#3b2a78")
-	galaxyLabel               = ui.Hex("#8fd0f6")
+	galaxyStroke              = style.Hex("#22137c")
+	galaxyFrom, galaxyTo      = style.Hex("#8b91fd"), style.Hex("#b781f3")
+	galaxyTrack, galaxyTrack2 = style.Hex("#0f0a21"), style.Hex("#3b2a78")
+	galaxyLabel               = style.Hex("#8fd0f6")
 
 	// The colors of the pixels, the burst's and the rays'.
-	pixelColors = []ui.Color{
-		ui.Hex("#f472b6"), ui.Hex("#c084fc"), ui.Hex("#a78bfa"), ui.Hex("#818cf8"),
-		ui.Hex("#67e8f9"), ui.Hex("#7dd3fc"), ui.Hex("#f5f3ff"), ui.Hex("#e9d5ff"),
+	pixelColors = []style.Color{
+		style.Hex("#f472b6"), style.Hex("#c084fc"), style.Hex("#a78bfa"), style.Hex("#818cf8"),
+		style.Hex("#67e8f9"), style.Hex("#7dd3fc"), style.Hex("#f5f3ff"), style.Hex("#e9d5ff"),
 	}
-	burstColors = []ui.Color{
-		ui.Hex("#5b3cf0"), ui.Hex("#67e8f9"), ui.Hex("#ffffff"), ui.Hex("#f472b6"), ui.Hex("#a78bfa"),
+	burstColors = []style.Color{
+		style.Hex("#5b3cf0"), style.Hex("#67e8f9"), style.Hex("#ffffff"), style.Hex("#f472b6"), style.Hex("#a78bfa"),
 	}
-	rayColors = []ui.Color{ui.Hex("#5fb4bd"), ui.Hex("#9a9aac"), ui.Hex("#b3a8f0")}
+	rayColors = []style.Color{style.Hex("#5fb4bd"), style.Hex("#9a9aac"), style.Hex("#b3a8f0")}
 )
 
 const (
@@ -194,9 +195,9 @@ func drawSparkles(p *ui.Painter, cx, cy, g float32, secs float64) {
 		if a < 0.05 {
 			continue
 		}
-		color := ui.Hex("#ffffff")
+		color := style.Hex("#ffffff")
 		if i%3 == 0 {
-			color = ui.Hex("#7dd3fc")
+			color = style.Hex("#7dd3fc")
 		}
 		p.Fill(ui.Rect{X: x - 0.75, Y: y - 0.75, W: 1.5, H: 1.5}, color.Alpha(a), 0)
 	}
@@ -210,7 +211,7 @@ const glowSteps = 32
 
 // drawGlow draws a soft glow of color c and opacity a, radius r DIPs,
 // centered on (cx, cy).
-func drawGlow(p *ui.Painter, cx, cy, r float32, c ui.Color, a float32) {
+func drawGlow(p *ui.Painter, cx, cy, r float32, c style.Color, a float32) {
 	step := int(a*glowSteps + 0.5)
 	if step <= 0 {
 		return

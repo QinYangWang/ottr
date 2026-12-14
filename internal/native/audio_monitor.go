@@ -3,6 +3,7 @@ package native
 import (
 	"math"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/capture"
@@ -147,14 +148,14 @@ func (a *App) stopAudioMonitor(m *audioMonitor) {
 // before and while recording: side by side under the picture, stacked in the
 // narrow window. Empty histories and disabled endpoints stay flat; no motion
 // is invented.
-func (a *App) audioWaveforms(c *ui.Context, t *ui.Theme, stacked bool) {
-	group := ui.Row(c).FillWidth().Gap(24).Shrink(0)
+func (a *App) audioWaveforms(t *ui.Theme, stacked bool) {
+	group := ui.Row().Style(s.Width(s.Fill), s.Gap(24), s.NoShrink(true))
 	if stacked {
-		group = ui.Column(c).FillWidth().Gap(8).Shrink(0)
+		group = ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.NoShrink(true))
 	}
 	group.Children(func() {
-		a.audioWaveform(c, t, "Microphone", a.microphone, iconMic, &a.micWave, stacked)
-		a.audioWaveform(c, t, "System audio", a.speaker, iconSpeaker, &a.speakerWave, stacked)
+		a.audioWaveform(t, "Microphone", a.microphone, iconMic, &a.micWave, stacked)
+		a.audioWaveform(t, "System audio", a.speaker, iconSpeaker, &a.speakerWave, stacked)
 	})
 }
 
@@ -163,7 +164,7 @@ func (a *App) audioWaveforms(c *ui.Context, t *ui.Theme, stacked bool) {
 // moves without flickering. The endpoint and its device are the meter's name
 // and tooltip. A disabled endpoint keeps an empty track; no motion is
 // invented.
-func (a *App) audioWaveform(c *ui.Context, t *ui.Theme, label string, device capture.AudioDevice, icon *ui.SVG,
+func (a *App) audioWaveform(t *ui.Theme, label string, device capture.AudioDevice, icon *ui.SVG,
 	m *audioMonitor, stacked bool) {
 	p := pal(t)
 	name := device.Name
@@ -174,11 +175,11 @@ func (a *App) audioWaveform(c *ui.Context, t *ui.Theme, label string, device cap
 	if m.err != "" {
 		tip = a.tr(label) + " · " + m.err
 	}
-	meter := ui.Row(c).Height(28).Padding(0, 4).Gap(14).AlignItems(ui.Center).Label(a.tr(label)).Tooltip(tip)
+	meter := ui.Row().Style(s.Height(28), s.Padding(0, 4), s.Gap(14), s.Align(s.Center)).Label(a.tr(label)).Tooltip(tip)
 	if stacked {
-		meter.FillWidth()
+		meter.Style(s.Width(s.Fill))
 	} else {
-		meter.Grow(1).Basis(0).MinWidth(0)
+		meter.Style(s.Grow(1), s.Basis(0), s.MinWidth(0))
 	}
 	meter.Children(func() {
 		ink := p.Label2
@@ -188,7 +189,7 @@ func (a *App) audioWaveform(c *ui.Context, t *ui.Theme, label string, device cap
 		case device.ID == "":
 			ink = p.Label4
 		}
-		ui.Icon(c, icon).FontSize(20).TextColor(ink).Shrink(0)
+		ui.Icon(icon).Style(s.FontSize(20), s.TextColor(ink), s.NoShrink(true))
 		level := float32(0)
 		for i := max(len(m.levels)-3, 0); i < len(m.levels); i++ {
 			level = max(level, min(max(m.levels[i], 0), 1))
@@ -197,7 +198,7 @@ func (a *App) audioWaveform(c *ui.Context, t *ui.Theme, label string, device cap
 		// visible without changing the measurement.
 		shown := min(1, 1.6*float32(math.Sqrt(float64(level))))
 		track := p.Fill
-		ui.Box(c).Grow(1).MinWidth(0).Height(16).Draw(func(pt *ui.Painter, r ui.Rect) {
+		ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Height(16)).Draw(func(pt *ui.Painter, r ui.Rect) {
 			pt.Fill(r, track, r.H/2)
 			if shown > 0.005 && device.ID != "" {
 				pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: max(r.W*shown, r.H), H: r.H}, p.Accent, r.H/2)

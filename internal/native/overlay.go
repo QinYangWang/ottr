@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/native/kit"
@@ -76,7 +77,7 @@ type overlayState struct {
 
 // overlayPlate is the semi-transparent dark plate under the lines while the
 // pointer rests on them.
-var overlayPlate = ui.RGBA(18, 18, 20, 0.72)
+var overlayPlate = s.RGBA(18, 18, 20, 0.72)
 
 // openOverlay opens the overlay over the primary display's work area, its
 // mouse passing through until the pointer rests on the lines.
@@ -153,7 +154,7 @@ func (a *App) setSubtitlesLocked(locked bool) {
 // shows; the overlay is redrawn with every frame of the main window.
 func (a *App) redrawMain() {
 	if a.win != nil {
-		a.win.Invalidate()
+		a.win.Update(func() { kit.ChangedIn(a) })
 	}
 }
 
@@ -284,50 +285,60 @@ func (a *App) watchOverlay(w *mygo.Window, stop chan struct{}) {
 // with a light shadow at rest; on the dark plate with the dock above, to drag
 // and size, while the pointer rests on them; with Unlock above while locked
 // and the pointer rests on them.
-func (a *App) overlayView(c *ui.Context) {
-	t := a.applyTheme(c)
+func (a *App) overlayView() { kit.Root(a, remakeEveryFrame, a.overlayBuild) }
+
+func (a *App) overlayBuild() {
+	c := ui.Current()
+	t := a.applyTheme()
 	// The window covers the screen: its root would take the theme's opaque
 	// background, so it is cleared, and only the lines show.
-	c.Root().Background(ui.Transparent)
+	c.Root().Style(s.Background(s.Transparent))
 	a.subtitleStyle()
-	ww, wh := c.Size()
+	ww, wh := winSize()
 	place := a.ov.place.clamped(ww, wh)
 	lines := a.subtitleLines()
 	hover, peek := a.ov.hover && !a.subLocked, a.ov.peek && a.subLocked
 	width := place.width * ww
-	var hit, unlock ui.Rect
-	column := ui.Column(c.Key("lines")).Absolute().Left(place.x*ww - width/2).Width(width).Bottom(place.bottom).
-		Gap(8).AlignItems(ui.Center)
+	var plate, unlock ui.Element
+	column := ui.Column().Key("lines").Style(s.Position(s.Absolute), s.Left(place.x*ww-width/2), s.Width(width), s.Bottom(place.bottom), s.Gap(8), s.Align(s.Center))
 	column.Children(func() {
-		if until := a.ov.toastUntil.Sub(c.Now()); until > 0 {
-			c.After(until)
-			ui.Text(c, a.tr("Locked. Rest the pointer on the subtitles to unlock them.")).FontSize(12).
-				TextColor(onMedia()).Background(ui.RGBA(0, 0, 0, 0.55)).Radius(kit.RadiusPill).Padding(4, 12)
+		if until := time.Until(a.ov.toastUntil); until > 0 {
+			a.after(until)
+			ui.Text(a.tr("Locked. Rest the pointer on the subtitles to unlock them.")).Style(s.FontSize(12), s.TextColor(onMedia()), s.Background(s.RGBA(0, 0, 0, 0.55)), s.Radius(kit.RadiusPill), s.Padding(4, 12))
 		}
 		if a.subLocked {
-			unlock = a.overlayUnlock(c, peek).Bounds()
+			unlock = a.overlayUnlock(peek)
 		} else {
-			a.overlayDock(c, t, hover)
+			a.overlayDock(t, hover)
 		}
-		plate := ui.Column(c.Key("plate")).FillWidth().Padding(12, 22, 14, 22).Radius(kit.RadiusDialog).
-			AlignItems(ui.Start).Border(1, ui.Transparent)
+		plate = ui.Column().Key("plate").Style(s.Width(s.Fill), s.Padding(12, 22, 14, 22), s.Radius(kit.RadiusDialog), s.Align(s.Start), s.BorderWidth(1), s.BorderColor(s.Transparent))
 		if hover {
-			plate.Background(overlayPlate).Border(1, ui.RGBA(255, 255, 255, 0.12))
+			plate.Style(s.Background(overlayPlate), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.12)))
 		}
 		plate.Children(func() {
-			a.subtitleBlock(c, lines, !hover)
+			a.subtitleBlock(lines, !hover)
 			if hover {
-				a.overlayHandles(c, ww, wh)
+				a.overlayHandles(ww, wh)
 			}
 		})
-		hit = plate.Bounds()
 	})
-	if hover {
-		hit = column.Bounds()
-	}
-	a.ov.mu.Lock()
-	a.ov.hit, a.ov.unlock = hit, unlock
-	a.ov.mu.Unlock()
+	// The watcher hears where the lines and Unlock are as they paint: laid
+	// out by then.
+	column.Draw(func(*ui.Painter, ui.Rect) {
+		var hit, at ui.Rect
+		switch {
+		case hover:
+			hit = column.Bounds()
+		case plate.Valid():
+			hit = plate.Bounds()
+		}
+		if unlock.Valid() {
+			at = unlock.Bounds()
+		}
+		a.ov.mu.Lock()
+		a.ov.hit, a.ov.unlock = hit, at
+		a.ov.mu.Unlock()
+	})
 }
 
 // overlayBarRadius rounds the bars above the lines (the dock and the one
@@ -337,16 +348,15 @@ func overlayBarRadius() float32 { return kit.RadiusButton + 4 }
 
 // overlayUnlock is Unlock, above the locked lines while the pointer rests
 // on them, and the one part of them that takes the mouse then.
-func (a *App) overlayUnlock(c *ui.Context, shown bool) ui.Element {
-	bar := ui.Row(c.Key("unlock")).Height(40).Padding(0, 4).Radius(overlayBarRadius()).AlignItems(ui.Center).
-		Background(overlayPlate)
-	bar.Opacity(bar.Animate("shown", b2f(shown), 140*time.Millisecond))
+func (a *App) overlayUnlock(shown bool) ui.Element {
+	bar := ui.Row().Key("unlock").Style(s.Height(40), s.Padding(0, 4), s.Radius(overlayBarRadius()), s.Align(s.Center), s.Background(overlayPlate))
+	bar.Style(s.Opacity(b2f(shown)))
 	bar.Children(func() {
-		overlayButton(c, iconLockOpen, a.tr("Unlock"), false, func() {
+		overlayButton(iconLockOpen, a.tr("Unlock"), false, func() {
 			a.setSubtitlesLocked(false)
 			a.redrawMain()
 		})
-		a.overlayClose(c)
+		a.overlayClose()
 	})
 	return bar
 }
@@ -385,23 +395,21 @@ func dragged(kind int, from overlayPlace, dx, dy, ww, wh float32) overlayPlace {
 
 // overlayHandles lays the drag areas over the plate: all of it to move, its
 // left and right edges to size, the edges marked by a bar.
-func (a *App) overlayHandles(c *ui.Context, ww, wh float32) {
-	move := ui.ButtonBase(c.Key("move")).Absolute().Left(0).Right(0).Top(0).Bottom(0).
-		Label(a.tr("Drag to move the subtitles")).Cursor(ui.CursorMove)
+func (a *App) overlayHandles(ww, wh float32) {
+	move := ui.ButtonBase().Key("move").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Cursor(s.CursorMove)).Label(a.tr("Drag to move the subtitles"))
 	a.overlayFollow(move, dragMove, ww, wh)
 	for _, kind := range []int{dragLeft, dragRight} {
-		edge := ui.ButtonBase(c.Key(kind)).Absolute().Top(0).Bottom(0).Width(14).Label(a.tr("Drag to resize the subtitles")).
-			Cursor(ui.CursorResizeEW).Justify(ui.Center).AlignItems(ui.Center)
+		edge := ui.ButtonBase().Key(kind).Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Width(14), s.Cursor(s.CursorResizeEW), s.Justify(s.Center), s.Align(s.Center)).Label(a.tr("Drag to resize the subtitles"))
+
 		if kind == dragLeft {
-			edge.Left(0)
+			edge.Style(s.Left(0))
 		} else {
-			edge.Right(0)
+			edge.Style(s.Right(0))
 		}
-		lit := float32(0.3)
-		if edge.Hovered() || edge.Pressed() {
-			lit = 0.75
-		}
-		edge.Children(func() { ui.Box(c).Size(3, 28).Radius(1.5).Background(ui.RGBA(255, 255, 255, lit)) })
+		edge.Group().Children(func() {
+			lit := s.Background(s.RGBA(255, 255, 255, 0.75))
+			ui.Box().Style(s.Width(3), s.Height(28), s.Radius(1.5), s.Background(s.RGBA(255, 255, 255, 0.3)), s.GroupHover(lit), s.GroupPressed(lit))
+		})
 		a.overlayFollow(edge, kind, ww, wh)
 	}
 }
@@ -409,24 +417,26 @@ func (a *App) overlayHandles(c *ui.Context, ww, wh float32) {
 // overlayFollow moves or sizes the lines while h is dragged, and saves where
 // they end up when it is let go.
 func (a *App) overlayFollow(h ui.Element, kind int, ww, wh float32) {
-	lx, ly, _ := h.PointerPosition()
-	if _, _, held := h.Dragged(); !held {
-		if a.ov.drag != nil && a.ov.drag.kind == kind {
-			a.ov.drag = nil
-			a.saveOverlayPlace()
+	h.OnPointer(func(ev ui.PointerEvent) {
+		// The pointer's place in the window, wherever the move has carried
+		// the handle.
+		x, y := ev.Window.X, ev.Window.Y
+		switch ev.Kind {
+		case ui.PointerPress:
+			a.ov.drag = &overlayDrag{kind: kind, x0: x, y0: y, from: a.ov.place}
+		case ui.PointerMove:
+			if d := a.ov.drag; d != nil && d.kind == kind {
+				a.ov.place = dragged(kind, d.from, x-d.x0, y-d.y0, ww, wh)
+				kit.Changed()
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			if a.ov.drag != nil && a.ov.drag.kind == kind {
+				a.ov.drag = nil
+				a.saveOverlayPlace()
+				kit.Changed()
+			}
 		}
-		return
-	}
-	b := h.Bounds()
-	x, y := b.X+lx, b.Y+ly
-	if a.ov.drag == nil {
-		a.ov.drag = &overlayDrag{kind: kind, x0: x, y0: y, from: a.ov.place}
-	}
-	// The handle's bounds and the pointer on it give the pointer's place in
-	// the window, wherever the move has carried the handle.
-	if d := a.ov.drag; d.kind == kind {
-		a.ov.place = dragged(kind, d.from, x-d.x0, y-d.y0, ww, wh)
-	}
+	})
 }
 
 // saveOverlayPlace remembers where the lines are.
@@ -470,11 +480,11 @@ func (a *App) loadOverlayPlace() {
 // the button whose menu shows stays lit; the watcher then gives the window
 // the whole screen's mouse, so the menu's presses land and a press outside
 // it closes it.
-func (a *App) overlayDock(c *ui.Context, t *ui.Theme, shown bool) {
-	dock := ui.Row(c.Key("dock")).Height(40).Padding(0, 4).Gap(2).Radius(overlayBarRadius()).AlignItems(ui.Center).
-		Background(overlayPlate)
-	dock.Opacity(dock.Animate("shown", b2f(shown), 140*time.Millisecond))
+func (a *App) overlayDock(t *ui.Theme, shown bool) {
+	dock := ui.Row().Key("dock").Style(s.Height(40), s.Padding(0, 4), s.Gap(2), s.Radius(overlayBarRadius()), s.Align(s.Center), s.Background(overlayPlate))
+	dock.Style(s.Opacity(b2f(shown)))
 	menu := kit.MenuStyle(t)
+	menu.Placement = ui.Placement{Side: ui.SideTop} // over the dock, which sits low on the screen
 	if a.MM != nil && !a.modelLoaded {
 		a.loadModels()
 	}
@@ -482,15 +492,16 @@ func (a *App) overlayDock(c *ui.Context, t *ui.Theme, shown bool) {
 		a.loadTransSettings()
 	}
 	dock.Children(func() {
-		defer a.overlayClose(c) // last, whichever buttons come before it
-		overlayButton(c, iconLock, a.tr("Lock in place"), false, func() {
+		defer a.overlayClose() // last, whichever buttons come before it
+		overlayButton(iconLock, a.tr("Lock in place"), false, func() {
 			a.setSubtitlesLocked(true)
 			a.redrawMain()
 		}).Tooltip(a.tr("Lock in place. Rest the pointer on the subtitles to unlock them."))
 		spoken := a.langLabel(a.defaultLanguage)
 		spokenMenu := menu
-		spokenMenu.Open = &a.ov.spokenMenu
-		overlayButton(c, iconCaptionLang, a.tr("Spoken language"), a.ov.spokenMenu, nil).
+		spokenMenu.Open = kit.Bound(&a.ov.spokenMenu, a.syncOverlayMenu)
+		kit.HoldWhile(spokenMenu.Open)
+		overlayButton(iconCaptionLang, a.tr("Spoken language"), a.ov.spokenMenu, nil).
 			Tooltip(a.tr("Spoken language")+" · "+spoken).
 			PopoverMenuButton(func(m *ui.Menu) {
 				if a.MM != nil || len(a.modelList) > 0 {
@@ -499,10 +510,13 @@ func (a *App) overlayDock(c *ui.Context, t *ui.Theme, shown bool) {
 				}
 				names, codes := a.langChoices()
 				for i, name := range names {
-					if kit.MenuChoice(m, t, name, name == spoken).Chosen() && name != spoken {
-						a.setDefaultLanguage(codes[i], nil)
-						a.redrawMain()
-					}
+					kit.MenuChoice(m, t, name, name == spoken).OnClick(func() {
+						defer kit.Changed()
+						if name != spoken {
+							a.setDefaultLanguage(codes[i], nil)
+							a.redrawMain()
+						}
+					})
 				}
 			}, spokenMenu)
 		if !a.canTranslateLive() {
@@ -513,8 +527,9 @@ func (a *App) overlayDock(c *ui.Context, t *ui.Theme, shown bool) {
 			target = langName(a.trLang)
 		}
 		targetMenu := menu
-		targetMenu.Open = &a.ov.targetMenu
-		overlayButton(c, iconLanguages, a.tr("Translate into"), a.ov.targetMenu, nil).
+		targetMenu.Open = kit.Bound(&a.ov.targetMenu, a.syncOverlayMenu)
+		kit.HoldWhile(targetMenu.Open)
+		overlayButton(iconLanguages, a.tr("Translate into"), a.ov.targetMenu, nil).
 			Tooltip(a.tr("Translate into")+" · "+target).
 			PopoverMenuButton(func(m *ui.Menu) {
 				if a.Trans != nil {
@@ -526,36 +541,44 @@ func (a *App) overlayDock(c *ui.Context, t *ui.Theme, shown bool) {
 					})
 					m.Separator()
 				}
-				if kit.MenuChoice(m, t, a.tr("Off"), !a.liveTranslate).Chosen() {
+				kit.MenuChoice(m, t, a.tr("Off"), !a.liveTranslate).OnClick(func() {
+					defer kit.Changed()
+
 					a.setLiveTarget("")
 					a.redrawMain()
-				}
+				})
 				m.Separator()
 				for _, l := range langs {
-					if kit.MenuChoice(m, t, l.name, a.liveTranslate && l.code == a.trLang).Chosen() {
+					kit.MenuChoice(m, t, l.name, a.liveTranslate && l.code == a.trLang).OnClick(func() {
+						defer kit.Changed()
+
 						a.setLiveTarget(l.code)
 						a.redrawMain()
-					}
+					})
 				}
 			}, targetMenu)
 		icon, label := iconCaptionsOff, a.tr("Turn translation on")
 		if a.liveTranslate {
 			icon, label = iconCaptions, a.tr("Turn translation off")
 		}
-		overlayButton(c, icon, label, a.liveTranslate, func() {
+		overlayButton(icon, label, a.liveTranslate, func() {
 			a.toggleLiveTranslation()
 			a.redrawMain()
 		})
 	})
-	a.ov.menuOpen.Store(a.ov.spokenMenu || a.ov.targetMenu)
+	a.syncOverlayMenu()
 }
+
+// syncOverlayMenu tells the watcher whether a dock menu shows, as one opens
+// or closes.
+func (a *App) syncOverlayMenu() { a.ov.menuOpen.Store(a.ov.spokenMenu || a.ov.targetMenu) }
 
 // overlayClose is Close, at the end of the dock and beside Unlock: it stops
 // the subtitles, which closes the overlay. The overlay window closes on the
 // next frame of the main one, not inside its own frame.
-func (a *App) overlayClose(c *ui.Context) {
-	ui.Box(c).Size(1, 16).Margin(0, 4).Background(ui.RGBA(255, 255, 255, 0.16))
-	overlayButton(c, iconClose, a.tr("Close subtitles"), false, func() {
+func (a *App) overlayClose() {
+	ui.Box().Style(s.Width(1), s.Height(16), s.Margin(0, 4), s.Background(s.RGBA(255, 255, 255, 0.16)))
+	overlayButton(iconClose, a.tr("Close subtitles"), false, func() {
 		a.update(a.stopSubtitles)
 		a.redrawMain()
 	})

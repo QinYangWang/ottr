@@ -51,15 +51,15 @@ func TestPreview(t *testing.T) {
 	sync := ids["Weekly product sync"]
 
 	var hover [2]float32 // where the pointer rests, when a shot needs it
-	shoot := func(name string, view func(*ui.Context), w, h int, dark bool) {
+	shoot := func(name string, view func(), w, h int, dark bool) {
 		t.Helper()
-		tt := ui.NewTester(view, w, h)
+		tt := ui.NewTester(view, float32(w), float32(h))
 		tt.SetTitleBar(ui.TitleBar{Height: TitleBarHeight, Right: 138})
 		// Dark is the designed look; OTTR_PREVIEW_LIGHT=1 renders the light one.
 		tt.SetDark(dark || os.Getenv("OTTR_PREVIEW_LIGHT") == "")
 		if hover[0] > 0 {
 			tt.Frame()
-			tt.Move(hover[0], hover[1])
+			tt.MoveTo(ui.Point{X: hover[0], Y: hover[1]})
 		}
 		for i := 0; i < 14; i++ {
 			tt.Advance(80 * time.Millisecond)
@@ -125,11 +125,11 @@ func TestPreview(t *testing.T) {
 		2: {text: a.late[1].text, translated: "我来做，明天上午和你结对。"},
 	}
 	// The recorder is not running, so the view must not mirror it.
-	still := func(c *ui.Context) {
-		th := a.applyTheme(c)
+	still := rooted(func() {
+		th := a.applyTheme()
 		a.drain()
-		a.frame(c, th)
-	}
+		a.frame(th)
+	})
 	a.captionsOpen = true
 	feed := a.recordingLevels()
 	for i := 0; i < audioWaveSamples; i++ {
@@ -305,7 +305,7 @@ func TestPreview(t *testing.T) {
 		{at: 2000, utterance: 1, text: "Let's review the onboarding redesign.", final: true},
 		{at: 6000, utterance: 2, text: "And verify Teams window capture.", final: false},
 	}
-	shoot("27-live-popout", func(c *ui.Context) { a.livePopoutFrame(c, a.applyTheme(c)) }, livePopoutWidth, livePopoutHeight, false)
+	shoot("27-live-popout", rooted(func() { a.livePopoutFrame(a.applyTheme()) }), livePopoutWidth, livePopoutHeight, false)
 	a.recording, a.livePoppedOut, a.late = false, false, nil
 
 	// Pure audio-only recording & live transcription split view (light & dark).
@@ -322,7 +322,7 @@ func TestPreview(t *testing.T) {
 		{atMs: 55000, text: "Record a quick launch checklist update"},
 		{atMs: 74000, text: "Review docs before tomorrow morning"},
 	}
-	shoot("28-audio-notes", func(c *ui.Context) { a.frame(c, a.applyTheme(c)) }, WideWidth, WideHeight, false)
+	shoot("28-audio-notes", rooted(func() { a.frame(a.applyTheme()) }), WideWidth, WideHeight, false)
 	a.audioNotesOpen, a.recording, a.audioRecording, a.late, a.audioNotes, a.audioTitle = false, false, false, nil, nil, ""
 
 	// The first run: nothing in the library.

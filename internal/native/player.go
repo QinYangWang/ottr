@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/audio"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	vid "github.com/egoist/mygo/ui/video"
 
@@ -203,7 +204,8 @@ func (a *App) playbackFailed(gen int64, id int64, err error) {
 	if gen != a.playbackGen {
 		return
 	}
-	a.playback = playback{id: id, err: err.Error()}
+	// The position asked for stays, for when the media plays again.
+	a.playback = playback{id: id, err: err.Error(), offset: a.playback.offset, seekSeconds: a.playback.seekSeconds}
 }
 
 func (a *App) playbackPosition(m library.Media) time.Duration {
@@ -239,13 +241,13 @@ func (a *App) playbackPlaying() bool {
 // nativePlayerStage is the media on its dark ground. The seek bar, split into
 // the summary's chapters, and the transport lie over the bottom of the
 // picture while the pointer is over it (or a seek is under way).
-func (a *App) nativePlayerStage(c *ui.Context, t *ui.Theme, m library.Media) {
+func (a *App) nativePlayerStage(t *ui.Theme, m library.Media) {
 	p := pal(t)
 	a.ensurePoster(m)
-	ui.Column(c).FillWidth().Shrink(0).Gap(12).Children(func() {
-		a.playerSurface(c, t, m, false)
+	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(12)).Children(func() {
+		a.playerSurface(t, m, false)
 		if errText := a.playbackError(); a.playback.id == m.ID && errText != "" {
-			ui.Text(c, errText).FontSize(12).TextColor(p.Label3).SingleLine().MinWidth(0).
+			ui.Text(errText).Style(s.FontSize(12), s.TextColor(p.Label3), s.SingleLine(true), s.MinWidth(0)).
 				Tooltip(errText)
 		}
 	})
@@ -253,12 +255,12 @@ func (a *App) nativePlayerStage(c *ui.Context, t *ui.Theme, m library.Media) {
 
 // fullScreenPlayer is the open media's player alone, filling the window the
 // screen has become; Escape, or its own button, brings the page back.
-func (a *App) fullScreenPlayer(c *ui.Context, t *ui.Theme, m library.Media) {
+func (a *App) fullScreenPlayer(t *ui.Theme, m library.Media) {
 	a.ensurePoster(m)
-	ui.Column(c).Fill().Background(ui.RGB(0, 0, 0)).Children(func() { a.playerSurface(c, t, m, true) })
-	if c.Shortcut(0, ui.KeyEscape) {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0, 0, 0))).Children(func() { a.playerSurface(t, m, true) })
+	ui.Shortcut(0, ui.KeyEscape, func() {
 		a.exitFullScreen()
-	}
+	})
 }
 
 // enterFullScreen shows the player alone and makes the window the screen.
@@ -279,73 +281,78 @@ func (a *App) exitFullScreen() {
 
 // playerSurface is the picture with its controls over it: on the page at the
 // media's shape with rounded corners, or filling the screen.
-func (a *App) playerSurface(c *ui.Context, t *ui.Theme, m library.Media, full bool) {
+func (a *App) playerSurface(t *ui.Theme, m library.Media, full bool) {
 	p := pal(t)
-	stage := ui.Column(c).Label(a.tr("Player")).Clip().Background(p.Media).Center()
+	stage := ui.Column().Label(a.tr("Player")).Style(s.Overflow(s.Clip), s.Background(p.Media), s.Align(s.Center), s.Justify(s.Center))
 	if full {
-		stage.Fill()
+		stage.Style(s.Width(s.Fill), s.Height(s.Fill))
 	} else {
 		ratio := float32(16.0 / 9.0)
 		if m.Width > 0 && m.Height > 0 {
 			ratio = float32(m.Width) / float32(m.Height)
 		}
-		_, winH := c.Size()
+		_, winH := winSize()
 		reserve := float32(40)
 		if m.DurationMs > 0 && m.Source != "screenshot" {
 			reserve = 176 // leave room for the unified waveform + subtitle timeline below
 		}
 		maxH := max(winH-TitleBarHeight-kit.ToolbarHeight-reserve, 220)
-		stage.FillWidth().AspectRatio(ratio).MaxHeight(maxH).Radius(kit.RadiusCard)
+		stage.Style(s.Width(s.Fill), s.AspectRatio(ratio), s.MaxHeight(maxH), s.Radius(kit.RadiusCard))
 	}
-	controls := m.Source != "screenshot" && (stage.Hovered() || a.playback.seeking)
+	// The controls fit the width the stage is laid out at.
+	stage.Draw(func(_ *ui.Painter, r ui.Rect) {
+		if r.W != a.playerStageW {
+			a.playerStageW = r.W
+			kit.ChangedIn(a)
+		}
+	})
+	controls := m.Source != "screenshot" && (kit.Hovered(stage, "stage") || a.playback.seeking)
 	stage.Children(func() {
 		switch {
 		case a.playback.id == m.ID && a.playback.video != nil && !m.HasVideo:
 			// Sound through the engine: it plays while a Video shows it, so
 			// one the size of a pixel sits under the waveform.
-			ui.Video(c, a.playback.video).Size(1, 1).Absolute()
-			ui.Icon(c, iconWaveform).FontSize(28).TextColor(onMedia()).Opacity(0.6)
+			ui.Video(a.playback.video).Style(s.Width(1), s.Height(1), s.Position(s.Absolute))
+			ui.Icon(iconWaveform).Style(s.FontSize(28), s.TextColor(onMedia()), s.Opacity(0.6))
 		case a.playback.id == m.ID && a.playback.video != nil:
-			ui.Video(c, a.playback.video).Fill().Fit(ui.Contain)
+			ui.Video(a.playback.video).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
 		case m.Source == "screenshot":
 			if picture := a.stagePicture(m); picture != nil {
-				ui.Image(c, picture).Fit(ui.Contain).Fill()
+				ui.Image(picture).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
 			} else {
-				ui.Icon(c, iconImage).FontSize(28).TextColor(onMedia()).Opacity(0.6)
+				ui.Icon(iconImage).Style(s.FontSize(28), s.TextColor(onMedia()), s.Opacity(0.6))
 			}
 		case !m.HasVideo:
-			ui.Icon(c, iconWaveform).FontSize(28).TextColor(onMedia()).Opacity(0.6)
+			ui.Icon(iconWaveform).Style(s.FontSize(28), s.TextColor(onMedia()), s.Opacity(0.6))
 		case a.playback.loading && a.playback.id == m.ID:
-			ui.Column(c).Center().Gap(8).Children(func() {
-				spinner(c, t, a.tr("Loading"), 20).TextColor(onMedia())
-				ui.Text(c, a.tr("Loading…")).FontSize(12).TextColor(onMedia())
+			ui.Column().Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
+				spinner(t, a.tr("Loading"), 20).Style(s.TextColor(onMedia()))
+				ui.Text(a.tr("Loading…")).Style(s.FontSize(12), s.TextColor(onMedia()))
 			})
 		default:
 			picture := a.stagePicture(m)
 			if picture != nil {
-				ui.Image(c, picture).Fit(ui.Contain).Fill()
+				ui.Image(picture).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
 			}
-			play := ui.ButtonBase(c).Key("stage-play").Label(a.tr("Play")).Tooltip(a.tr("Play in Ottr")).Size(56, 56).
-				Radius(28).Center().Background(ui.RGBA(255, 255, 255, 0.14)).Cursor(ui.CursorPointer)
+			play := ui.ButtonBase().Key("stage-play").Label(a.tr("Play")).Tooltip(a.tr("Play in Ottr")).Style(s.Width(56), s.Height(56), s.Radius(28), s.Align(s.Center), s.Justify(s.Center), s.Background(s.RGBA(255, 255, 255, 0.14)), s.Cursor(s.CursorPointer))
 			if picture != nil {
-				play.Attach(ui.AnchorCenter, ui.AnchorCenter)
+				play.Style(s.Attach(s.AnchorCenter, s.AnchorCenter))
 			}
-			play.Children(func() { ui.Icon(c, iconPlay).FontSize(24).TextColor(onMedia()) })
-			if play.Hovered() {
-				play.Background(ui.RGBA(255, 255, 255, 0.24))
-			}
-			if play.Clicked() {
+			play.Children(func() { ui.Icon(iconPlay).Style(s.FontSize(24), s.TextColor(onMedia())) })
+			play.Style(s.Hover(s.Background(s.RGBA(255, 255, 255, 0.24))))
+			play.OnClick(func() {
+				defer kit.Changed()
+
 				a.togglePlayback(m)
-			}
+			})
 		}
 		if full && len(a.segs) > 0 {
-			a.fullScreenSubtitleOverlay(c, m, controls)
+			a.fullScreenSubtitleOverlay(m, controls)
 		}
 		if controls {
-			ui.Column(c.Key("transport")).Absolute().Left(0).Right(0).Bottom(0).Padding(36, 12, 8, 12).Gap(2).
-				Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.7), 180).Children(func() {
-				a.playbackSeekSlider(c, t, m)
-				a.playbackControls(c, t, m, stage.Bounds().W)
+			ui.Column().Key("transport").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Padding(36, 12, 8, 12), s.Gap(2), ui.GradientFill(ui.LinearGradient{From: s.RGBA(0, 0, 0, 0), To: s.RGBA(0, 0, 0, 0.7), Angle: 180})).Children(func() {
+				a.playbackSeekSlider(t, m)
+				a.playbackControls(t, m, a.playerStageW)
 			})
 		}
 	})
@@ -353,7 +360,7 @@ func (a *App) playerSurface(c *ui.Context, t *ui.Theme, m library.Media, full bo
 
 // fullScreenSubtitleOverlay renders the active subtitle line cleanly above the
 // bottom transport bar in fullscreen playback so it never collides with controls.
-func (a *App) fullScreenSubtitleOverlay(c *ui.Context, m library.Media, controlsVisible bool) {
+func (a *App) fullScreenSubtitleOverlay(m library.Media, controlsVisible bool) {
 	activeID := a.activeSegment(m)
 	if activeID == 0 {
 		return
@@ -380,12 +387,11 @@ func (a *App) fullScreenSubtitleOverlay(c *ui.Context, m library.Media, controls
 	if controlsVisible {
 		bottom = 92
 	}
-	ui.Row(c).Absolute().Left(24).Right(24).Bottom(bottom).Justify(ui.Center).Children(func() {
-		ui.Column(c).MaxWidth(820).Padding(10, 18).Gap(4).Radius(kit.RadiusCard).
-			Background(ui.RGBA(0, 0, 0, 0.68)).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, text).FontSize(18).FontWeight(500).TextColor(onMedia())
+	ui.Row().Style(s.Position(s.Absolute), s.Left(24), s.Right(24), s.Bottom(bottom), s.Justify(s.Center)).Children(func() {
+		ui.Column().Style(s.MaxWidth(820), s.Padding(10, 18), s.Gap(4), s.Radius(kit.RadiusCard), s.Background(s.RGBA(0, 0, 0, 0.68)), s.Align(s.Center)).Children(func() {
+			ui.Text(text).Style(s.FontSize(18), s.FontWeight(500), s.TextColor(onMedia()))
 			if translated != "" {
-				ui.Text(c, translated).FontSize(15).TextColor(ui.Hex("#FFD60A"))
+				ui.Text(translated).Style(s.FontSize(15), s.TextColor(s.Hex("#FFD60A")))
 			}
 		})
 	})
@@ -393,18 +399,21 @@ func (a *App) fullScreenSubtitleOverlay(c *ui.Context, m library.Media, controls
 
 // overlayButton is a 32px icon over the picture, in white; on marks a switch
 // that is set.
-func overlayButton(c *ui.Context, icon *ui.SVG, label string, on bool, onClick func()) ui.Element {
-	b := kit.ButtonShell(c, label).Size(32, 32)
+func overlayButton(icon *ui.SVG, label string, on bool, onClick func()) ui.Element {
+	b := kit.ButtonShell(label).Style(s.Width(32), s.Height(32))
 	switch {
 	case on:
-		b.Background(ui.RGBA(255, 255, 255, 0.24))
-	case b.Hovered():
-		b.Background(ui.RGBA(255, 255, 255, 0.16))
+		b.Style(s.Background(s.RGBA(255, 255, 255, 0.24)))
+	default:
+		b.Style(s.Hover(s.Background(s.RGBA(255, 255, 255, 0.16))))
 	}
-	b.Children(func() { ui.Icon(c, icon).FontSize(17).TextColor(onMedia()) })
-	if b.Clicked() && onClick != nil {
-		onClick()
-	}
+	b.Children(func() { ui.Icon(icon).Style(s.FontSize(17), s.TextColor(onMedia())) })
+	b.OnClick(func() {
+		defer kit.Changed()
+		if onClick != nil {
+			onClick()
+		}
+	})
 	return b
 }
 
@@ -412,39 +421,40 @@ func overlayButton(c *ui.Context, icon *ui.SVG, label string, on bool, onClick f
 // and on, the clock, and on the right the translation under lines, mute and
 // the volume, and full screen. width is the picture's, as last laid out: a
 // narrow one keeps play, the position, the sound and full screen, which fit.
-func (a *App) playbackControls(c *ui.Context, t *ui.Theme, m library.Media, width float32) {
+func (a *App) playbackControls(t *ui.Theme, m library.Media, width float32) {
 	p := pal(t)
 	compact := width > 0 && width < 440
-	ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
 		label, icon := a.tr("Play"), iconPlay
 		if a.playback.id == m.ID && a.playbackPlaying() {
 			label, icon = a.tr("Pause"), iconPause
 		}
-		play := kit.ButtonShell(c, label).Size(36, 36).Background(p.Btn).TextColor(p.BtnInk)
-		play.Children(func() { ui.Icon(c, icon).FontSize(16) })
-		if play.Clicked() {
+		play := kit.ButtonShell(label).Style(s.Width(36), s.Height(36)).Style(s.Background(p.Btn)).Style(s.TextColor(p.BtnInk))
+		play.Children(func() { ui.Icon(icon).Style(s.FontSize(16)) })
+		play.OnClick(func() {
+			defer kit.Changed()
+
 			a.togglePlayback(m)
-		}
-		ui.Box(c).Width(4)
+		})
+		ui.Box().Style(s.Width(4))
 		if !compact {
-			overlayButton(c, iconSkipBack, a.tr("Back 10 seconds"), false, func() {
+			overlayButton(iconSkipBack, a.tr("Back 10 seconds"), false, func() {
 				a.seekPlayback(m, a.playbackPosition(m)-10*time.Second)
 			})
-			overlayButton(c, iconSkipForward, a.tr("Forward 10 seconds"), false, func() {
+			overlayButton(iconSkipForward, a.tr("Forward 10 seconds"), false, func() {
 				a.seekPlayback(m, a.playbackPosition(m)+10*time.Second)
 			})
 		}
-		ui.Row(c).Gap(6).Padding(0, 6).AlignItems(ui.Center).Shrink(0).Children(func() {
-			mono(ui.Text(c, fmtDuration(a.playbackPosition(m).Milliseconds()))).FontSize(13).
-				FontWeight(500).TextColor(onMedia())
+		ui.Row().Style(s.Gap(6), s.Padding(0, 6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			mono(ui.Text(fmtDuration(a.playbackPosition(m).Milliseconds()))).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(onMedia()))
 			if !compact {
-				ui.Text(c, "/").FontSize(13).TextColor(onMedia()).Opacity(0.5)
-				mono(ui.Text(c, fmtDuration(m.DurationMs))).FontSize(13).TextColor(onMedia()).Opacity(0.75)
+				ui.Text("/").Style(s.FontSize(13), s.TextColor(onMedia()), s.Opacity(0.5))
+				mono(ui.Text(fmtDuration(m.DurationMs))).Style(s.FontSize(13), s.TextColor(onMedia()), s.Opacity(0.75))
 			}
 		})
-		ui.Spacer(c)
+		ui.Spacer()
 		if len(a.segs) > 0 && !compact {
-			overlayButton(c, iconCaptions, a.tr("Show translation"), a.showTranslation, func() {
+			overlayButton(iconCaptions, a.tr("Show translation"), a.showTranslation, func() {
 				a.setTranslationVisible(m, !a.showTranslation)
 			})
 		}
@@ -454,16 +464,16 @@ func (a *App) playbackControls(c *ui.Context, t *ui.Theme, m library.Media, widt
 		} else if a.level() == 0 {
 			volumeIcon = iconVolumeX
 		}
-		overlayButton(c, volumeIcon, volumeLabel, false, a.toggleMute)
+		overlayButton(volumeIcon, volumeLabel, false, a.toggleMute)
 		sliderWidth := float32(72)
 		if compact {
 			sliderWidth = 56
 		}
-		a.volumeSlider(c, sliderWidth)
+		a.volumeSlider(sliderWidth)
 		if a.videoFull {
-			overlayButton(c, iconExitFull, a.tr("Exit full screen"), false, a.exitFullScreen)
+			overlayButton(iconExitFull, a.tr("Exit full screen"), false, a.exitFullScreen)
 		} else {
-			overlayButton(c, iconFullscreen, a.tr("Enter full screen"), false, a.enterFullScreen)
+			overlayButton(iconFullscreen, a.tr("Enter full screen"), false, a.enterFullScreen)
 		}
 	})
 }
@@ -509,21 +519,23 @@ func (a *App) applyVolume() {
 
 // volumeSlider is the player's level beside the speaker: white over the
 // picture, and empty while muted.
-func (a *App) volumeSlider(c *ui.Context, width float32) {
+func (a *App) volumeSlider(width float32) {
 	level := a.level()
-	slider := ui.SliderBase(c, &level, 0, 1).Label(a.tr("Volume")).Width(width).Height(16).Shrink(0).
-		Margin(0, 6, 0, 0).Cursor(ui.CursorPointer)
-	shown := float32(level)
-	if a.muted {
-		shown = 0
-	}
+	sig, changed := kit.Value(&level, "volume")
+	slider := ui.SliderBase(sig, 0, 1).Label(a.tr("Volume")).Style(s.Width(width), s.Height(16), s.NoShrink(true), s.Margin(0, 6, 0, 0), s.Cursor(s.CursorPointer))
+	muted := a.muted
 	slider.Draw(func(pt *ui.Painter, r ui.Rect) {
+		shown := float32(sig.Peek())
+		if muted {
+			shown = 0
+		}
 		y := r.Y + r.H/2 - 2
-		pt.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: 4}, ui.RGBA(255, 255, 255, 0.3), 2)
-		pt.Fill(ui.Rect{X: r.X, Y: y, W: r.W * shown, H: 4}, ui.RGB(255, 255, 255), 2)
-		pt.Fill(ui.Rect{X: r.X + r.W*shown - 5, Y: r.Y + r.H/2 - 5, W: 10, H: 10}, ui.RGB(255, 255, 255), 5)
+		pt.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: 4}, s.RGBA(255, 255, 255, 0.3), 2)
+		pt.Fill(ui.Rect{X: r.X, Y: y, W: r.W * shown, H: 4}, s.RGB(255, 255, 255), 2)
+		pt.Fill(ui.Rect{X: r.X + r.W*shown - 5, Y: r.Y + r.H/2 - 5, W: 10, H: 10}, s.RGB(255, 255, 255), 5)
 	})
-	if slider.Changed() {
+	kit.RepaintOn(slider, sig)
+	if changed {
 		a.setVolume(level)
 	}
 }
@@ -532,7 +544,7 @@ func (a *App) volumeSlider(c *ui.Context, width float32) {
 // gaps between them, what has played in ink, amber ticks where the search
 // found something, and the amber playhead. Changed moves the thumb at once;
 // release seeks.
-func (a *App) playbackSeekSlider(c *ui.Context, t *ui.Theme, m library.Media) {
+func (a *App) playbackSeekSlider(t *ui.Theme, m library.Media) {
 	if m.DurationMs <= 0 {
 		return
 	}
@@ -541,9 +553,14 @@ func (a *App) playbackSeekSlider(c *ui.Context, t *ui.Theme, m library.Media) {
 		a.playback.seekSeconds = a.playbackPosition(m).Seconds()
 	}
 	duration := float64(m.DurationMs) / 1000
-	slider := ui.SliderBase(c, &a.playback.seekSeconds, 0, duration).
-		Label(a.tr("Playback position")).FillWidth().MinWidth(60).Height(16).Cursor(ui.CursorPointer)
-	fraction := float32(a.playback.seekSeconds / duration)
+	seek, changed := kit.Value(&a.playback.seekSeconds, "seek")
+	slider := ui.SliderBase(seek, 0, duration).
+		Label(a.tr("Playback position")).Style(s.Width(s.Fill), s.MinWidth(60), s.Height(16), s.Cursor(s.CursorPointer))
+	slider.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress {
+			a.playback.seeking = true
+		}
+	})
 	var cuts []float32
 	for _, ch := range a.sum.Chapters {
 		if ch.StartMs > 0 && ch.StartMs < m.DurationMs {
@@ -559,6 +576,7 @@ func (a *App) playbackSeekSlider(c *ui.Context, t *ui.Theme, m library.Media) {
 		}
 	}
 	slider.Draw(func(pt *ui.Painter, r ui.Rect) {
+		fraction := float32(seek.Peek() / duration)
 		y := r.Y + r.H/2 - 2
 		bounds := append([]float32{0}, cuts...)
 		bounds = append(bounds, 1)
@@ -573,7 +591,7 @@ func (a *App) playbackSeekSlider(c *ui.Context, t *ui.Theme, m library.Media) {
 			if x1 <= x0 {
 				continue
 			}
-			pt.Fill(ui.Rect{X: x0, Y: y, W: x1 - x0, H: 4}, ui.RGBA(255, 255, 255, 0.3), 2)
+			pt.Fill(ui.Rect{X: x0, Y: y, W: x1 - x0, H: 4}, s.RGBA(255, 255, 255, 0.3), 2)
 			played := min(r.X+r.W*fraction, x1)
 			if played > x0 {
 				pt.Fill(ui.Rect{X: x0, Y: y, W: played - x0, H: 4}, p.Accent, 2)
@@ -583,13 +601,12 @@ func (a *App) playbackSeekSlider(c *ui.Context, t *ui.Theme, m library.Media) {
 			pt.Fill(ui.Rect{X: r.X + r.W*tick - 1, Y: r.Y + r.H/2 - 5, W: 3, H: 14}, p.Find, 1.5)
 		}
 		head := ui.Rect{X: r.X + r.W*fraction - 6, Y: r.Y + r.H/2 - 6, W: 12, H: 12}
-		pt.Shadow(head, 6, 0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.3))
-		pt.Fill(head, ui.RGB(255, 255, 255), 6)
+		pt.Shadow(head, 6, 0, 1, 3, 0, s.RGBA(0, 0, 0, 0.3))
+		pt.Fill(head, s.RGB(255, 255, 255), 6)
 	})
-	if slider.Changed() {
-		a.playback.seeking = true
-	}
-	if a.playback.seeking && !slider.Pressed() {
+	kit.RepaintOn(slider, seek)
+	// The view is made anew once the press is let go, and seeks then.
+	if changed || a.playback.seeking {
 		a.playback.seeking = false
 		a.seekPlayback(m, time.Duration(a.playback.seekSeconds*float64(time.Second)))
 	}

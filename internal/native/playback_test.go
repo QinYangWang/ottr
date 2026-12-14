@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/audio"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/video"
 
@@ -199,7 +200,7 @@ func TestLongSingleSamplePlays(t *testing.T) {
 	}
 	t.Cleanup(p.Close)
 	p.SetMuted(true)
-	tt := ui.NewTester(func(c *ui.Context) { ui.Video(c, p).Size(320, 240) }, 320, 240)
+	tt := ui.NewTester(rooted(func() { ui.Video(p).Style(s.Width(320), s.Height(240)) }), 320, 240)
 	drawUntil(t, tt, "the picture", func() bool { return p.Ready() || p.Err() != nil })
 	if err := p.Err(); err != nil {
 		t.Fatalf("the player failed on a long sample: %v", err)

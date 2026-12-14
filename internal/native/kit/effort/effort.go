@@ -15,6 +15,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/native/kit"
@@ -57,24 +58,24 @@ const (
 // fields beside it, and the rest the demo's on a dark theme, the app's on a
 // light one.
 type palette struct {
-	track, value, dot, bar, galaxy ui.Color
+	track, value, dot, bar, galaxy style.Color
 }
 
 func colorsOf(t *ui.Theme) palette {
 	p := kit.P(t)
 	if t.Dark {
-		return palette{track: p.Fill, value: ui.Hex("#e5e5e5"), dot: ui.Hex("#525252"), bar: ui.Hex("#5f5f5f"), galaxy: galaxyLabel}
+		return palette{track: p.Fill, value: style.Hex("#e5e5e5"), dot: style.Hex("#525252"), bar: style.Hex("#5f5f5f"), galaxy: galaxyLabel}
 	}
 	return palette{track: p.Fill, value: p.Label, dot: p.Label4, bar: p.Label3, galaxy: p.Sky}
 }
 
 var (
-	brainFill   = ui.Hex("#fd92ba")
-	brainStroke = ui.Hex("#611836")
+	brainFill   = style.Hex("#fd92ba")
+	brainStroke = style.Hex("#611836")
 
 	// The fill shows a gradient across the whole track, pink to blue
 	// violet, more opaque toward the thumb.
-	fillFrom, fillTo         = ui.Hex("#9f5a7a"), ui.Hex("#6958a7")
+	fillFrom, fillTo         = style.Hex("#9f5a7a"), style.Hex("#6958a7")
 	fillAlpha        float32 = 0.071
 )
 
@@ -141,6 +142,8 @@ type Slider struct {
 	// held levels, and the level is the nearest; let go, it eases there.
 	holding bool
 	held    float64
+
+	repaint func() // paints the slider View shows anew
 }
 
 // Level is the level chosen.
@@ -149,7 +152,11 @@ func (s *Slider) Level() int { return s.level }
 // Set puts the slider at level at once, as a dialog opening on a saved
 // choice does.
 func (s *Slider) Set(level int) {
-	*s = Slider{value: float64(level), level: level, prev: level, settled: true}
+	repaint := s.repaint
+	*s = Slider{value: float64(level), level: level, prev: level, settled: true, repaint: repaint}
+	if repaint != nil {
+		repaint()
+	}
 }
 
 // thumb returns where the thumb is at t, in levels, and whether it is
@@ -220,54 +227,86 @@ func stops(w float32, l Labels) (float32, float32) {
 	return trackX + stopInset, (trackWidth(w, l) - 2*stopInset) / float32(len(l.Levels)-1)
 }
 
-// View draws the slider across the width of its parent and reports whether
-// the level changed: dragged, clicked on the track, or stepped with the
-// arrow keys, Home and End.
-func (s *Slider) View(c *ui.Context, t *ui.Theme, l Labels) bool {
+// View draws the slider across the width of its parent and runs onChange
+// with the level when it changes: dragged, clicked on the track, or stepped
+// with the arrow keys, Home and End.
+func (s *Slider) View(t *ui.Theme, l Labels, onChange func(level int)) {
+	c := ui.Current()
 	top := len(l.Levels) - 1
 	if top < 1 {
-		return false
+		return
 	}
 	s.level = min(max(s.level, 0), top)
-	now := c.Now()
-	if s.settled {
-		s.settled = false
-		if s.level == top {
-			s.galaxyAt = now.Add(-time.Minute) // in, without the burst
+	col := colorsOf(t)
+	level := ui.NewSignal(s.level)
+	var box ui.Element
+	s.repaint = func() { box.Repaint() }
+	ui.OnCleanup(func() { s.repaint = nil })
+	set := func(changed bool) {
+		box.Repaint()
+		if changed {
+			level.Set(s.level)
+			if onChange != nil {
+				onChange(s.level)
+			}
 		}
 	}
-	col := colorsOf(t)
-	changed := false
-	ui.Box(c).FillWidth().Height(boxH).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+	box = ui.Box().Style(style.Width(style.Fill), style.Height(boxH), style.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
+		if s.settled {
+			s.settled = false
+			if s.level == top {
+				s.galaxyAt = p.Now().Add(-time.Minute) // in, without the burst
+			}
+		}
 		// On whole DIPs, so that the track's edges are crisp.
 		ox, oy := float32(math.Round(float64(r.X))), float32(math.Round(float64(r.Y)))
 		if s.draw(p, ox, oy, r.W, p.Now(), l, col) {
 			p.AnimationFrame()
 		}
-	}).Children(func() {
+	})
+	box.Children(func() {
 		// The slider takes the keys, as assistive technology sees it, and
 		// the pointer across the track; its content box spans the thumb's
 		// travel. A drag moves the thumb with the pointer rather than from
 		// level to level.
-		sb := ui.SliderBase(c, &s.value, 0, float64(top)).Step(1).Absolute().
-			Left(trackX).Right(trackX + labelGap + labelWidth(l)).Top(0).Height(boxH).PaddingX(stopInset).
-			Label(l.Name).Value(l.Levels[s.level])
+		sb := ui.Box().Style(style.Position(style.Absolute), style.Left(trackX), style.Right(trackX+labelGap+labelWidth(l)), style.Top(0), style.Height(boxH), style.Padding(0, stopInset, 0, stopInset), style.Cursor(style.CursorPointer)).
+			Focusable().Role(ui.RoleSlider).Label(l.Name).
+			Range(0, float64(top), func() float64 { return float64(level.Get()) }).
+			Value(func() string { return l.Levels[level.Get()] })
 		if l.Help != "" {
 			sb.Tooltip(l.Help)
 		}
-		if sb.Changed() && !s.holding {
-			changed = s.setLevel(int(math.Round(s.value)), top, now) || changed
-		}
-		if _, _, held := sb.Dragged(); held {
-			x, _, _ := sb.PointerPosition()
-			if gap := (sb.LayoutBounds().W - 2*stopInset) / float32(top); gap > 0 {
-				changed = s.hold(float64((x-stopInset)/gap), top, now) || changed
+		kit.KeepFocus(sb, "effort:"+l.Name)
+		sb.OnKey(func(ev ui.KeyEvent) bool {
+			to := s.level
+			switch ev.Key {
+			case ui.KeyLeft, ui.KeyDown:
+				to--
+			case ui.KeyRight, ui.KeyUp:
+				to++
+			case ui.KeyHome:
+				to = 0
+			case ui.KeyEnd:
+				to = top
+			default:
+				return false
 			}
-		} else {
-			s.release(now)
-		}
+			set(s.setLevel(max(0, min(to, top)), top, c.Now()))
+			return true
+		})
+		sb.OnPointer(func(ev ui.PointerEvent) {
+			now := c.Now()
+			switch ev.Kind {
+			case ui.PointerPress, ui.PointerMove:
+				if gap := (sb.LayoutBounds().W - 2*stopInset) / float32(top); gap > 0 {
+					set(s.hold(float64((ev.X-stopInset)/gap), top, now))
+				}
+			case ui.PointerRelease, ui.PointerCancel:
+				s.release(now)
+				set(false)
+			}
+		})
 	})
-	return changed
 }
 
 // draw draws the slider w DIPs wide with its top left corner at (ox, oy),
@@ -318,7 +357,7 @@ func (s *Slider) draw(p *ui.Painter, ox, oy, w float32, t time.Time, l Labels, c
 		if i == l.Recommend {
 			var bar ui.Path
 			roundRect(&bar, x-tickSize/2, oy+trackY+trackH/2-barH/2, tickSize, barH, tickSize/2)
-			p.FillPath(&bar, col.bar.Mix(ui.Hex("#c8c4dc"), g))
+			p.FillPath(&bar, col.bar.Mix(style.Hex("#c8c4dc"), g))
 			continue
 		}
 		var dot ui.Path
@@ -335,7 +374,7 @@ func (s *Slider) draw(p *ui.Painter, ox, oy, w float32, t time.Time, l Labels, c
 	if g > 0 {
 		p.Clip(spilled, spill, func() {
 			drawRays(p, bx, by, g, secs)
-			drawGlow(p, bx, by, 34, ui.Hex("#7c74ff"), 0.4*g)
+			drawGlow(p, bx, by, 34, style.Hex("#7c74ff"), 0.4*g)
 		})
 	}
 	if g < 1 {
@@ -350,7 +389,7 @@ func (s *Slider) draw(p *ui.Painter, ox, oy, w float32, t time.Time, l Labels, c
 		drawBurst(p, bx, by, float32(since)/float32(burstTime))
 		if k := float32(since) / float32(flashTime); k < 1 {
 			p.Clip(spilled, spill, func() {
-				drawGlow(p, bx, by, 44, ui.Hex("#f4f2ff"), 0.6*float32(math.Pow(float64(1-k), 1.6)))
+				drawGlow(p, bx, by, 44, style.Hex("#f4f2ff"), 0.6*float32(math.Pow(float64(1-k), 1.6)))
 			})
 		}
 	}
@@ -361,7 +400,7 @@ func (s *Slider) draw(p *ui.Painter, ox, oy, w float32, t time.Time, l Labels, c
 // the pen at x on the baseline at y, and reports whether they move.
 func (s *Slider) drawLabel(p *ui.Painter, x, y float32, t time.Time, l Labels, col palette) bool {
 	top := len(l.Levels) - 1
-	colorOf := func(level int) ui.Color {
+	colorOf := func(level int) style.Color {
 		if level == top {
 			return col.galaxy
 		}
@@ -375,7 +414,7 @@ func (s *Slider) drawLabel(p *ui.Painter, x, y float32, t time.Time, l Labels, c
 	}
 	// text draws str with its pen at x in color c, k opaque, as glyphs or
 	// blurred.
-	text := func(str string, glyphs []ui.Glyph, x float32, c ui.Color, k, dy, blur float32) {
+	text := func(str string, glyphs []ui.Glyph, x float32, c style.Color, k, dy, blur float32) {
 		if k <= 0 {
 			return
 		}

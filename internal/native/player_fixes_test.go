@@ -20,7 +20,7 @@ func hoverPlayer(t *testing.T, tt *ui.Tester) ui.Rect {
 	if !ok {
 		t.Fatalf("no player: %q", tt.Texts())
 	}
-	tt.Move(player.X+player.W/2, player.Y+player.H/3)
+	tt.MoveTo(ui.Point{X: player.X + player.W/2, Y: player.Y + player.H/3})
 	tt.Frame()
 	return player
 }
@@ -50,9 +50,9 @@ func TestVolumeSliderSetsTheVolume(t *testing.T) {
 		t.Fatalf("the player has no volume control: %q", tt.Texts())
 	}
 	y := slider.Y + slider.H/2
-	tt.Press(slider.X+slider.W*0.9, y)
-	tt.Move(slider.X+slider.W*0.4, y)
-	tt.Release(slider.X+slider.W*0.4, y)
+	tt.Press(ui.Point{X: slider.X + slider.W*0.9, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: slider.X + slider.W*0.4, Y: y})
+	tt.Release(ui.Point{X: slider.X + slider.W*0.4, Y: y})
 	tt.Frame()
 	if a.volume < 0.3 || a.volume > 0.5 || a.muted {
 		t.Fatalf("dragging the volume left volume=%v muted=%v", a.volume, a.muted)
@@ -193,7 +193,7 @@ func TestSeekSliderClearsSeekingAfterActivePlayback(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing Playback position slider: %q", tt.Texts())
 	}
-	tt.ClickAt(slider.X+slider.W*0.5, slider.Y+slider.H/2)
+	tt.ClickAt(ui.Point{X: slider.X + slider.W*0.5, Y: slider.Y + slider.H/2})
 	tt.Frame()
 	if a.playback.seeking {
 		t.Fatal("playback.seeking remained true after clicking the seek slider (would loop Seek every frame)")

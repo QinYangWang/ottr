@@ -156,10 +156,10 @@ func TestPlayButtonClickAcrossPosterLoad(t *testing.T) {
 	if !ok {
 		t.Fatal("no Play button")
 	}
-	tt.Press(r.X+r.W/2, r.Y+r.H/2)
+	tt.Press(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0)
 	// Simulate ensurePoster completing between PointerDown and PointerUp.
 	a.poster = ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 16, 16)))
-	tt.Release(r.X+r.W/2, r.Y+r.H/2)
+	tt.Release(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	if !a.playback.loading && a.playback.err == "" && a.playback.video == nil {
 		t.Fatalf("click across poster load did not start playback")
 	}

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,16 +13,16 @@ import (
 func TestEditableSavesInPlace(t *testing.T) {
 	a := &App{}
 	value, saved := "Speaker 1", []string{}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(rooted(func() {
 		th := ui.LightTheme()
-		ui.Column(c).Fill().Padding(20).Gap(40).Children(func() {
-			a.editable(c, th, "name", "Rename speaker", value, 13, 500, pal(th).Label, func(text string) {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(40)).Children(func() {
+			a.editable(th, "name", "Rename speaker", value, 13, 500, pal(th).Label, func(text string) {
 				saved = append(saved, text)
 				value = text
 			})
-			ui.ButtonBase(c).Label("Elsewhere").Size(100, 30).Focusable()
+			ui.ButtonBase().Label("Elsewhere").Style(s.Width(100), s.Height(30)).Focusable()
 		})
-	}, 400, 300)
+	}), 400, 300)
 	tt.Frame()
 	edit := func() {
 		t.Helper()
@@ -142,7 +143,7 @@ func TestItemPageAlignsThePlayer(t *testing.T) {
 	a, id := newTestApp(t)
 	a.openDetail(id)
 	for _, size := range [][2]int{{WideWidth, WideHeight}, {900, 620}} {
-		tt := ui.NewTester(a.view, size[0], size[1])
+		tt := ui.NewTester(a.view, float32(size[0]), float32(size[1]))
 		tt.Frame()
 		title, _ := tt.Find("Rename")
 		player, ok := tt.Find("Player")

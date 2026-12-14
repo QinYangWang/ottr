@@ -66,9 +66,9 @@ func TestPlaybackSeeksWhenTranscriptTextIsClicked(t *testing.T) {
 		t.Fatal("no original transcript to select")
 	}
 	y := r.Y + r.H/2
-	tt.Press(r.X+1, y)
-	tt.Move(r.X+r.W-1, y)
-	tt.Release(r.X+r.W-1, y)
+	tt.Press(ui.Point{X: r.X + 1, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: r.X + r.W - 1, Y: y})
+	tt.Release(ui.Point{X: r.X + r.W - 1, Y: y})
 	if a.playback.offset != 0 {
 		t.Fatal("selecting transcript text should not seek")
 	}

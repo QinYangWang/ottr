@@ -43,10 +43,10 @@ func TestOnboardingProbesCameraOnClick(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			b := &onboardingCameraBackend{err: tc.err}
 			a := &App{Rec: &capture.Recorder{Backend: b}}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(rooted(func() {
 				a.drain()
-				a.onboardCameraRow(c, a.applyTheme(c))
-			}, WideWidth, WideHeight)
+				a.onboardCameraRow(a.applyTheme())
+			}), WideWidth, WideHeight)
 			if b.requests.Load() != 0 {
 				t.Fatal("onboarding opened the camera before a click")
 			}
@@ -95,10 +95,10 @@ func TestOnboardingRequestsCapturePermissionsOnClick(t *testing.T) {
 			b := &onboardingPermissionBackend{deviceRequests: make(chan permissionflow.Permission, 2), deviceResult: permissionflow.Granted}
 			b.deviceAccess.Store(int32(permissionflow.NotDetermined))
 			a := &App{Rec: &capture.Recorder{Backend: b}, screenGranted: !tc.screen}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(rooted(func() {
 				a.drain()
-				a.onboardPermissionsStep(c, a.applyTheme(c))
-			}, WideWidth, WideHeight)
+				a.onboardPermissionsStep(a.applyTheme())
+			}), WideWidth, WideHeight)
 			tt.Frame()
 			if b.screenRequests.Load() != 0 || len(b.deviceRequests) != 0 {
 				t.Fatal("onboarding requested access before a click")
@@ -108,7 +108,7 @@ func TestOnboardingRequestsCapturePermissionsOnClick(t *testing.T) {
 			if !ok || !hasAllow {
 				t.Fatalf("missing permission controls: %q", tt.Texts())
 			}
-			tt.ClickAt(button.X+button.W/2, row.Y+row.H)
+			tt.ClickAt(ui.Point{X: button.X + button.W/2, Y: row.Y + row.H})
 			if tc.screen {
 				waitUntil(t, tt, "screen and system audio did not become ready", func() bool {
 					return a.screenGranted && b.screenRequests.Load() == 1 && !tt.HasText("Turn on Ottr in System Settings, then reopen Ottr.")
@@ -132,10 +132,10 @@ func TestOnboardingDoesNotRequestDeniedPermissionAgain(t *testing.T) {
 	b := &onboardingPermissionBackend{deviceRequests: make(chan permissionflow.Permission, 2), deviceResult: permissionflow.Denied}
 	b.deviceAccess.Store(int32(permissionflow.NotDetermined))
 	a := &App{Rec: &capture.Recorder{Backend: b}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(rooted(func() {
 		a.drain()
-		a.onboardCameraRow(c, a.applyTheme(c))
-	}, WideWidth, WideHeight)
+		a.onboardCameraRow(a.applyTheme())
+	}), WideWidth, WideHeight)
 	if err := tt.Click("Allow"); err != nil {
 		t.Fatal(err)
 	}

@@ -4,14 +4,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestSelectBoxChoosesAnOption(t *testing.T) {
 	chosen := "A"
 	options := []SelectOption[string]{{Value: "A", Label: "Alpha"}, {Value: "B", Label: "Beta"}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		Select(c, ui.LightTheme(), &chosen, options, SelectStyle{Name: "Pick a value", Width: 200}, func(string) {})
+	tt := ui.NewTester(func() {
+		Select(ui.LightTheme(), &chosen, options, SelectStyle{Name: "Pick a value", Width: 200}, func(string) {})
 	}, 320, 240)
 	tt.Frame()
 	if !tt.HasText("Alpha") {
@@ -32,7 +33,7 @@ func TestSelectBoxChoosesAnOption(t *testing.T) {
 
 // accentNear reports whether the right end of r, where a chosen option's
 // circle-check goes, has a pixel of the accent's hue.
-func accentNear(tt *ui.Tester, r ui.Rect, accent ui.Color) bool {
+func accentNear(tt *ui.Tester, r ui.Rect, accent style.Color) bool {
 	img := tt.Image()
 	s := accent.SRGB()
 	for y := int(r.Y); y < int(r.Y+r.H); y++ {
@@ -52,13 +53,11 @@ func accentNear(tt *ui.Tester, r ui.Rect, accent ui.Color) bool {
 func TestMenuChoiceMarksTheChosenOnTheRight(t *testing.T) {
 	theme := ui.LightTheme()
 	chosen := "Alpha"
-	tt := ui.NewTester(func(c *ui.Context) {
-		btn := ui.ButtonBase(c).Label("Open").Size(80, 30)
+	tt := ui.NewTester(func() {
+		btn := ui.ButtonBase().Label("Open").Style(style.Width(80), style.Height(30))
 		MenuButton(btn, theme, func(m *ui.Menu) {
 			for _, label := range []string{"Alpha", "Beta"} {
-				if MenuChoice(m, theme, label, label == chosen).Chosen() {
-					chosen = label
-				}
+				MenuChoice(m, theme, label, label == chosen).OnClick(func() { chosen = label })
 			}
 		})
 	}, 400, 300)
@@ -80,7 +79,7 @@ func TestMenuChoiceMarksTheChosenOnTheRight(t *testing.T) {
 	if accentNear(tt, beta, accent) {
 		t.Errorf("an item not chosen shows a mark on its right: %+v", beta)
 	}
-	if err := tt.ChooseMenuItem("Beta"); err != nil {
+	if err := tt.Click("Beta"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -95,9 +94,9 @@ func TestSelectSpacesItsOptions(t *testing.T) {
 	theme := ui.LightTheme()
 	chosen := "B"
 	options := []SelectOption[string]{{Value: "A", Label: "Alpha"}, {Value: "B", Label: "Beta"}, {Value: "C", Label: "Gamma"}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(20).Children(func() {
-			Select(c, theme, &chosen, options, SelectStyle{Name: "Pick a value", Width: 220}, func(string) {})
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20)).Children(func() {
+			Select(theme, &chosen, options, SelectStyle{Name: "Pick a value", Width: 220}, func(string) {})
 		})
 	}, 320, 300)
 	tt.Frame()
@@ -112,14 +111,14 @@ func TestSelectSpacesItsOptions(t *testing.T) {
 	if !ok {
 		t.Fatalf("the options do not show: %q", tt.Texts())
 	}
-	tt.Move(alpha.X+alpha.W/2, alpha.Y+alpha.H/2) // hover the one above the chosen
+	tt.MoveTo(ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2}) // hover the one above the chosen
 	tt.Frame()
 	img := tt.Image()
 	x := int(alpha.X - 4) // inside the row, left of its text
 	ya := int(alpha.Y + alpha.H/2)
-	at := func(y int) ui.Color {
+	at := func(y int) style.Color {
 		cr, cg, cb, _ := img.At(x, y).RGBA()
-		return ui.RGB(uint8(cr>>8), uint8(cg>>8), uint8(cb>>8))
+		return style.RGB(uint8(cr>>8), uint8(cg>>8), uint8(cb>>8))
 	}
 	p := P(theme)
 	if got := at(ya); got != p.Hover {
@@ -145,15 +144,15 @@ func TestSelectFitsItsText(t *testing.T) {
 	theme := ui.LightTheme()
 	short, long := "A", "B"
 	options := []SelectOption[string]{{Value: "A", Label: "Auto"}, {Value: "B", Label: "Speakers (Realtek High Definition Audio)"}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(20).Gap(10).Children(func() {
-			ui.Row(c).FillWidth().Children(func() {
-				ui.Spacer(c)
-				Select(c, theme, &short, options, SelectStyle{Name: "Short", Width: 400}, func(string) {})
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(10)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill)).Children(func() {
+				ui.Spacer()
+				Select(theme, &short, options, SelectStyle{Name: "Short", Width: 400}, func(string) {})
 			})
-			ui.Row(c).FillWidth().Children(func() {
-				ui.Spacer(c)
-				Select(c, theme, &long, options, SelectStyle{Name: "Long", Width: 400}, func(string) {})
+			ui.Row().Style(style.Width(style.Fill)).Children(func() {
+				ui.Spacer()
+				Select(theme, &long, options, SelectStyle{Name: "Long", Width: 400}, func(string) {})
 			})
 		})
 	}, 600, 200)
@@ -172,9 +171,9 @@ func TestSelectFitsItsText(t *testing.T) {
 }
 
 // colorAt is the pixel at x, y as a Color.
-func colorAt(tt *ui.Tester, x, y float32) ui.Color {
+func colorAt(tt *ui.Tester, x, y float32) style.Color {
 	cr, cg, cb, _ := tt.Image().At(int(x), int(y)).RGBA()
-	return ui.RGB(uint8(cr>>8), uint8(cg>>8), uint8(cb>>8))
+	return style.RGB(uint8(cr>>8), uint8(cg>>8), uint8(cb>>8))
 }
 
 // A Secondary button and a select's trigger are painted in the control
@@ -182,10 +181,10 @@ func colorAt(tt *ui.Tester, x, y float32) ui.Color {
 func TestSecondaryControlsShareTheirGround(t *testing.T) {
 	for _, theme := range []*ui.Theme{ui.LightTheme(), ui.DarkTheme()} {
 		chosen := "A"
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).Fill().Padding(20).Gap(20).Background(P(theme).Cell).Children(func() {
-				Button(c, theme, Secondary, nil, "Use it", false)
-				Select(c, theme, &chosen, []SelectOption[string]{{Value: "A", Label: "Alpha"}}, SelectStyle{Name: "Pick", Width: 200}, func(string) {})
+		tt := ui.NewTester(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(20), style.Background(P(theme).Cell)).Children(func() {
+				Button(theme, Secondary, nil, "Use it", false)
+				Select(theme, &chosen, []SelectOption[string]{{Value: "A", Label: "Alpha"}}, SelectStyle{Name: "Pick", Width: 200}, func(string) {})
 			})
 		}, 320, 200)
 		tt.Frame()
@@ -205,9 +204,9 @@ func TestSecondaryControlsShareTheirGround(t *testing.T) {
 // A delete button's icon is red, at rest and hovered.
 func TestDeleteButtonIsRed(t *testing.T) {
 	theme := ui.LightTheme()
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(20).Children(func() {
-			DeleteButton(c, theme, testTrash, "Delete it", nil)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20)).Children(func() {
+			DeleteButton(theme, testTrash, "Delete it", nil)
 		})
 	}, 200, 100)
 	tt.Frame()
@@ -230,7 +229,7 @@ func TestDeleteButtonIsRed(t *testing.T) {
 	if !red() {
 		t.Error("the icon is not red")
 	}
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 	if !red() {
 		t.Error("hovered, the icon is not red")
@@ -249,12 +248,12 @@ func isRed(r, g, b uint32) bool { return r > 150 && 10*r > 22*g && 10*r > 25*b }
 func TestGroupPathRowKeepsTitleAndButtonWhole(t *testing.T) {
 	theme := ui.DarkTheme()
 	long := "/Users/someone/Library/Application Support/a very long folder name/Ottr/Recordings"
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			Group(c, theme, func() {
-				GroupPathRow(c, theme, true, "Recordings", "", func() {
-					ui.Text(c, long).SingleLine().MinWidth(0).Shrink(1)
-				}, func() { Button(c, theme, Secondary, nil, "Change…", false) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			Group(theme, func() {
+				GroupPathRow(theme, true, "Recordings", "", func() {
+					ui.Text(long).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+				}, func() { Button(theme, Secondary, nil, "Change…", false) })
 			})
 		})
 	}, 300, 100)

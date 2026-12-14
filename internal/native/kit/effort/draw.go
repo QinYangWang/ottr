@@ -1,6 +1,7 @@
 package effort
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -40,7 +41,7 @@ func shapeWord(s string, f ui.Font) word {
 }
 
 // drawWord draws w from x on the baseline at y.
-func drawWord(p *ui.Painter, w word, x, y float32, c ui.Color) {
+func drawWord(p *ui.Painter, w word, x, y float32, c style.Color) {
 	for i, g := range w.letters {
 		p.Glyphs(g, x+w.x[i], y, c)
 	}
@@ -81,7 +82,7 @@ func icon(paths []svgPath, cx, cy, size float32) *ui.Path {
 }
 
 // drawBrain draws the brain filled with fill and outlined in stroke.
-func drawBrain(p *ui.Painter, cx, cy, size float32, fill, stroke ui.Color) {
+func drawBrain(p *ui.Painter, cx, cy, size float32, fill, stroke style.Color) {
 	p.FillPath(icon(brainPaths[:2], cx, cy, size), fill)
 	p.StrokePath(icon(brainPaths, cx, cy, size), 2*size/24, stroke)
 }
