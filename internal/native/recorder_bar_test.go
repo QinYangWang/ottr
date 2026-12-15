@@ -92,6 +92,37 @@ func TestAudioNotesFloatingButtonDocksBack(t *testing.T) {
 	}
 }
 
+func TestAudioNotesFloatingStartRequiresAudioSource(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		speaker    bool
+		microphone bool
+	}{
+		{name: "no source"},
+		{name: "system audio only", speaker: true},
+		{name: "microphone only", microphone: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := recorderBarApp(t)
+			if !tc.speaker {
+				a.speaker = capture.AudioDevice{}
+			}
+			if !tc.microphone {
+				a.microphone = capture.AudioDevice{}
+			}
+			float := ui.NewTester(rooted(func() { a.audioNotesFloatBar(a.applyTheme()) }), audioNotesFloatWidth, audioNotesFloatHeight)
+			float.Frame()
+			start, ok := float.AccessByRole(ui.RoleButton, "Start audio recording")
+			if !ok {
+				t.Fatal("floating recorder is missing its start button")
+			}
+			if want := !tc.speaker && !tc.microphone; start.Disabled != want {
+				t.Errorf("start button disabled = %v, want %v", start.Disabled, want)
+			}
+		})
+	}
+}
+
 func TestAudioNotesShowMicrophoneChoicesAndLinkToGeneralPermissions(t *testing.T) {
 	a := recorderBarApp(t)
 	a.showAudioNotes()

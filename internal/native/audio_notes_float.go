@@ -111,8 +111,9 @@ func (a *App) audioNotesFloatBar(t *ui.Theme) {
 			kit.Button(t, kit.Danger, iconStopSolid, a.tr("Stop"), a.busy).
 				Label(a.tr("Stop recording")).OnClick(kit.Then(func() { a.stopRecording(false) }))
 		} else {
-			kit.Button(t, kit.Primary, iconMic, a.tr("Start"), !a.canStartAudioNotes()).
-				Label(a.tr("Start audio recording")).OnClick(kit.Then(a.startAudioOnlyRecording))
+			kit.Button(t, kit.Primary, iconMic, a.tr("Start"), false).
+				Label(a.tr("Start audio recording")).Disabled(!a.canStartAudioNotes()).
+				OnClick(kit.Then(a.startAudioOnlyRecording))
 		}
 		kit.IconButton(t, iconFullscreen, a.tr("Dock back"), a.dockAudioNotes)
 	})
