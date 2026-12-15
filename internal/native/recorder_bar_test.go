@@ -44,6 +44,74 @@ func choose(t *testing.T, tt *ui.Tester, button, item string) {
 	tt.Frame()
 }
 
+func TestRecorderFloatsWhenOpeningSettings(t *testing.T) {
+	for _, running := range []bool{false, true} {
+		a := recorderBarApp(t)
+		a.recording = running
+		tt := ui.NewTester(rooted(func() { a.frame(a.applyTheme()) }), WideWidth, WideHeight)
+		tt.Frame()
+		if err := tt.Click("Settings"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !a.recorderFloating || a.recorderOpen || !a.settingsOpen || a.recording != running {
+			t.Fatalf("Settings did not float the recorder (running=%v)", running)
+		}
+		if !tt.HasText("System permissions") || tt.HasText("Source preview") || tt.HasText("Recording preview") {
+			t.Fatalf("General is not the main pane: %q", tt.Texts())
+		}
+		float := ui.NewTester(rooted(func() { a.recorderFloatBar(a.applyTheme()) }), recorderFloatWidth, recorderFloatHeight)
+		action := "Start Recording"
+		if running {
+			action = "Stop Recording"
+		}
+		if !float.HasText(action) {
+			t.Fatalf("floating recorder offers no %q: %q", action, float.Texts())
+		}
+	}
+}
+
+func TestRecorderFloatingButtonDocksBack(t *testing.T) {
+	a := recorderBarApp(t)
+	main := ui.NewTester(a.view, WideWidth, WideHeight)
+	if err := main.Click("Floating window"); err != nil {
+		t.Fatal(err)
+	}
+	if !a.recorderFloating || a.recorderOpen || a.settingsOpen {
+		t.Fatal("the floating window button did not move the recorder out of the main pane")
+	}
+	float := ui.NewTester(rooted(func() { a.recorderFloatBar(a.applyTheme()) }), recorderFloatWidth, recorderFloatHeight)
+	if err := float.Click("Dock back"); err != nil {
+		t.Fatal(err)
+	}
+	if a.recorderFloating || !a.recorderOpen {
+		t.Fatal("Dock back did not return to the full recorder")
+	}
+}
+
+func TestRecordingSetupShowsPermissionDetailsAndMicrophoneChoices(t *testing.T) {
+	a := recorderBarApp(t)
+	newMic := capture.AudioDevice{ID: "long-mic", Name: "Conference microphone (high definition USB audio device with acoustic echo cancellation)"}
+	a.microphones = append(a.microphones, newMic)
+	a.speaker.Name = "Conference speakers (high definition USB audio device with acoustic echo cancellation)"
+	tt := ui.NewTester(a.view, WideWidth, WideHeight)
+	tt.Frame()
+	for _, name := range []string{"System permissions", "Capture your display or a specific meeting window", a.speaker.Name, "Microphone 1", newMic.Name, "Disabled"} {
+		if !tt.HasExactText(name) {
+			t.Fatalf("%q is not shown in the setup: %q", name, tt.Texts())
+		}
+	}
+	if rect, ok := tt.Find(a.speaker.Name); !ok || rect.H < 24 {
+		t.Fatalf("the permission detail does not wrap: %+v", rect)
+	}
+	if err := tt.Click(newMic.Name); err != nil {
+		t.Fatal(err)
+	}
+	if a.microphone != newMic {
+		t.Fatalf("the inline microphone choice selected %+v", a.microphone)
+	}
+}
+
 // The recorder is laid out as a Teams call: one bar with the clock on the
 // left, the icon menus and Start Recording on the right, and the picture
 // filling the room under it.

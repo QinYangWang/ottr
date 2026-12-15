@@ -23,6 +23,9 @@ import (
 
 // openSettings shows the Settings section in this window.
 func (a *App) openSettings() {
+	if a.recordLit() || (a.recording && !a.audioRecording && !a.livePoppedOut) {
+		a.floatRecorder(false)
+	}
 	a.settingsOpen = true
 }
 
@@ -153,6 +156,7 @@ func (a *App) appearanceSettings(t *ui.Theme) {
 			})
 		})
 	})
+	a.recordingPermissions(t)
 	a.storageGroup(t)
 }
 
@@ -160,11 +164,13 @@ func (a *App) setPerfMonitor(on bool) {
 	a.perfMonitor = on
 	if !on {
 		a.logEvent("perf", "monitor stopped")
+		a.logs().setEnabled(false)
 		a.perfCPU, a.perfMem, a.perfAt, a.perfPrevCPU = 0, 0, time.Time{}, nil
 		a.perfASRCPU, a.perfASRMem, a.perfASRProcs = 0, 0, 0
 		a.perfLlamaCPU, a.perfLlamaMem, a.perfLlamaProcs = 0, 0, 0
 		a.perfLoggedAt, a.perfLoggedCPU, a.perfLoggedMem, a.perfLoggedProcs, a.perfLoggedLlamaProcs = time.Time{}, 0, 0, 0, 0
 	} else {
+		a.logs().setEnabled(true)
 		a.perfLoggedAt = time.Time{}
 		a.samplePerfNow()
 	}

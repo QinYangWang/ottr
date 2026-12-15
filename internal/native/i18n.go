@@ -49,6 +49,7 @@ var zhCN = map[string]string{
 	"Nothing can be recorded on this system yet.":  "此系统暂无可录制的来源。",
 	"System audio":                 "系统声音",
 	" device":                      "设备",
+	"Microphone device":            "麦克风设备",
 	"Microphone":                   "麦克风",
 	"Start recording":              "开始录制",
 	"Starting":                     "正在启动",
@@ -344,6 +345,7 @@ var zhCN = map[string]string{
 	"Name it":                  "命名",
 	"New capture":              "新建录制",
 	"New recording":            "新录制",
+	"Floating window":          "悬浮窗口",
 	"Next match":               "下一个匹配",
 	"No matches":               "无匹配",
 	"Nothing in this view yet": "这里还没有内容",
@@ -777,4 +779,8 @@ var zhCN = map[string]string{
 	"Microphone unavailable": "麦克风不可用",
 	"Camera unavailable":     "摄像头不可用",
 	"Windows may not list every desktop app in microphone settings.": "Windows 的麦克风设置可能不会列出所有桌面应用。",
+
+	"Performance monitoring and logging": "性能监视与日志记录",
+	"Show CPU and memory usage in the top bar and record errors, events, runtime messages and resource usage.": "在顶栏显示 CPU 和内存消耗，并记录报错、事件、运行日志和资源消耗。",
+	"Turn on performance monitoring and logging to record new entries.":                                        "开启性能监视与日志记录后才会记录新条目。",
 }

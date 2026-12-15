@@ -1349,6 +1349,31 @@ func TestHugeiconsFullySupported(t *testing.T) {
 	}
 }
 
+func TestPerformanceAndLoggingAreOptIn(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.Rec.Backend = &stubBackend{}
+	a.Begin(nil)
+	dir := t.TempDir()
+	if err := a.logs().SetDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer a.logs().Close()
+	writer := a.logs().Writer("app")
+	_, _ = io.WriteString(writer, "not opted in\n")
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) > 0 || a.perfMonitor || len(a.logs().Entries()) > 0 {
+		t.Fatalf("performance or logging active without opt-in: files=%v err=%v", files, err)
+	}
+	a.setPerfMonitor(true)
+	_, _ = io.WriteString(writer, "opted in\n")
+	a.setPerfMonitor(false)
+	_, _ = io.WriteString(writer, "opted out\n")
+	logs := a.logs().Format()
+	if !strings.Contains(logs, "opted in") || strings.Contains(logs, "opted out") {
+		t.Fatalf("incorrect entries after enabling and disabling logging: %q", logs)
+	}
+}
+
 // Enabling Performance monitor in Settings › Performance & logs persists the
 // setting and shows CPU and RAM usage vertically aligned beside the Ottr
 // wordmark in the top bar.

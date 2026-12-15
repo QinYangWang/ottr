@@ -1053,7 +1053,7 @@ func (a *App) startRecording() {
 	a.subtitlesOpen = false
 	a.audioNotesOpen = false
 	a.audioRecording = false
-	a.recorderOpen = true
+	a.recorderOpen = !a.recorderFloating
 	if a.busy || a.recording {
 		return
 	}
@@ -1074,6 +1074,9 @@ func (a *App) startRecording() {
 		a.update(func() {
 			a.busy = false
 			if err != nil {
+				if a.recorderFloating {
+					a.dockRecorder()
+				}
 				a.setError(err)
 				a.stopAudioMonitors() // the monitors take the histories back
 				a.showPreview()
@@ -1104,6 +1107,7 @@ func (a *App) stopRecording(discard bool) {
 			a.recording, a.audioRecording, a.late, a.preview = false, false, nil, nil
 			a.previewImg, a.previewW, a.previewH = nil, 0, 0
 			a.closeLivePopout(true)
+			a.finishRecorderFloat()
 			a.stopAudioMonitors() // the monitors take the histories back
 			if a.Trans != nil && !a.subtitling {
 				go a.Trans.Close()

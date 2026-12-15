@@ -44,6 +44,7 @@ type LogEntry struct {
 type LogStore struct {
 	mu         sync.Mutex
 	max        int
+	disabled   bool
 	entries    []LogEntry
 	dir        string
 	curDay     string
@@ -53,7 +54,11 @@ type LogStore struct {
 }
 
 // DefaultLogs is the process-wide log store wired to cmd/studio.
-var DefaultLogs = NewLogStore(2000)
+var DefaultLogs = func() *LogStore {
+	store := NewLogStore(2000)
+	store.disabled = true
+	return store
+}()
 
 // NewLogStore creates a LogStore holding at most maxEntries lines in memory.
 func NewLogStore(maxEntries int) *LogStore {
@@ -122,6 +127,19 @@ func (s *LogStore) Dir() string {
 func (s *LogStore) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.closeFileLocked()
+}
+
+func (s *LogStore) setEnabled(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.disabled = !on
+	if !on {
+		_ = s.closeFileLocked()
+	}
+}
+
+func (s *LogStore) closeFileLocked() error {
 	if s.file == nil {
 		return nil
 	}
@@ -243,6 +261,9 @@ func (s *LogStore) Add(category, message string) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.disabled {
+		return
+	}
 	now := s.now()
 	entry := LogEntry{At: now, Category: category, Message: message}
 	if len(s.entries) >= s.max {
@@ -509,8 +530,8 @@ func (a *App) logsSettings(t *ui.Theme) {
 	entries := a.logs().Entries()
 	kit.Group(t, func() {
 		on := a.perfMonitor
-		kit.GroupRow(t, true, a.tr("Performance monitor"),
-			a.tr("Show CPU and memory usage beside the logo in the top bar, and record click events and resource usage."), func() {
+		kit.GroupRow(t, true, a.tr("Performance monitoring and logging"),
+			a.tr("Show CPU and memory usage in the top bar and record errors, events, runtime messages and resource usage."), func() {
 				kit.Switch(t, &on, a.tr("Show performance monitor"))
 			})
 		if on != a.perfMonitor {
@@ -566,7 +587,11 @@ func (a *App) logsSettings(t *ui.Theme) {
 		if len(entries) == 0 {
 			ui.Column().Style(style.Width(style.Fill), style.Padding(28, 16), style.Align(style.Center), style.Justify(style.Center), style.Gap(4)).Children(func() {
 				ui.Text(a.tr("No logs yet")).Style(style.FontSize(kit.TextBase), style.FontWeight(500), style.TextColor(p.Label2))
-				ui.Text(a.tr("Events and runtime logs will appear here.")).Style(style.FontSize(kit.TextSM), style.TextColor(p.Label3))
+				hint := a.tr("Events and runtime logs will appear here.")
+				if !a.perfMonitor {
+					hint = a.tr("Turn on performance monitoring and logging to record new entries.")
+				}
+				ui.Text(hint).Style(style.FontSize(kit.TextSM), style.TextColor(p.Label3))
 			})
 			return
 		}

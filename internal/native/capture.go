@@ -84,13 +84,11 @@ func (a *App) recorderPage(t *ui.Theme) {
 		if layout == "narrow" {
 			a.toolbar(t, nil, nil)
 		}
-		if len(a.sources) == 0 && !a.recording {
-			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(24)).Children(func() {
-				ui.Text(a.tr("Nothing can be recorded on this system yet.")).Style(s.FontSize(13), s.TextColor(p.Label3))
-			})
+		a.recorderBar(t, layout)
+		if !a.recording {
+			a.recordingSetup(t, layout)
 			return
 		}
-		a.recorderBar(t, layout)
 		if layout == "narrow" {
 			ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 12, 12, 12), s.Gap(10)).Children(func() {
 				a.stage(t, false)
@@ -101,13 +99,84 @@ func (a *App) recorderPage(t *ui.Theme) {
 			})
 			return
 		}
+		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() { a.recorderPicture(t) })
+	})
+}
+
+func (a *App) recorderPicture(t *ui.Theme) {
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Padding(0, 16, 16, 16), s.Gap(10)).Children(func() {
+		a.stage(t, true)
+		a.audioWaveforms(t, false)
+	})
+	if a.captionsOpen {
+		a.captionsPanel(t, false)
+	}
+}
+
+func (a *App) recordingSetup(t *ui.Theme, layout string) {
+	width, height := winSize()
+	options := func() {
+		a.recordingPermissions(t)
+		a.recordingMicrophones(t)
+	}
+	empty := func() {
+		ui.Text(a.tr("Nothing can be recorded on this system yet.")).Style(s.FontSize(13), s.TextColor(pal(t).Label3))
+	}
+	if width >= 1200 && len(a.sources) > 0 {
 		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Padding(0, 16, 16, 16), s.Gap(10)).Children(func() {
-				a.stage(t, true)
-				a.audioWaveforms(t, false)
+			a.recorderPicture(t)
+			kit.ScrollView("recorder/setup").Style(s.Width(370), s.NoShrink(true), s.Margin(0, 16, 16, 0)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(options)
 			})
-			if a.captionsOpen {
-				a.captionsPanel(t, false)
+		})
+		return
+	}
+	kit.ScrollView("recorder/setup").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		switch {
+		case len(a.sources) == 0:
+			ui.Row().Style(s.Padding(12, 16)).Children(empty)
+		case layout == "narrow":
+			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 12, 12, 12), s.Gap(10)).Children(func() {
+				a.stage(t, false)
+				a.audioWaveforms(t, true)
+				if a.captionsOpen {
+					ui.Column().Style(s.Width(s.Fill), s.Height(240)).Children(func() { a.captionsPanel(t, true) })
+				}
+			})
+		default:
+			ui.Row().Style(s.Width(s.Fill), s.Height(max(470, height*0.6)), s.Align(s.Stretch)).Children(func() { a.recorderPicture(t) })
+		}
+		ui.Column().Style(s.Width(s.Fill), s.Padding(0, 16, 16, 16), s.Gap(14)).Children(options)
+	})
+}
+
+func (a *App) recordingMicrophones(t *ui.Theme) {
+	p := pal(t)
+	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+		ui.Text(a.tr("Microphone device")).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.Label))
+		kit.Group(t, func() {
+			option := func(device capture.AudioDevice, label string, first bool) {
+				if !first {
+					kit.GroupDivider(t, 12)
+				}
+				selected := a.microphone.ID == device.ID
+				ui.ButtonBase().Label(label).
+					Style(s.Width(s.Fill), s.Padding(9, 12), s.Align(s.Center), s.Gap(10), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.Hover))).
+					Disabled(a.busy).
+					Children(func() {
+						mark := ui.Box().Style(s.Width(14), s.Height(14), s.Radius(7), s.NoShrink(true), s.BorderWidth(1), s.BorderColor(p.Label3))
+						if selected {
+							mark.Style(s.Background(p.Accent), s.BorderColor(p.Accent))
+						}
+						ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.TextColor(p.Label))
+					}).OnClick(func() {
+					defer kit.Changed()
+					a.microphone = device
+				})
+			}
+			option(capture.AudioDevice{}, a.tr("Disabled"), true)
+			for _, device := range a.microphones {
+				option(device, device.Name, false)
 			}
 		})
 	})
@@ -119,14 +188,25 @@ func (a *App) recorderPage(t *ui.Theme) {
 // recording's one button. The narrow window puts the menus on a row of their
 // own.
 func (a *App) recorderBar(t *ui.Theme, layout string) {
-	if layout == "narrow" {
+	width, _ := winSize()
+	actions := func() {
+		if !a.recording {
+			kit.Button(t, kit.Secondary, nil, a.tr("Floating window"), false).OnClick(kit.Then(func() { a.floatRecorder(true) }))
+		}
+		if a.recording || len(a.sources) > 0 {
+			a.recordAction(t)
+		}
+	}
+	if layout == "narrow" || (!a.recording && width < 710) {
 		ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(2, 12, 10, 12), s.Gap(6)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 				a.recorderClock(t)
 				ui.Spacer()
-				a.recordAction(t)
+				actions()
 			})
-			a.recorderMenus(t)
+			if a.recording || len(a.sources) > 0 {
+				a.recorderMenus(t)
+			}
 		})
 		return
 	}
@@ -134,8 +214,10 @@ func (a *App) recorderBar(t *ui.Theme, layout string) {
 		Children(func() {
 			a.recorderClock(t)
 			ui.Spacer()
-			a.recorderMenus(t)
-			a.recordAction(t)
+			if a.recording || len(a.sources) > 0 {
+				a.recorderMenus(t)
+			}
+			actions()
 		})
 }
 

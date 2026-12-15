@@ -205,7 +205,18 @@ func (a *App) onboardPermissionsStep(t *ui.Theme) {
 		ui.Text(a.tr("Allow only the permissions you need for recording. You can skip any item or change it later in System Settings.")).
 			Style(s.FontSize(13), s.TextColor(p.Label2))
 	})
+	a.recordingPermissionRows(t)
+}
 
+func (a *App) recordingPermissions(t *ui.Theme) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+		ui.Text(a.tr("System permissions")).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(pal(t).Label))
+		a.recordingPermissionRows(t)
+	})
+}
+
+func (a *App) recordingPermissionRows(t *ui.Theme) {
+	p := pal(t)
 	speakerDetail := a.tr("Record audio played by meetings and apps")
 	if a.speaker.Name != "" {
 		speakerDetail = a.speaker.Name
@@ -336,7 +347,7 @@ func (a *App) onboardPermRow(t *ui.Theme, first bool, icon *ui.SVG, title, detai
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text(title).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.Label))
-			ui.Text(detail).Style(s.FontSize(12), s.TextColor(p.Label2), s.SingleLine(true))
+			ui.Text(detail).Style(s.Width(s.Fill), s.MinWidth(0), s.FontSize(12), s.TextColor(p.Label2))
 		})
 		switch {
 		case ready:

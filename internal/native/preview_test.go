@@ -107,6 +107,15 @@ func TestPreview(t *testing.T) {
 	a.recorderOpen = true
 	shoot("02-new-recording", a.view, WideWidth, WideHeight, false)
 	shoot("03-new-recording-dark", a.view, WideWidth, WideHeight, true)
+	a.language = "zh"
+	shoot("03b-new-recording-zh", a.view, WideWidth, WideHeight, true)
+	a.openSettings()
+	shoot("03c-general-permissions-zh", a.view, WideWidth, WideHeight, true)
+	shoot("03d-floating-recorder-zh", a.recorderFloatView, recorderFloatWidth, recorderFloatHeight, true)
+	a.closeRecorderFloat()
+	a.closeSettings()
+	a.recorderOpen = true
+	a.language = ""
 
 	// A recording under way, with live text and a translated final line.
 	a.recording, a.startedAt = true, time.Now().Add(-12*time.Minute-48*time.Second)

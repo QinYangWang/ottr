@@ -127,9 +127,11 @@ type App struct {
 
 	// recorderOpen shows the recorder (New Recording, or the live page) instead
 	// of the library, which is the home page.
-	recorderOpen    bool
-	libraryGridView bool
-	inspectID       int64 // media selected in the library's right-hand inspector
+	recorderOpen     bool
+	recorderFloating bool
+	recorderFloat    *mygo.Window
+	libraryGridView  bool
+	inspectID        int64 // media selected in the library's right-hand inspector
 	// captionsOpen shows the recorder's live captions panel beside the
 	// picture; the captions button in the recorder bar flips it.
 	captionsOpen bool
@@ -434,6 +436,7 @@ func (a *App) Begin(win *mygo.Window) {
 		win.OnHide(pause)
 		win.OnShow(resume)
 		win.OnFocus(resume)
+		win.OnClosed(func() { a.closeRecorderFloat() })
 	}
 	a.trLang = "en"
 	if a.Prefs != nil {
@@ -448,6 +451,7 @@ func (a *App) Begin(win *mygo.Window) {
 			a.subtitleFontSize = float32(size)
 		}
 	}
+	a.logs().setEnabled(a.perfMonitor)
 	a.lang = langCode(a.defaultLanguage)
 	a.loadSubtitleStyle()
 	a.libraryGridView = true // the library opens as the thumbnail grid
@@ -648,7 +652,7 @@ func (a *App) frame(t *ui.Theme) {
 					switch {
 					case a.recording && a.audioRecording:
 						a.audioNotesPage(t)
-					case a.recording:
+					case a.recording && !a.recorderFloating:
 						a.recorderPage(t)
 					case a.settingsOpen:
 						a.settingsPage(t)
@@ -743,6 +747,7 @@ func (a *App) mirror() {
 		a.recording, a.late, a.preview = false, nil, nil
 		a.recName = ""
 		a.closeLivePopout(true)
+		a.finishRecorderFloat()
 		a.resetLiveTranslation()
 		a.reload()
 		a.showLatest()
@@ -783,8 +788,10 @@ func (a *App) mirror() {
 			Text: st.Live.Text, Final: st.Live.Final, Warn: st.Live.Warn,
 		})
 	}
-	a.grabPreview()
-	a.after(150 * time.Millisecond)
+	if !a.recorderFloating {
+		a.grabPreview()
+		a.after(150 * time.Millisecond)
+	}
 }
 
 // reviseLive puts a live subtitle revision on the pane: a revision of the same

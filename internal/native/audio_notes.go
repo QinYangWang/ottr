@@ -55,6 +55,7 @@ func (a *App) startAudioOnlyRecording() {
 	if a.busy || a.recording {
 		return
 	}
+	a.closeRecorderFloat()
 	if a.speaker.ID == "" && a.microphone.ID == "" {
 		if len(a.microphones) > 0 {
 			a.microphone = a.microphones[0]
