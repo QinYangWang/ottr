@@ -433,7 +433,9 @@ func (a *App) navRow(t *ui.Theme, icon *ui.SVG, label, count string, on, live bo
 // showRecorder opens the recorder: the capture page, or the live page while
 // recording.
 func (a *App) showRecorder() {
-	a.closeRecorderFloat()
+	if a.recording && a.audioRecording {
+		return
+	}
 	a.subtitlesOpen = false
 	a.audioNotesOpen = false
 	a.closeSettings()

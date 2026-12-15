@@ -783,4 +783,8 @@ var zhCN = map[string]string{
 	"Performance monitoring and logging": "性能监视与日志记录",
 	"Show CPU and memory usage in the top bar and record errors, events, runtime messages and resource usage.": "在顶栏显示 CPU 和内存消耗，并记录报错、事件、运行日志和资源消耗。",
 	"Turn on performance monitoring and logging to record new entries.":                                        "开启性能监视与日志记录后才会记录新条目。",
+
+	"Manage microphone permissions in Settings › General.": "在「设置 › 通用」中管理麦克风权限。",
+	"Open General settings":                                "打开通用设置",
+	"Record system audio":                                  "录制系统声音",
 }

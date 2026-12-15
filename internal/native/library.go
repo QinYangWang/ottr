@@ -1048,15 +1048,16 @@ func (a *App) pickSource() {
 }
 
 func (a *App) startRecording() {
+	if a.busy || a.recording {
+		return
+	}
+	a.closeAudioNotesFloat()
 	a.stopAudioMonitors()
 	a.stopSubtitles() // one listener at a time: the recording takes the sound
 	a.subtitlesOpen = false
 	a.audioNotesOpen = false
 	a.audioRecording = false
-	a.recorderOpen = !a.recorderFloating
-	if a.busy || a.recording {
-		return
-	}
+	a.recorderOpen = true
 	a.closePlayback()
 	a.busy = true
 	a.closeDetail() // the live recording shows in this window
@@ -1074,9 +1075,6 @@ func (a *App) startRecording() {
 		a.update(func() {
 			a.busy = false
 			if err != nil {
-				if a.recorderFloating {
-					a.dockRecorder()
-				}
 				a.setError(err)
 				a.stopAudioMonitors() // the monitors take the histories back
 				a.showPreview()
@@ -1107,7 +1105,7 @@ func (a *App) stopRecording(discard bool) {
 			a.recording, a.audioRecording, a.late, a.preview = false, false, nil, nil
 			a.previewImg, a.previewW, a.previewH = nil, 0, 0
 			a.closeLivePopout(true)
-			a.finishRecorderFloat()
+			a.finishAudioNotesFloat()
 			a.stopAudioMonitors() // the monitors take the histories back
 			if a.Trans != nil && !a.subtitling {
 				go a.Trans.Close()

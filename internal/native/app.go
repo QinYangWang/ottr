@@ -58,14 +58,16 @@ type App struct {
 
 	// Live Subtitles: the page is open, it listens (subStop ends it), the
 	// overlay window shows the lines, and its two options.
-	subtitlesOpen  bool
-	audioNotesOpen bool
-	audioRecording bool
-	audioTitle     string
-	audioNoteDraft string
-	audioNotes     []audioKeyNote
-	subtitling     bool
-	subStop        func()
+	subtitlesOpen      bool
+	audioNotesOpen     bool
+	audioNotesFloating bool
+	audioNotesFloat    *mygo.Window
+	audioRecording     bool
+	audioTitle         string
+	audioNoteDraft     string
+	audioNotes         []audioKeyNote
+	subtitling         bool
+	subStop            func()
 	// subGen counts Live Subtitles sessions: what a stopped one still sends
 	// (closing its listener decodes the last of its audio) is dropped.
 	subGen          int64
@@ -127,11 +129,9 @@ type App struct {
 
 	// recorderOpen shows the recorder (New Recording, or the live page) instead
 	// of the library, which is the home page.
-	recorderOpen     bool
-	recorderFloating bool
-	recorderFloat    *mygo.Window
-	libraryGridView  bool
-	inspectID        int64 // media selected in the library's right-hand inspector
+	recorderOpen    bool
+	libraryGridView bool
+	inspectID       int64 // media selected in the library's right-hand inspector
 	// captionsOpen shows the recorder's live captions panel beside the
 	// picture; the captions button in the recorder bar flips it.
 	captionsOpen bool
@@ -436,7 +436,7 @@ func (a *App) Begin(win *mygo.Window) {
 		win.OnHide(pause)
 		win.OnShow(resume)
 		win.OnFocus(resume)
-		win.OnClosed(func() { a.closeRecorderFloat() })
+		win.OnClosed(a.closeAudioNotesFloat)
 	}
 	a.trLang = "en"
 	if a.Prefs != nil {
@@ -650,9 +650,9 @@ func (a *App) frame(t *ui.Theme) {
 				pane.Children(func() {
 					m, detail := a.current()
 					switch {
-					case a.recording && a.audioRecording:
+					case a.recording && a.audioRecording && !a.audioNotesFloating:
 						a.audioNotesPage(t)
-					case a.recording && !a.recorderFloating:
+					case a.recording && !a.audioRecording:
 						a.recorderPage(t)
 					case a.settingsOpen:
 						a.settingsPage(t)
@@ -744,10 +744,10 @@ func (a *App) mirror() {
 		a.stopRecording(false)
 	case a.recording && !st.Recording && !a.busy:
 		// Stopped by something other than this window's Stop button.
-		a.recording, a.late, a.preview = false, nil, nil
+		a.recording, a.audioRecording, a.late, a.preview = false, false, nil, nil
 		a.recName = ""
 		a.closeLivePopout(true)
-		a.finishRecorderFloat()
+		a.finishAudioNotesFloat()
 		a.resetLiveTranslation()
 		a.reload()
 		a.showLatest()
@@ -788,7 +788,7 @@ func (a *App) mirror() {
 			Text: st.Live.Text, Final: st.Live.Final, Warn: st.Live.Warn,
 		})
 	}
-	if !a.recorderFloating {
+	if !a.audioNotesFloating {
 		a.grabPreview()
 		a.after(150 * time.Millisecond)
 	}

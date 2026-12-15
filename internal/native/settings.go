@@ -23,8 +23,8 @@ import (
 
 // openSettings shows the Settings section in this window.
 func (a *App) openSettings() {
-	if a.recordLit() || (a.recording && !a.audioRecording && !a.livePoppedOut) {
-		a.floatRecorder(false)
+	if a.audioNotesOpen || (a.recording && a.audioRecording && !a.audioNotesFloating) {
+		a.floatAudioNotes(false)
 	}
 	a.settingsOpen = true
 }

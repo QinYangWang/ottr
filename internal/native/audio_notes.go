@@ -24,6 +24,8 @@ func (a *App) showAudioNotes() {
 	if a.recording && !a.audioRecording {
 		return
 	}
+	docking := a.audioNotesFloating
+	a.closeAudioNotesFloat()
 	a.closeSettings()
 	a.closeDetail()
 	a.subtitlesOpen = false
@@ -33,10 +35,10 @@ func (a *App) showAudioNotes() {
 		a.audioTitle = a.tr("New recording")
 	}
 	// Ensure at least one audio source is selected by default.
-	if a.speaker.ID == "" && len(a.speakers) > 0 {
+	if !docking && !a.recording && a.speaker.ID == "" && len(a.speakers) > 0 {
 		a.speaker = a.speakers[0]
 	}
-	if a.microphone.ID == "" && len(a.microphones) > 0 {
+	if !docking && !a.recording && a.microphone.ID == "" && len(a.microphones) > 0 {
 		a.microphone = a.microphones[0]
 	}
 	if !a.recording {
@@ -47,22 +49,14 @@ func (a *App) showAudioNotes() {
 // startAudioOnlyRecording begins a pure audio-only recording (WAV + live
 // transcription, no screen/video capture).
 func (a *App) startAudioOnlyRecording() {
+	if !a.canStartAudioNotes() {
+		return
+	}
 	a.stopAudioMonitors()
 	a.stopSubtitles()
 	a.subtitlesOpen = false
 	a.recorderOpen = false
-	a.audioNotesOpen = true
-	if a.busy || a.recording {
-		return
-	}
-	a.closeRecorderFloat()
-	if a.speaker.ID == "" && a.microphone.ID == "" {
-		if len(a.microphones) > 0 {
-			a.microphone = a.microphones[0]
-		} else if len(a.speakers) > 0 {
-			a.speaker = a.speakers[0]
-		}
-	}
+	a.audioNotesOpen = !a.audioNotesFloating
 	a.closePlayback()
 	a.busy = true
 	a.closeDetail()
@@ -83,6 +77,9 @@ func (a *App) startAudioOnlyRecording() {
 		a.update(func() {
 			a.busy = false
 			if err != nil {
+				if a.audioNotesFloating {
+					a.dockAudioNotes()
+				}
 				a.setError(err)
 				a.syncAudioMonitors()
 				return
@@ -98,6 +95,10 @@ func (a *App) startAudioOnlyRecording() {
 			a.err = ""
 		})
 	}()
+}
+
+func (a *App) canStartAudioNotes() bool {
+	return !a.busy && !a.recording && (a.speaker.ID != "" || a.microphone.ID != "")
 }
 
 // audioNotesPage is the split-pane audio-only recording & live transcription
@@ -138,21 +139,34 @@ func (a *App) audioNotesLeft(t *ui.Theme) {
 	p := pal(t)
 	isRec := a.recording && a.audioRecording
 
-	// Top header: title + compact option strip (language, translation, audio source).
+	// Top header: title and language controls.
 	ui.Column().Style(s.Width(s.Fill), s.Padding(22, 24, 12, 24), s.Gap(10)).Children(func() {
-		ui.Text(a.audioTitle).Style(s.FontSize(22), s.FontWeight(700), s.LetterSpacing(-0.3), s.TextColor(p.Label))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			ui.Text(a.audioTitle).Style(s.FontSize(22), s.FontWeight(700), s.LetterSpacing(-0.3), s.TextColor(p.Label))
+			ui.Spacer()
+			kit.Button(t, kit.Secondary, nil, a.tr("Floating window"), false).OnClick(kit.Then(func() { a.floatAudioNotes(true) }))
+		})
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			a.liveLanguageSelect(t)
 			if a.canTranslateLive() {
 				a.liveTargetSelect(t, 124)
 			}
-			a.audioSourceChip(t, isRec)
+			if isRec {
+				for _, device := range []capture.AudioDevice{a.speaker, a.microphone} {
+					if device.ID != "" {
+						ui.Text(device.Name).Style(s.MinWidth(0), s.FontSize(12), s.TextColor(p.Label2))
+					}
+				}
+			}
 		})
 	})
 
 	// Scrolling live transcription feed.
 	ui.ScrollView().TrackScroll(a.liveScroll()).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(8, 24, 16, 24), s.Gap(16)).Children(func() {
+			if !isRec {
+				a.audioNotesSetup(t)
+			}
 			if len(a.late) == 0 {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(32, 0), s.Gap(8)).Children(func() {
 					msg := a.tr("Press the record button below to start audio-only transcription.")
@@ -213,7 +227,11 @@ func (a *App) audioNotesLeft(t *ui.Theme) {
 		// Center primary pill button: Start / Pause / Resume.
 		if !isRec {
 			startBtn := ui.ButtonBase().Key("audio-start").Label(a.tr("Start audio recording")).
-				Style(s.Width(88), s.Height(44), s.Radius(22), s.Align(s.Center), s.Justify(s.Center), s.Background(p.Accent), s.Cursor(s.CursorPointer))
+				Style(s.Width(88), s.Height(44), s.Radius(22), s.Align(s.Center), s.Justify(s.Center), s.Background(p.Accent), s.Cursor(s.CursorPointer)).
+				Disabled(!a.canStartAudioNotes())
+			if !a.canStartAudioNotes() {
+				startBtn.Style(s.Opacity(0.45), s.Cursor(s.CursorDefault))
+			}
 			startBtn.Style(s.Hover(s.Opacity(0.92)))
 			startBtn.Children(func() {
 				ui.Icon(iconMic).Style(s.FontSize(18), s.TextColor(s.Hex("#FFFFFF")))
@@ -267,50 +285,52 @@ func (a *App) audioNotesLeft(t *ui.Theme) {
 	})
 }
 
-func (a *App) audioSourceChip(t *ui.Theme, locked bool) {
-	mode := "both"
-	switch {
-	case a.speaker.ID != "" && a.microphone.ID != "":
-		mode = "both"
-	case a.microphone.ID != "":
-		mode = "mic"
-	case a.speaker.ID != "":
-		mode = "system"
-	}
-	opts := []kit.SelectOption[string]{
-		{Value: "both", Label: a.tr("System + Mic")},
-		{Value: "mic", Label: a.tr("Microphone only")},
-		{Value: "system", Label: a.tr("System audio only")},
-	}
-	kit.Select(t, &mode, opts, kit.SelectStyle{
-		Name:   a.tr("Audio source"),
-		Width:  148,
-		Icon:   iconMic,
-		Bare:   true,
-		Shrink: true,
-	}, func(chosen string) {
-		if locked {
-			return
-		}
-		switch chosen {
-		case "mic":
-			a.speaker = capture.AudioDevice{}
-			if a.microphone.ID == "" && len(a.microphones) > 0 {
-				a.microphone = a.microphones[0]
-			}
-		case "system":
-			a.microphone = capture.AudioDevice{}
-			if a.speaker.ID == "" && len(a.speakers) > 0 {
+func (a *App) audioNotesSetup(t *ui.Theme) {
+	p := pal(t)
+	kit.Group(t, func() {
+		on := a.speaker.ID != ""
+		kit.GroupRow(t, true, a.tr("System audio"), "", func() {
+			kit.Switch(t, &on, a.tr("Record system audio")).Disabled(a.busy || len(a.speakers) == 0)
+		})
+		if on != (a.speaker.ID != "") {
+			if on && len(a.speakers) > 0 {
 				a.speaker = a.speakers[0]
-			}
-		default:
-			if a.speaker.ID == "" && len(a.speakers) > 0 {
-				a.speaker = a.speakers[0]
-			}
-			if a.microphone.ID == "" && len(a.microphones) > 0 {
-				a.microphone = a.microphones[0]
+			} else {
+				a.speaker = capture.AudioDevice{}
 			}
 		}
+	})
+	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+		ui.Text(a.tr("Microphone device")).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.Label))
+		kit.Group(t, func() {
+			option := func(device capture.AudioDevice, label string, first bool) {
+				if !first {
+					kit.GroupDivider(t, 12)
+				}
+				selected := a.microphone.ID == device.ID
+				ui.ButtonBase().Label(label).Role(ui.RoleRadio).Checked(selected).
+					Style(s.Width(s.Fill), s.Padding(9, 12), s.Align(s.Center), s.Gap(10), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.Hover))).
+					Disabled(a.busy).
+					Children(func() {
+						mark := ui.Box().Style(s.Width(14), s.Height(14), s.Radius(7), s.NoShrink(true), s.BorderWidth(1), s.BorderColor(p.Label3))
+						if selected {
+							mark.Style(s.Background(p.Accent), s.BorderColor(p.Accent))
+						}
+						ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.TextColor(p.Label))
+					}).OnClick(kit.Then(func() { a.microphone = device }))
+			}
+			option(capture.AudioDevice{}, a.tr("Disabled"), true)
+			for _, device := range a.microphones {
+				option(device, device.Name, false)
+			}
+		}).Role(ui.RoleRadioGroup).Label(a.tr("Microphone device"))
+		ui.Text(a.tr("Manage microphone permissions in Settings › General.")).Style(s.Width(s.Fill), s.FontSize(12), s.TextColor(p.Label2))
+		ui.Row().Children(func() {
+			kit.Button(t, kit.Secondary, nil, a.tr("Open General settings"), false).OnClick(kit.Then(func() {
+				a.settingsTab = tabGeneral
+				a.openSettings()
+			}))
+		})
 	})
 }
 

@@ -109,12 +109,15 @@ func TestPreview(t *testing.T) {
 	shoot("03-new-recording-dark", a.view, WideWidth, WideHeight, true)
 	a.language = "zh"
 	shoot("03b-new-recording-zh", a.view, WideWidth, WideHeight, true)
+	a.showAudioNotes()
+	shoot("03c-new-audio-recording-zh", a.view, WideWidth, WideHeight, true)
 	a.openSettings()
-	shoot("03c-general-permissions-zh", a.view, WideWidth, WideHeight, true)
-	shoot("03d-floating-recorder-zh", a.recorderFloatView, recorderFloatWidth, recorderFloatHeight, true)
-	a.closeRecorderFloat()
+	shoot("03d-general-permissions-zh", a.view, WideWidth, WideHeight, true)
+	shoot("03e-floating-audio-recorder-zh", a.audioNotesFloatView, audioNotesFloatWidth, audioNotesFloatHeight, true)
+	a.closeAudioNotesFloat()
 	a.closeSettings()
 	a.recorderOpen = true
+	a.audioTitle = ""
 	a.language = ""
 
 	// A recording under way, with live text and a translated final line.

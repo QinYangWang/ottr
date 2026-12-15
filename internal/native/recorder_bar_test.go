@@ -44,26 +44,27 @@ func choose(t *testing.T, tt *ui.Tester, button, item string) {
 	tt.Frame()
 }
 
-func TestRecorderFloatsWhenOpeningSettings(t *testing.T) {
+func TestAudioNotesFloatWhenOpeningSettings(t *testing.T) {
 	for _, running := range []bool{false, true} {
 		a := recorderBarApp(t)
-		a.recording = running
+		a.showAudioNotes()
+		a.recording, a.audioRecording = running, running
 		tt := ui.NewTester(rooted(func() { a.frame(a.applyTheme()) }), WideWidth, WideHeight)
 		tt.Frame()
 		if err := tt.Click("Settings"); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if !a.recorderFloating || a.recorderOpen || !a.settingsOpen || a.recording != running {
-			t.Fatalf("Settings did not float the recorder (running=%v)", running)
+		if !a.audioNotesFloating || a.audioNotesOpen || !a.settingsOpen || a.recording != running {
+			t.Fatalf("Settings did not float the audio recorder (running=%v)", running)
 		}
-		if !tt.HasText("System permissions") || tt.HasText("Source preview") || tt.HasText("Recording preview") {
+		if !tt.HasText("System permissions") || tt.HasText("New recording") || tt.HasText("Live summary") {
 			t.Fatalf("General is not the main pane: %q", tt.Texts())
 		}
-		float := ui.NewTester(rooted(func() { a.recorderFloatBar(a.applyTheme()) }), recorderFloatWidth, recorderFloatHeight)
-		action := "Start Recording"
+		float := ui.NewTester(rooted(func() { a.audioNotesFloatBar(a.applyTheme()) }), audioNotesFloatWidth, audioNotesFloatHeight)
+		action := "Start audio recording"
 		if running {
-			action = "Stop Recording"
+			action = "Stop recording"
 		}
 		if !float.HasText(action) {
 			t.Fatalf("floating recorder offers no %q: %q", action, float.Texts())
@@ -71,44 +72,70 @@ func TestRecorderFloatsWhenOpeningSettings(t *testing.T) {
 	}
 }
 
-func TestRecorderFloatingButtonDocksBack(t *testing.T) {
+func TestAudioNotesFloatingButtonDocksBack(t *testing.T) {
 	a := recorderBarApp(t)
+	a.showAudioNotes()
+	a.speaker = capture.AudioDevice{}
 	main := ui.NewTester(a.view, WideWidth, WideHeight)
 	if err := main.Click("Floating window"); err != nil {
 		t.Fatal(err)
 	}
-	if !a.recorderFloating || a.recorderOpen || a.settingsOpen {
-		t.Fatal("the floating window button did not move the recorder out of the main pane")
+	if !a.audioNotesFloating || a.audioNotesOpen || a.settingsOpen {
+		t.Fatal("the floating window button did not move the audio recorder out of the main pane")
 	}
-	float := ui.NewTester(rooted(func() { a.recorderFloatBar(a.applyTheme()) }), recorderFloatWidth, recorderFloatHeight)
+	float := ui.NewTester(rooted(func() { a.audioNotesFloatBar(a.applyTheme()) }), audioNotesFloatWidth, audioNotesFloatHeight)
 	if err := float.Click("Dock back"); err != nil {
 		t.Fatal(err)
 	}
-	if a.recorderFloating || !a.recorderOpen {
-		t.Fatal("Dock back did not return to the full recorder")
+	if a.audioNotesFloating || !a.audioNotesOpen || a.speaker.ID != "" {
+		t.Fatal("Dock back did not return to the full audio recorder with its selected sources")
 	}
 }
 
-func TestRecordingSetupShowsPermissionDetailsAndMicrophoneChoices(t *testing.T) {
+func TestAudioNotesShowMicrophoneChoicesAndLinkToGeneralPermissions(t *testing.T) {
 	a := recorderBarApp(t)
+	a.showAudioNotes()
 	newMic := capture.AudioDevice{ID: "long-mic", Name: "Conference microphone (high definition USB audio device with acoustic echo cancellation)"}
 	a.microphones = append(a.microphones, newMic)
-	a.speaker.Name = "Conference speakers (high definition USB audio device with acoustic echo cancellation)"
-	tt := ui.NewTester(a.view, WideWidth, WideHeight)
+	a.settingsTab = tabSpeech
+	tt := ui.NewTester(a.view, CompactWidth, CompactHeight)
 	tt.Frame()
-	for _, name := range []string{"System permissions", "Capture your display or a specific meeting window", a.speaker.Name, "Microphone 1", newMic.Name, "Disabled"} {
+	for _, name := range []string{"Manage microphone permissions in Settings › General.", "Microphone 1", newMic.Name, "Disabled"} {
 		if !tt.HasExactText(name) {
 			t.Fatalf("%q is not shown in the setup: %q", name, tt.Texts())
 		}
 	}
-	if rect, ok := tt.Find(a.speaker.Name); !ok || rect.H < 24 {
-		t.Fatalf("the permission detail does not wrap: %+v", rect)
+	if rect, ok := tt.Find(newMic.Name); !ok || rect.H < 30 {
+		t.Fatalf("the microphone name does not wrap: %+v", rect)
 	}
 	if err := tt.Click(newMic.Name); err != nil {
 		t.Fatal(err)
 	}
 	if a.microphone != newMic {
 		t.Fatalf("the inline microphone choice selected %+v", a.microphone)
+	}
+	if err := tt.Click("Open General settings"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.settingsOpen || a.settingsTab != tabGeneral || !a.audioNotesFloating || !tt.HasText("System permissions") {
+		t.Fatalf("the permissions link did not open General and float Audio Notes: %q", tt.Texts())
+	}
+}
+
+func TestScreenRecorderDoesNotShowAudioSetupOrFloat(t *testing.T) {
+	a := recorderBarApp(t)
+	tt := ui.NewTester(a.view, WideWidth, WideHeight)
+	tt.Frame()
+	if tt.HasText("System permissions") || tt.HasText("Floating window") || tt.HasText("Microphone 1") {
+		t.Fatalf("screen recording shows audio setup controls: %q", tt.Texts())
+	}
+	if err := tt.Click("Settings"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.recorderOpen || !a.settingsOpen || a.audioNotesFloating {
+		t.Fatal("opening Settings changed the screen recorder navigation")
 	}
 }
 
