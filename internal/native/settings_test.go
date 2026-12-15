@@ -428,6 +428,40 @@ func TestTranscriptionPageWithoutAModel(t *testing.T) {
 	}
 }
 
+func TestGeneralSystemPermissionsDisclosure(t *testing.T) {
+	a, _ := newTestApp(t)
+	tt := settingsTester(a, tabGeneral, WideWidth, WideHeight)
+	const label = "System permissions"
+	check := func(expanded bool) {
+		t.Helper()
+		tt.Frame()
+		header, ok := tt.AccessByRole(ui.RoleButton, label)
+		if !ok || header.Expanded != expanded {
+			t.Fatalf("permissions header found=%v expanded=%v, want expanded=%v", ok, header.Expanded, expanded)
+		}
+		for _, row := range []string{"Screen recording", "System audio", "Microphone", "Camera"} {
+			if tt.HasExactText(row) != expanded {
+				t.Errorf("%q visibility should be %v", row, expanded)
+			}
+		}
+	}
+	check(false)
+	for _, expanded := range []bool{true, false, true} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		check(expanded)
+	}
+	if err := tt.Click("Close"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Settings"); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+}
+
 // Settings has no way back in its sidebar: Close, at the right of its
 // toolbar, leaves it.
 func TestSettingsClosesFromTheTopRight(t *testing.T) {

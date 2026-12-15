@@ -208,13 +208,6 @@ func (a *App) onboardPermissionsStep(t *ui.Theme) {
 	a.recordingPermissionRows(t)
 }
 
-func (a *App) recordingPermissions(t *ui.Theme) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-		ui.Text(a.tr("System permissions")).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(pal(t).Label))
-		a.recordingPermissionRows(t)
-	})
-}
-
 func (a *App) recordingPermissionRows(t *ui.Theme) {
 	p := pal(t)
 	speakerDetail := a.tr("Record audio played by meetings and apps")

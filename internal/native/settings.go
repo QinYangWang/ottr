@@ -64,6 +64,7 @@ var settingsSections = []struct {
 func (a *App) closeSettings() {
 	a.flushPrompts()
 	a.settingsOpen = false
+	a.permissionsExpanded = false
 }
 
 // settingsPage is Settings, macOS System Settings style: the sections in a
@@ -158,6 +159,29 @@ func (a *App) appearanceSettings(t *ui.Theme) {
 	})
 	a.recordingPermissions(t)
 	a.storageGroup(t)
+}
+
+func (a *App) recordingPermissions(t *ui.Theme) {
+	p := pal(t)
+	label := a.tr("System permissions")
+	expanded := a.permissionsExpanded
+	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+		kit.Group(t, func() {
+			ui.ButtonBase().Label(label).Expanded(expanded).
+				Style(s.Width(s.Fill), s.Padding(12, 16), s.Align(s.Center),
+					s.Cursor(s.CursorPointer), s.Hover(s.Background(p.Hover))).
+				Children(func() {
+					ui.Text(label).Style(s.Grow(1), s.FontSize(15), s.FontWeight(600), s.TextColor(p.Label))
+					chevron := kit.Chevron(t)
+					if expanded {
+						chevron.Style(s.Rotate(180))
+					}
+				}).OnClick(kit.Then(func() { a.permissionsExpanded = !expanded }))
+		})
+		if expanded {
+			a.recordingPermissionRows(t)
+		}
+	})
 }
 
 func (a *App) setPerfMonitor(on bool) {

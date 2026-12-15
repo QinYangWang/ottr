@@ -152,6 +152,9 @@ func TestAudioNotesShowMicrophoneChoicesAndLinkToGeneralPermissions(t *testing.T
 	if !a.settingsOpen || a.settingsTab != tabGeneral || !a.audioNotesFloating || !tt.HasText("System permissions") {
 		t.Fatalf("the permissions link did not open General and float Audio Notes: %q", tt.Texts())
 	}
+	if !tt.HasExactText("Microphone") {
+		t.Fatalf("the permissions link did not expand the microphone permission row: %q", tt.Texts())
+	}
 }
 
 func TestScreenRecorderDoesNotShowAudioSetupOrFloat(t *testing.T) {

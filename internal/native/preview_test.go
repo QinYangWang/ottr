@@ -112,7 +112,9 @@ func TestPreview(t *testing.T) {
 	a.showAudioNotes()
 	shoot("03c-new-audio-recording-zh", a.view, WideWidth, WideHeight, true)
 	a.openSettings()
-	shoot("03d-general-permissions-zh", a.view, WideWidth, WideHeight, true)
+	shoot("03d-general-permissions-collapsed-zh", a.view, WideWidth, WideHeight, true)
+	a.permissionsExpanded = true
+	shoot("03d-general-permissions-expanded-zh", a.view, WideWidth, WideHeight, true)
 	shoot("03e-floating-audio-recorder-zh", a.audioNotesFloatView, audioNotesFloatWidth, audioNotesFloatHeight, true)
 	a.closeAudioNotesFloat()
 	a.closeSettings()

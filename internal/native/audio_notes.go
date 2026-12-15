@@ -329,6 +329,7 @@ func (a *App) audioNotesSetup(t *ui.Theme) {
 			kit.Button(t, kit.Secondary, nil, a.tr("Open General settings"), false).OnClick(kit.Then(func() {
 				a.settingsTab = tabGeneral
 				a.openSettings()
+				a.permissionsExpanded = true
 			}))
 		})
 	})

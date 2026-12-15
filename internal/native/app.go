@@ -102,8 +102,10 @@ type App struct {
 	subtitlesOff    bool // finished subtitles are not saved beside their video
 	subtitlesLoaded bool
 	modelDelete     string
-	settingsOpen    bool
-	settingsTab     int
+
+	settingsOpen        bool
+	settingsTab         int
+	permissionsExpanded bool
 
 	theme    string // system | light | dark
 	language string // en | zh
