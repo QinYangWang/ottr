@@ -162,25 +162,30 @@ func (a *App) appearanceSettings(t *ui.Theme) {
 }
 
 func (a *App) recordingPermissions(t *ui.Theme) {
-	p := pal(t)
-	label := a.tr("System permissions")
-	expanded := a.permissionsExpanded
-	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-		kit.Group(t, func() {
-			ui.ButtonBase().Label(label).Expanded(expanded).
-				Style(s.Width(s.Fill), s.Padding(12, 16), s.Align(s.Center),
-					s.Cursor(s.CursorPointer), s.Hover(s.Background(p.Hover))).
-				Children(func() {
-					ui.Text(label).Style(s.Grow(1), s.FontSize(15), s.FontWeight(600), s.TextColor(p.Label))
-					chevron := kit.Chevron(t)
-					if expanded {
-						chevron.Style(s.Rotate(180))
-					}
-				}).OnClick(kit.Then(func() { a.permissionsExpanded = !expanded }))
-		})
-		if expanded {
-			a.recordingPermissionRows(t)
+	kit.Group(t, func() {
+		a.settingsDisclosureRow(t, a.tr("System permissions"), "", &a.permissionsExpanded, nil)
+		if a.permissionsExpanded {
+			a.recordingPermissionRows(t, false)
 		}
+	})
+	if a.permissionsExpanded {
+		a.recordingPermissionMicCheck(t)
+	}
+}
+
+func (a *App) settingsDisclosureRow(t *ui.Theme, title, detail string, open *bool, accessory func()) {
+	kit.GroupRow(t, true, title, detail, func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			if accessory != nil {
+				accessory()
+			}
+			label := a.tr("Configure")
+			if *open {
+				label = a.tr("Done")
+			}
+			kit.Button(t, kit.Secondary, nil, label, false).Expanded(*open).
+				OnClick(kit.Then(func() { *open = !*open }))
+		})
 	})
 }
 

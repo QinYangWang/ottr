@@ -205,11 +205,11 @@ func (a *App) onboardPermissionsStep(t *ui.Theme) {
 		ui.Text(a.tr("Allow only the permissions you need for recording. You can skip any item or change it later in System Settings.")).
 			Style(s.FontSize(13), s.TextColor(p.Label2))
 	})
-	a.recordingPermissionRows(t)
+	kit.Group(t, func() { a.recordingPermissionRows(t, true) })
+	a.recordingPermissionMicCheck(t)
 }
 
-func (a *App) recordingPermissionRows(t *ui.Theme) {
-	p := pal(t)
+func (a *App) recordingPermissionRows(t *ui.Theme, first bool) {
 	speakerDetail := a.tr("Record audio played by meetings and apps")
 	if a.speaker.Name != "" {
 		speakerDetail = a.speaker.Name
@@ -226,24 +226,26 @@ func (a *App) recordingPermissionRows(t *ui.Theme) {
 		micDetail = a.tr("Microphone unavailable")
 	}
 
-	kit.Group(t, func() {
-		a.onboardScreenCaptureRow(t, true, iconScreen,
-			a.tr("Screen recording"), a.tr("Capture your display or a specific meeting window"))
-		// The ScreenCaptureKit loopback stream uses the same permission as screen capture.
-		a.onboardScreenCaptureRow(t, false, iconSpeaker, a.tr("System audio"), speakerDetail)
-		if runtime.GOOS == "windows" && a.Monitor != nil {
-			var allow func()
-			if a.onboardMic == onboardMicUnchecked || a.onboardMic == onboardMicChecking {
-				allow = a.checkOnboardMicrophone
-			}
-			a.onboardPermRow(t, false, iconMic, a.tr("Microphone"), micDetail, micSettings, micReady, allow)
-		} else {
-			a.onboardDeviceRow(t, iconMic, permissionflow.Microphone,
-				a.tr("Microphone"), micDetail)
-		}
-		a.onboardCameraRow(t)
-	})
+	a.onboardScreenCaptureRow(t, first, iconScreen,
+		a.tr("Screen recording"), a.tr("Capture your display or a specific meeting window"))
+	// The ScreenCaptureKit loopback stream uses the same permission as screen capture.
+	a.onboardScreenCaptureRow(t, false, iconSpeaker, a.tr("System audio"), speakerDetail)
 	if runtime.GOOS == "windows" && a.Monitor != nil {
+		var allow func()
+		if a.onboardMic == onboardMicUnchecked || a.onboardMic == onboardMicChecking {
+			allow = a.checkOnboardMicrophone
+		}
+		a.onboardPermRow(t, false, iconMic, a.tr("Microphone"), micDetail, micSettings, micReady, allow)
+	} else {
+		a.onboardDeviceRow(t, iconMic, permissionflow.Microphone,
+			a.tr("Microphone"), micDetail)
+	}
+	a.onboardCameraRow(t)
+}
+
+func (a *App) recordingPermissionMicCheck(t *ui.Theme) {
+	if runtime.GOOS == "windows" && a.Monitor != nil {
+		p := pal(t)
 		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
 			ui.Text(a.tr("Windows may not list every desktop app in microphone settings.")).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.TextColor(p.Label2))
 			label := a.tr("Check microphone")

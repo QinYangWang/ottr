@@ -20,11 +20,6 @@ var (
 	chevronIcon     = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M18 9s-4.419 6-6 6s-6-6-6-6"/></svg>`))
 )
 
-// Chevron draws the down-facing indicator used by selects and disclosures.
-func Chevron(t *ui.Theme) ui.Element {
-	return ui.Icon(chevronIcon).Style(s.FontSize(16), s.NoShrink(true), s.TextColor(P(t).Label3))
-}
-
 // ------------------------------------------------------------------ text
 
 // Mono sets text in Geist Mono with tabular figures: timecodes, durations,
@@ -604,7 +599,7 @@ func Select[T comparable](t *ui.Theme, selected *T, options []SelectOption[T], s
 			if style.Width == 0 {
 				text.Style(s.Grow(1)) // a select filling the row keeps its chevron at the end
 			}
-			Chevron(t)
+			ui.Icon(chevronIcon).Style(s.FontSize(16), s.NoShrink(true), s.TextColor(p.Label3))
 		})
 	})
 	sel.Popup(func(panel ui.Element) {

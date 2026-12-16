@@ -262,6 +262,13 @@ func TestPreview(t *testing.T) {
 		a.settingsOpen = true
 		shoot(name, a.view, WideWidth, WideHeight, false)
 	}
+	a.settingsTab = tabSpeech
+	a.language = "zh"
+	shoot("13b-settings-speech-vad-collapsed-zh", a.view, WideWidth, WideHeight, true)
+	a.asrAdvancedOpen = true
+	shoot("13b-settings-speech-vad-expanded-zh", a.view, WideWidth, 1120, true)
+	a.asrAdvancedOpen = false
+	a.language = ""
 	a.perfMonitor, a.perfCPU, a.perfMem, a.perfAt = true, 2.4, 148<<20, time.Now()
 	a.logEvent("perf", "CPU 2.4% · RAM 148 MB")
 	a.logEvent("click", "left (142,208) view=settings/logs CPU 2.4% · RAM 148 MB")

@@ -166,20 +166,9 @@ func (a *App) asrAdvancedSettings(t *ui.Theme) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		kit.Label(t, a.tr("Advanced"))
 		kit.Group(t, func() {
-			kit.GroupRow(t, true, a.tr("VAD & decoding"),
-				a.tr("Customize VAD gating, live segmentation and decoder thresholds."), func() {
-					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-						kit.Chip(t, kit.ChipNeutral, presetLabel)
-						btnLabel := a.tr("Configure")
-						if a.asrAdvancedOpen {
-							btnLabel = a.tr("Done")
-						}
-						kit.Button(t, kit.Secondary, nil, btnLabel, false).OnClick(func() {
-							defer kit.Changed()
-
-							a.asrAdvancedOpen = !a.asrAdvancedOpen
-						})
-					})
+			a.settingsDisclosureRow(t, a.tr("VAD & decoding"),
+				a.tr("Customize VAD gating, live segmentation and decoder thresholds."), &a.asrAdvancedOpen, func() {
+					kit.Chip(t, kit.ChipNeutral, presetLabel)
 				})
 			if !a.asrAdvancedOpen {
 				return

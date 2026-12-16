@@ -431,10 +431,16 @@ func TestTranscriptionPageWithoutAModel(t *testing.T) {
 func TestGeneralSystemPermissionsDisclosure(t *testing.T) {
 	a, _ := newTestApp(t)
 	tt := settingsTester(a, tabGeneral, WideWidth, WideHeight)
-	const label = "System permissions"
 	check := func(expanded bool) {
 		t.Helper()
 		tt.Frame()
+		if !tt.HasExactText("System permissions") {
+			t.Fatal("General is missing the System permissions row")
+		}
+		label := "Configure"
+		if expanded {
+			label = "Done"
+		}
 		header, ok := tt.AccessByRole(ui.RoleButton, label)
 		if !ok || header.Expanded != expanded {
 			t.Fatalf("permissions header found=%v expanded=%v, want expanded=%v", ok, header.Expanded, expanded)
@@ -447,6 +453,10 @@ func TestGeneralSystemPermissionsDisclosure(t *testing.T) {
 	}
 	check(false)
 	for _, expanded := range []bool{true, false, true} {
+		label := "Configure"
+		if !expanded {
+			label = "Done"
+		}
 		if err := tt.Click(label); err != nil {
 			t.Fatal(err)
 		}
