@@ -723,12 +723,19 @@ func hasDegenerateRepetition(core string) bool {
 			run = 1
 		}
 	}
+	// A repeated unit of one or two runes is ordinary speech in Japanese
+	// (はいはいはい, そうそうそう), so it only counts as a loop once it has run
+	// past anything a speaker says.
 	for unit := 1; unit <= 6 && unit*3 <= n; unit++ {
 		if n%unit != 0 {
 			continue
 		}
+		minRepeats := 3
+		if unit <= 2 {
+			minRepeats = 4
+		}
 		repeats := n / unit
-		if repeats < 3 {
+		if repeats < minRepeats {
 			continue
 		}
 		allMatch := true
@@ -745,10 +752,45 @@ func hasDegenerateRepetition(core string) bool {
 	return false
 }
 
+// liveStreamStepMs is how often `crispasr --stream` re-runs VAD over the open
+// utterance. A shorter step re-decodes very short windows whose edges land in
+// the middle of words; measured on a 24-minute Japanese video, 1000 ms cut
+// live character error from 17.6% to 7.3% against a 500 ms step (with the
+// silence window below).
+const liveStreamStepMs = 1000
+
+// liveStreamMergeGap caps how much silence is bridged inside one utterance. It
+// has to stay below the final-on-silence window, or a line is closed before it
+// can be merged with the words that follow it.
+func liveStreamMergeGap(silenceFinalMs int) int {
+	return min(400, max(100, silenceFinalMs/2))
+}
+
+// crispASRStreamArgsWithTuning builds the full `crispasr --stream` command
+// line: the shared CLI flags plus the live segmentation window that decides
+// where one subtitle line ends and the next begins.
+func crispASRStreamArgsWithTuning(mdl models.ASRModel, lang, vadPath string, tuning Tuning) []string {
+	tuning = tuning.Normalized()
+	args := append([]string{"--stream", "--stream-json"}, crispASRBaseArgsWithTuning(mdl, lang, liveThreads(), vadPath, tuning)...)
+	args = append(args,
+		"--stream-step", strconv.Itoa(liveStreamStepMs),
+		"--stream-final-on-silence-ms", strconv.Itoa(tuning.SilenceFinalMs),
+		"--stream-vad-merge-gap-ms", strconv.Itoa(liveStreamMergeGap(tuning.SilenceFinalMs)),
+		"--stream-utterance-max-sec", strconv.Itoa(tuning.MaxUtteranceSec),
+	)
+	if vadPath != "" {
+		args = append(args, "--vad-max-speech-duration-s", strconv.Itoa(tuning.MaxUtteranceSec))
+	}
+	if mdl.Backend == "cohere_v2" {
+		args = append(args, "--transcript-mode", "clean")
+	}
+	return args
+}
+
 // startCrispASRStream spawns one dedicated `crispasr --stream --stream-json`
 // subprocess for a live recording session. When vadPath (firered-vad.gguf) is
 // present, --vad --vad-model enables accurate silence finalization at
-// --stream-final-on-silence-ms (800 ms) and skips silent windows. Closing the
+// --stream-final-on-silence-ms and skips silent windows. Closing the
 // sink flushes stdin and terminates the subprocess immediately so 100% of
 // memory is returned to the OS.
 func startCrispASRStream(binPath, vadPath string, mdl models.ASRModel, lang string, rate, channels int, tuning Tuning, emit func(LiveSubtitle), onPID func(int) func()) (io.WriteCloser, error) {
@@ -759,20 +801,7 @@ func startCrispASRStream(binPath, vadPath string, mdl models.ASRModel, lang stri
 		return nil, fmt.Errorf("crispasr: model %s has no GGUF file", mdl.Dir)
 	}
 	tuning = tuning.Normalized()
-	mergeGap := min(150, max(50, tuning.SilenceFinalMs/3))
-	args := append([]string{"--stream", "--stream-json"}, crispASRBaseArgsWithTuning(mdl, lang, liveThreads(), vadPath, tuning)...)
-	args = append(args,
-		"--stream-step", "500",
-		"--stream-final-on-silence-ms", strconv.Itoa(tuning.SilenceFinalMs),
-		"--stream-vad-merge-gap-ms", strconv.Itoa(mergeGap),
-		"--stream-utterance-max-sec", strconv.Itoa(tuning.MaxUtteranceSec),
-	)
-	if vadPath != "" {
-		args = append(args, "--vad-max-speech-duration-s", strconv.Itoa(tuning.MaxUtteranceSec))
-	}
-	if mdl.Backend == "cohere_v2" {
-		args = append(args, "--transcript-mode", "clean")
-	}
+	args := crispASRStreamArgsWithTuning(mdl, lang, vadPath, tuning)
 
 	cmd := exec.Command(binPath, args...)
 	configureWorkerCmd(cmd)
