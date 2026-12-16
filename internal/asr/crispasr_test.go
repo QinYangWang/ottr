@@ -203,11 +203,67 @@ func TestIsHallucinatedSpeech(t *testing.T) {
 		"Thank you for coming to the meeting today.",
 		"好的，我们明天上午讨论这个方案。",
 		"うん、わかったよ。",
+		"はいはいはい。",
+		"そうそうそう。",
 	}
 	for _, s := range realSpeech {
 		if isHallucinatedSpeech(s) {
 			t.Errorf("real speech %q was falsely filtered", s)
 		}
+	}
+}
+
+// The live segmentation window is what keeps a sentence in one piece: a line
+// closed after 450 ms of silence cuts Japanese speech mid-phrase, and the
+// recognizer then decodes the fragment without its context.
+func TestCrispASRStreamArgsLiveSegmentation(t *testing.T) {
+	t.Setenv("OTTR_CRISPASR_GPU", "")
+	t.Setenv("OTTR_VAD_THRESHOLD", "")
+	mdl := models.ASRModel{
+		Kind:    models.KindCohereTranscribe2Nano,
+		Engine:  models.EngineCrispASR,
+		Backend: "cohere_v2",
+		GGUF:    "/tmp/cohere-transcribe-2-nano-q8_0.gguf",
+	}
+	args := crispASRStreamArgsWithTuning(mdl, "ja", "/tmp/firered-vad.gguf", DefaultTuning())
+	want := []string{
+		"--stream", "--stream-json",
+		"-m", "/tmp/cohere-transcribe-2-nano-q8_0.gguf", "-t", "2", "--backend", "cohere_v2", "-l", "ja",
+		"-sns", "--sensitivity", "conservative",
+		"--vad", "--vad-model", "/tmp/firered-vad.gguf", "--vad-threshold", "0.68", "--vad-min-speech-duration-ms", "400",
+		"-ng",
+		"--stream-step", "1000",
+		"--stream-final-on-silence-ms", "800",
+		"--stream-vad-merge-gap-ms", "400",
+		"--stream-utterance-max-sec", "15",
+		"--vad-max-speech-duration-s", "15",
+		"--transcript-mode", "clean",
+	}
+	if !reflect.DeepEqual(args, want) {
+		t.Errorf("stream args = %v, want %v", args, want)
+	}
+}
+
+func TestLiveStreamMergeGapStaysBelowSilenceWindow(t *testing.T) {
+	for _, silence := range []int{200, 400, 450, 800, 1200, 2000} {
+		gap := liveStreamMergeGap(silence)
+		if gap < 100 || gap > 400 {
+			t.Errorf("merge gap for %d ms = %d, want 100..400", silence, gap)
+		}
+		if gap >= silence {
+			t.Errorf("merge gap %d for %d ms silence closes a line before it can merge", gap, silence)
+		}
+	}
+}
+
+func TestDefaultTuningKeepsSentencesTogether(t *testing.T) {
+	want := DefaultTuning()
+	if want.SilenceFinalMs != 800 || want.MaxUtteranceSec != 15 {
+		t.Fatalf("default silence window = %d ms / %d s, want 800 ms / 15 s", want.SilenceFinalMs, want.MaxUtteranceSec)
+	}
+	filled := Tuning{Sensitivity: "conservative"}.Normalized()
+	if filled.SilenceFinalMs != want.SilenceFinalMs || filled.MaxUtteranceSec != want.MaxUtteranceSec {
+		t.Errorf("Normalized filled %d ms / %d s, want the defaults", filled.SilenceFinalMs, filled.MaxUtteranceSec)
 	}
 }
 

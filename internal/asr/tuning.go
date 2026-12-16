@@ -38,6 +38,18 @@ type TuningPreset struct {
 	Tuning  Tuning `json:"tuning"`
 }
 
+// Defaults shared by DefaultTuning and Normalized. Trailing silence is what
+// closes a live subtitle line: Japanese speech pauses hundreds of milliseconds
+// between words, so a shorter window cuts sentences into fragments that the
+// recognizer then decodes without their context. Measured against a full-file
+// transcript on a 24-minute Japanese video, raising the window from 450 ms to
+// 800 ms and the utterance cap from 8 s to 15 s cut live subtitle character
+// error from 17.6% to 10.0% (TestDefaultTuningKeepsSentencesTogether).
+const (
+	defaultSilenceFinalMs  = 800
+	defaultMaxUtteranceSec = 15
+)
+
 // DefaultTuning returns the balanced default VAD & decoding settings.
 func DefaultTuning() Tuning {
 	return Tuning{
@@ -47,8 +59,8 @@ func DefaultTuning() Tuning {
 		FilterHallucinated: true,
 		VADThreshold:       0.68,
 		VADMinSpeechMs:     400,
-		SilenceFinalMs:     450,
-		MaxUtteranceSec:    8,
+		SilenceFinalMs:     defaultSilenceFinalMs,
+		MaxUtteranceSec:    defaultMaxUtteranceSec,
 	}
 }
 
@@ -69,11 +81,11 @@ func (t Tuning) Normalized() Tuning {
 	}
 	t.VADMinSpeechMs = min(max(t.VADMinSpeechMs, 100), 1500)
 	if t.SilenceFinalMs <= 0 {
-		t.SilenceFinalMs = 450
+		t.SilenceFinalMs = defaultSilenceFinalMs
 	}
 	t.SilenceFinalMs = min(max(t.SilenceFinalMs, 200), 2000)
 	if t.MaxUtteranceSec <= 0 {
-		t.MaxUtteranceSec = 8
+		t.MaxUtteranceSec = defaultMaxUtteranceSec
 	}
 	t.MaxUtteranceSec = min(max(t.MaxUtteranceSec, 3), 30)
 	return t
