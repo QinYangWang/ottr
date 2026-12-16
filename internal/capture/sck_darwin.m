@@ -103,6 +103,7 @@ API_AVAILABLE(macos(12.3))
 	int closing;
 	ottr_sck_pb_cb pbcb;
 	ottr_sck_frame_cb fcb;
+	ottr_sck_end_cb endcb;
 	uintptr_t ctx;
 	int64_t last_preview_ns;
 }
@@ -169,9 +170,23 @@ API_AVAILABLE(macos(12.3))
 	pthread_mutex_unlock(&lock);
 }
 
+/* The system ended the stream by itself — on macOS 12.3+ the recorded window
+ * closed or its display went away (-3815). Tell the Go side so the recording is
+ * finished and kept, the way a closed window ends one on Windows. A stop that
+ * ottr_sck_close asked for sets closing first and is not reported. The lock is
+ * held across the call, as the sample callback does, so Close cannot release
+ * the handle under it. */
 - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
 	(void)stream;
-	(void)error;
+	pthread_mutex_lock(&lock);
+	if (closing || !endcb) {
+		pthread_mutex_unlock(&lock);
+		return;
+	}
+	NSString *msg = error ? error.localizedDescription : nil;
+	int code = error ? (int)error.code : 0;
+	endcb(ctx, msg ? [msg UTF8String] : "", code);
+	pthread_mutex_unlock(&lock);
 }
 
 @end
@@ -183,8 +198,8 @@ typedef struct {
 } OttrSCKHandle;
 
 void *ottr_sck_open(const char *id, int cursor, int max_fps,
-	ottr_sck_pb_cb pbcb, ottr_sck_frame_cb fcb, uintptr_t ctx,
-	int *width, int *height, int *code, char *err, int errlen) {
+	ottr_sck_pb_cb pbcb, ottr_sck_frame_cb fcb, ottr_sck_end_cb endcb,
+	uintptr_t ctx, int *width, int *height, int *code, char *err, int errlen) {
 	@autoreleasepool {
 		if (@available(macOS 12.3, *)) {
 			SCShareableContent *content = fetch_shareable_content(code, err, errlen);
@@ -244,6 +259,7 @@ void *ottr_sck_open(const char *id, int cursor, int max_fps,
 			OttrSCKOutput *out = [[OttrSCKOutput alloc] init];
 			out->pbcb = pbcb;
 			out->fcb = fcb;
+			out->endcb = endcb;
 			out->ctx = ctx;
 
 			SCStream *stream = [[SCStream alloc] initWithFilter:filter configuration:cfg delegate:out];
