@@ -17,13 +17,17 @@ typedef void (*ottr_sck_frame_cb)(uintptr_t ctx, const uint8_t *bgra, int width,
 	int height, int stride, int64_t pts_ns);
 typedef void (*ottr_sck_pb_cb)(uintptr_t ctx, void *cv_pixel_buffer, int width,
 	int height, int64_t pts_ns);
+/* ottr_sck_end_cb reports a stream the system stopped on its own: the recorded
+ * window closed, or the display it was on went away. Never called for a close
+ * ottr_sck_close asked for. */
+typedef void (*ottr_sck_end_cb)(uintptr_t ctx, const char *msg, int code);
 
 /* ottr_sck_list returns 0, or an OTTR_SCK_ERR_* code with err filled in. */
 int ottr_sck_list(ottr_sck_source_cb cb, uintptr_t ctx, char *err, int errlen);
 
 void *ottr_sck_open(const char *id, int cursor, int max_fps,
-	ottr_sck_pb_cb pbcb, ottr_sck_frame_cb fcb, uintptr_t ctx,
-	int *width, int *height, int *code, char *err, int errlen);
+	ottr_sck_pb_cb pbcb, ottr_sck_frame_cb fcb, ottr_sck_end_cb endcb,
+	uintptr_t ctx, int *width, int *height, int *code, char *err, int errlen);
 
 void ottr_sck_close(void *stream);
 
