@@ -10,6 +10,7 @@ package capture
 
 extern void goSCKFrame(uintptr_t handle, void *data, int width, int height, int stride, long long pts);
 extern void goSCKPixelBuffer(uintptr_t handle, void *pb, int width, int height, long long pts);
+extern void goSCKEnd(uintptr_t handle, char *msg, int code);
 extern void goSCKList(uintptr_t handle, char *id, char *kind, char *name, int width, int height);
 */
 import "C"
@@ -20,6 +21,7 @@ import (
 	"fmt"
 	"image"
 	"runtime/cgo"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -97,8 +99,8 @@ func (b *darwinBackend) openShared(_ context.Context, cfg StreamConfig, onTex fu
 		cursor = 1
 	}
 	stream := C.ottr_sck_open(id, cursor, C.int(cfg.FPS), pbcb,
-		(C.ottr_sck_frame_cb)(C.goSCKFrame), C.uintptr_t(st.handle),
-		&width, &height, &code, errBuf, 256)
+		(C.ottr_sck_frame_cb)(C.goSCKFrame), (C.ottr_sck_end_cb)(C.goSCKEnd),
+		C.uintptr_t(st.handle), &width, &height, &code, errBuf, 256)
 	if stream == nil {
 		st.handle.Delete()
 		return nil, classifyDarwinCode(C.GoString(errBuf), int(code))
@@ -196,6 +198,34 @@ func goSCKFrame(handle C.uintptr_t, data unsafe.Pointer, width, height, stride C
 		Height: h,
 		PTS:    time.Duration(pts),
 	})
+}
+
+// sckEndError turns a stream the system stopped on its own into the error the
+// recorder reads as a source that is gone. Closing the recorded window stops
+// the ScreenCaptureKit stream with error -3815 and no further frames; without
+// this the stream stays open forever and the recording never ends.
+func sckEndError(msg string, code int) error {
+	detail := strings.TrimSpace(msg)
+	switch {
+	case detail == "":
+		detail = "the captured window or display went away"
+	case code != 0:
+		detail = fmt.Sprintf("%s (SCStream error %d)", detail, code)
+	}
+	return fmt.Errorf("%w: %s", ErrSourceGone, detail)
+}
+
+//export goSCKEnd
+func goSCKEnd(handle C.uintptr_t, msg *C.char, code C.int) {
+	st, ok := cgo.Handle(handle).Value().(*sckStream)
+	if !ok {
+		return
+	}
+	text := ""
+	if msg != nil {
+		text = C.GoString(msg)
+	}
+	st.queue.close(sckEndError(text, int(code)))
 }
 
 //export goSCKList
