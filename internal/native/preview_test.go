@@ -277,8 +277,8 @@ func TestPreview(t *testing.T) {
 	shoot("01b-library-no-sidebar", a.view, WideWidth, WideHeight, false)
 	a.sidebarToggled = false
 
-	// First run, with no model installed: 5-step guide with left Ottr animated
-	// ASCII art card and right default-theme controls (light & dark).
+	// First run, with no model installed: 5-step guide with left animated
+	// block-pixel Ottr card and right default-theme controls (light & dark).
 	a.DataPath = filepath.Join(t.TempDir(), "ottr.db")
 	a.onboarding, a.modelLoaded, a.onboardStep = true, true, 0
 	a.modelList = []models.Offer{

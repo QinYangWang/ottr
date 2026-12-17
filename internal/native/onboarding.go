@@ -28,7 +28,7 @@ const (
 
 // onboardingPage takes over the main content area on first run (when no ASR
 // model is installed yet). The background follows the active theme, the left
-// card is a pure animated Ottr ASCII art showcase, and the right side holds
+// card is a pure animated block-pixel Ottr showcase, and the right side holds
 // the 5-step setup flow in Ottr's standard theme controls.
 func (a *App) onboardingPage(t *ui.Theme) {
 	if a.MM != nil && !a.modelLoaded && !a.modelLoading {
