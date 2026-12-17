@@ -54,11 +54,18 @@ func TestChineseUsesTheNamedSansFallback(t *testing.T) {
 	const chinese = "中文字体测试"
 	family := installedSansCJK(t)
 	sans := inkFace(t, family, chinese)
-	if got := inkFace(t, uiFont(), chinese); got != sans {
-		t.Fatalf("the window draws Chinese as %s, %s as %s", got, family, sans)
+	// Compare a glyph at a time: CoreText lays a fallback run out with slightly
+	// different subpixel advances across macOS versions, even while every glyph
+	// is drawn in the named fallback's face.
+	for _, r := range chinese {
+		one := string(r)
+		want := inkFace(t, family, one)
+		if got := inkFace(t, uiFont(), one); got != want {
+			t.Fatalf("the window draws %q as %s, %s as %s", one, got, family, want)
+		}
 	}
-	// A Song face draws them differently, which is what says the check above is
-	// not comparing nothing to nothing.
+	// A Song face draws them differently, which is what says the checks above
+	// are not comparing nothing to nothing.
 	if inkFace(t, "SimSun", chinese) == sans {
 		t.Skip("SimSun draws these characters like the sans fallback here")
 	}
