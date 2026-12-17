@@ -341,7 +341,7 @@ func (r *Recorder) Start(cfg Config) error {
 	// Share the recording's own capture stream with the preview instead of
 	// opening a second full-resolution WGC session + D3D11 staging buffer +
 	// Go BGRA ring on the same display.
-	preview := newPreview()
+	preview := newPreview(nil)
 	preview.offer(frame)
 	// A source that dies ends the recording the same way a failing writer does
 	// — one owner, one outcome, never a partial file reported as a success.

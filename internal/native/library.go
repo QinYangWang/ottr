@@ -1244,24 +1244,20 @@ func (a *App) removeMedia(id int64, withFile bool) {
 	}()
 }
 
-// grabPreview decodes the latest frame of what is being recorded, or of what
-// will be, into the bitmap — at most five times a second: the frame is a JPEG.
+// grabPreview takes the latest picture of what is being recorded, or of what
+// will be, into the bitmap. A picture is new each time it changes and never
+// changes after, so the same one again is skipped by comparing pointers.
 func (a *App) grabPreview() {
-	if time.Since(a.previewAt) < 200*time.Millisecond {
-		return
-	}
 	var img *image.RGBA
 	if a.recording {
 		img = a.Rec.Preview()
 	} else if a.Preview != nil {
 		img = a.Preview.Frame()
 	}
-	// The picture is new each time it changes and never changes after, so
-	// the bitmap takes it as it is; the same one again is shown already.
 	if img == nil || img == a.previewImg && a.preview != nil {
 		return
 	}
-	a.previewAt, a.previewImg = time.Now(), img
+	a.previewImg = img
 	w, h := img.Bounds().Dx(), img.Bounds().Dy()
 	if a.preview == nil || w != a.previewW || h != a.previewH {
 		// A new source, or a new recording: the size may have changed.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"image"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -194,5 +195,60 @@ func TestSourcePickerClearsThumbsOnClose(t *testing.T) {
 	}
 	if len(a.sourceThumbs) != 0 {
 		t.Fatalf("sourceThumbs not cleared on close: %d remaining", len(a.sourceThumbs))
+	}
+}
+
+// frameOnceBackend delivers one picture, then stays quiet until stopped.
+type frameOnceBackend struct{}
+
+func (frameOnceBackend) Sources(context.Context) ([]capture.Source, error) {
+	return []capture.Source{{ID: "display-1", Kind: "screen", Name: "Display 1"}}, nil
+}
+
+func (frameOnceBackend) Open(ctx context.Context, _ capture.StreamConfig) (capture.Stream, error) {
+	return &frameOnceStream{ctx: ctx}, nil
+}
+
+func (frameOnceBackend) Close() error { return nil }
+
+type frameOnceStream struct {
+	ctx  context.Context
+	sent bool
+}
+
+func (s *frameOnceStream) Next(ctx context.Context) (capture.Frame, error) {
+	if !s.sent {
+		s.sent = true
+		f := capture.Frame{Width: 32, Height: 16, Data: make([]byte, 32*16*4)}
+		for i := 3; i < len(f.Data); i += 4 {
+			f.Data[i] = 255
+		}
+		return f, nil
+	}
+	<-s.ctx.Done()
+	return capture.Frame{}, s.ctx.Err()
+}
+
+func (s *frameOnceStream) Close() error { return nil }
+
+// The previewer pushes a picture to the window when one lands, so the record
+// page no longer redraws on a poll while the preview stands still.
+func TestPreviewChangeUpdatesTheBitmapWithoutPolling(t *testing.T) {
+	pv := capture.NewPreviewer(frameOnceBackend{})
+	t.Cleanup(pv.Stop)
+	a := &App{Preview: pv, sourceID: "display-1", recorderOpen: true}
+	a.wirePreview()
+	tt := ui.NewTester(rooted(func() {
+		a.drain()
+		a.frame(a.applyTheme())
+	}), WideWidth, WideHeight)
+	a.syncPreview()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && a.preview == nil {
+		time.Sleep(2 * time.Millisecond)
+		tt.Frame()
+	}
+	if a.preview == nil {
+		t.Fatalf("a preview frame never reached the bitmap: %q", tt.Texts())
 	}
 }

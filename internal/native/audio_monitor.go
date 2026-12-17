@@ -2,12 +2,49 @@ package native
 
 import (
 	"math"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/capture"
 )
+
+// audioMeterFrame is the shortest gap between two frames the level meters ask
+// for. The endpoints report up to twenty levels a second each; a bar 16 pixels
+// tall shows nothing at that rate, while rebuilding and re-presenting the
+// whole window for every sample is what made the recorder page stutter on
+// Windows, where each frame is rasterised in software and uploaded whole.
+// Variable so tests can control the coalescing window.
+var audioMeterFrame = 80 * time.Millisecond
+
+// updateMeter applies fn in a frame at most once per audioMeterFrame across
+// every endpoint: the samples that arrived since the last frame are applied
+// together in the next one.
+func (a *App) updateMeter(fn func()) {
+	now := time.Now()
+	a.meterMu.Lock()
+	a.meterPending = append(a.meterPending, fn)
+	due := now.After(a.meterNext)
+	if due {
+		a.meterNext = now.Add(audioMeterFrame)
+	}
+	a.meterMu.Unlock()
+	if due {
+		a.update(a.flushMeters)
+	}
+}
+
+// flushMeters applies the meter updates queued so far, in one frame.
+func (a *App) flushMeters() {
+	a.meterMu.Lock()
+	fns := a.meterPending
+	a.meterPending = nil
+	a.meterMu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
+}
 
 // audioWaveSamples is how many levels a history keeps: 0.4 s at 20 a second,
 // of which the meter shows the newest peak.
@@ -116,7 +153,7 @@ func (a *App) recordingLevels() func(name string, level float32) {
 	a.micWave.id, a.speakerWave.id = a.microphone.ID, a.speaker.ID
 	micGen, systemGen := a.micWave.gen, a.speakerWave.gen
 	return func(name string, level float32) {
-		a.update(func() {
+		a.updateMeter(func() {
 			m, gen := &a.micWave, micGen
 			if name == "system" {
 				m, gen = &a.speakerWave, systemGen
