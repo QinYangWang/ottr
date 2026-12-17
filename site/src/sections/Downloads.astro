@@ -12,6 +12,7 @@ const platforms = [
   ["windows", "dl_win_ready"],
 ] as const;
 const releases = "https://github.com/QinYangWang/ottr/releases";
+const store = "https://apps.microsoft.com/detail/9n48jqp3pssc";
 ---
 
 <div id="downloads" data-tabs>
@@ -30,6 +31,9 @@ const releases = "https://github.com/QinYangWang/ottr/releases";
         {platforms.map(([id, label]) => (
           <CtaButton href={releases + fallback} label={copy.en[label]} labelKey={label} size="sm" data-platform={id} target="_blank" rel="noopener" hidden />
         ))}
+        {key === "stable" && (
+          <CtaButton href={store} label={copy.en.dl_win_store} labelKey="dl_win_store" size="sm" target="_blank" rel="noopener" />
+        )}
         <CtaButton href={releases + fallback} label={copy.en.dl_view_release} labelKey="dl_view_release" size="sm" data-release-link target="_blank" rel="noopener" />
       </div>
     </section>

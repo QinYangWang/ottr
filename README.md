@@ -71,19 +71,20 @@ Sitting in a cross-language meeting, watching a foreign talk, or capturing a qui
 
 ## Download
 
-Ottr supports **macOS** and **Windows** with built-in auto-updates.
+Ottr supports **macOS** and **Windows** with built-in auto-updates. On Windows, install from GitHub Releases or the Microsoft Store.
 
 | Platform | Requirements | Artifact |
 | --- | --- | --- |
 | **macOS** | macOS 13.0 or later (Apple Silicon or Intel) | `.dmg` / `.tar.gz` |
-| **Windows** | Windows 10/11 (x64) | NSIS `.exe` installer |
+| **Windows** | Windows 10/11 (x64) | NSIS `.exe` installer or [Microsoft Store](https://apps.microsoft.com/detail/9n48jqp3pssc) |
 
-### Install from Releases
+### Install from Releases or Microsoft Store
 
 Download the latest installer from [GitHub Releases](https://github.com/QinYangWang/ottr/releases/latest). After installation, Ottr checks for signed updates automatically.
 
 - **macOS**: Choose `-arm64.dmg` for Apple Silicon or `-amd64.dmg` for Intel (when available). Open the disk image and drag **Ottr** to Applications. If macOS Gatekeeper warns on an unsigned/unnotarized build, allow it in **System Settings › Privacy & Security › Open Anyway**. On Intel, the bundled speech runtime requires AVX2, and the optional local translation runtime requires macOS 13.3 or later.
 - **Windows**: Run the setup `.exe`. If SmartScreen warns on an unsigned build, click **More info › Run anyway**.
+- **Windows (Microsoft Store)**: Open [Ottr Studio on the Microsoft Store](https://apps.microsoft.com/detail/9n48jqp3pssc) and click **Get**. Store installations update automatically through the Microsoft Store.
 
 ## Measured Resource Footprint
 
