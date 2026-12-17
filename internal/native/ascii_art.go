@@ -8,16 +8,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// asciiMode selects which Ottr-themed generative ASCII mosaic to draw.
+// asciiMode selects which Ottr-themed generative mosaic to draw.
 type asciiMode int
 
 const (
-	asciiModeOnboarding asciiMode = iota // vertical showcase card on the left of onboarding
-	asciiModeSubtitles                   // widescreen ambient backdrop behind the live subtitle preview
+	asciiModeOnboarding asciiMode = iota // vertical block-pixel showcase card on the left of onboarding
+	asciiModeSubtitles                   // widescreen ambient ASCII backdrop behind the live subtitle preview
 )
 
-// asciiArtState holds the cached offscreen RGBA bitmap for one animated ASCII
-// mosaic surface so we reuse the allocation across frames at ~20 fps.
+// asciiArtState holds the cached offscreen RGBA bitmap for one animated mosaic
+// surface so we reuse the allocation across frames at ~20 fps.
 type asciiArtState struct {
 	bmp      *ui.Bitmap
 	pix      []byte
@@ -32,6 +32,8 @@ const (
 	asciiGlyphH = 7
 	asciiCellW  = 7  // 5px glyph + 2px horizontal kerning
 	asciiCellH  = 10 // 7px glyph + 3px vertical leading
+
+	pixelCell = 6 // square cell of the onboarding otter: 5px block + 1px seam
 )
 
 // asciiRamp maps normalized field intensity [0,1] to crisp monospace glyphs.
@@ -56,8 +58,18 @@ var asciiGlyphs = map[byte][asciiGlyphH]uint8{
 	'@': {0x0E, 0x11, 0x17, 0x15, 0x17, 0x10, 0x0E},
 }
 
-// drawOttrASCII paints an animated Ottr-themed acoustic mosaic ASCII artwork
-// inside r and requests smooth 20 fps animation frames.
+// artCellSize returns the bitmap size of one mosaic cell for a mode: square
+// blocks for the onboarding otter, monospace tiles for the subtitle backdrop.
+func artCellSize(mode asciiMode) (int, int) {
+	if mode == asciiModeOnboarding {
+		return pixelCell, pixelCell
+	}
+	return asciiCellW, asciiCellH
+}
+
+// drawOttrASCII paints an animated Ottr-themed acoustic mosaic artwork inside
+// r and requests smooth 20 fps animation frames: a block-pixel otter on
+// onboarding, an ASCII sound-wave backdrop behind live subtitles.
 func (s *asciiArtState) drawOttrASCII(p *ui.Painter, r ui.Rect, radius float32, mode asciiMode, dark bool) {
 	if r.W < 16 || r.H < 16 {
 		return
@@ -65,14 +77,18 @@ func (s *asciiArtState) drawOttrASCII(p *ui.Painter, r ui.Rect, radius float32, 
 	p.AnimationFrameRate(20)
 
 	// Target crisp cell size in DIPs.
-	dipCellW := float32(7.0)
-	dipCellH := float32(10.0)
-	if mode == asciiModeSubtitles {
+	dipCellW := float32(asciiCellW)
+	dipCellH := float32(asciiCellH)
+	maxRows := 76
+	if mode == asciiModeOnboarding {
+		dipCellW, dipCellH = pixelCell, pixelCell
+		maxRows = 128
+	} else if mode == asciiModeSubtitles {
 		dipCellW = 8.5
 		dipCellH = 12.0
 	}
 	cols := clampInt(int(r.W/dipCellW), 24, 96)
-	rows := clampInt(int(r.H/dipCellH), 16, 76)
+	rows := clampInt(int(r.H/dipCellH), 16, maxRows)
 
 	now := p.Now()
 	if now.IsZero() {
@@ -89,14 +105,16 @@ func (s *asciiArtState) drawOttrASCII(p *ui.Painter, r ui.Rect, radius float32, 
 	}
 
 	p.Clip(r, radius, func() {
-		src := ui.Rect{W: float32(cols * asciiCellW), H: float32(rows * asciiCellH)}
+		cw, ch := artCellSize(mode)
+		src := ui.Rect{W: float32(cols * cw), H: float32(rows * ch)}
 		p.ImageRegion(s.bmp, src, r, ui.ImageOptions{})
 	})
 }
 
 func (s *asciiArtState) render(cols, rows int, t float64, mode asciiMode, dark bool) {
-	w := cols * asciiCellW
-	h := rows * asciiCellH
+	cw, ch := artCellSize(mode)
+	w := cols * cw
+	h := rows * ch
 	need := w * h * 4
 	if cap(s.pix) < need {
 		s.pix = make([]byte, need)
@@ -120,7 +138,7 @@ func (s *asciiArtState) render(cols, rows int, t float64, mode asciiMode, dark b
 	}
 
 	if mode == asciiModeOnboarding {
-		s.renderOtterASCII(cols, rows, w, h, t)
+		s.renderOtterPixels(cols, rows, w, h, t)
 		img := &image.RGBA{Pix: s.pix, Stride: w * 4, Rect: image.Rect(0, 0, w, h)}
 		if s.bmp != nil && s.cols == cols && s.rows == rows {
 			s.bmp.Update(img)
@@ -303,9 +321,11 @@ func clampByte(v float64) uint8 {
 	return uint8(v)
 }
 
-// renderOtterASCII draws an animated, shaded ASCII portrait of a sea otter
-// floating in rippling water while cradling a glowing cyan Ottr sound orb.
-func (s *asciiArtState) renderOtterASCII(cols, rows, w, h int, t float64) {
+// renderOtterPixels draws an animated, shaded block-pixel portrait of a sea
+// otter floating in rippling water while cradling a glowing cyan Ottr sound
+// orb. Every lit cell is a solid square block with a 1 px dark seam, so the
+// picture reads as pixel art rather than ASCII characters.
+func (s *asciiArtState) renderOtterPixels(cols, rows, w, h int, t float64) {
 	fw, fh := float64(w), float64(h)
 	scale := math.Min(fw, fh)
 	if scale <= 0 {
@@ -321,6 +341,7 @@ func (s *asciiArtState) renderOtterASCII(cols, rows, w, h int, t float64) {
 	}
 	orbPulse := 0.5 + 0.5*math.Sin(t*2.4)
 
+	const block = pixelCell - 1
 	for row := 0; row < rows; row++ {
 		ny := (float64(row) + 0.5) / float64(rows)
 		for col := 0; col < cols; col++ {
@@ -374,7 +395,7 @@ func (s *asciiArtState) renderOtterASCII(cols, rows, w, h int, t float64) {
 				}
 			}
 
-			var ch byte
+			drawn := false
 			var cr, cg, cb uint8
 
 			// Submerge bottom of torso smoothly under the animated waterline.
@@ -384,10 +405,7 @@ func (s *asciiArtState) renderOtterASCII(cols, rows, w, h int, t float64) {
 			case orbD < 0:
 				// Glowing cyan Ottr sound orb held between the otter's paws.
 				rad := clamp01(1.0 - (orbD / -0.076))
-				ch = pickRamp(0.72 + 0.28*(1.0-rad)*orbPulse)
-				if rad < 0.42 {
-					ch = '@'
-				}
+				drawn = true
 				cr = clampByte(75 + 170*(1.0-rad) + 20*orbPulse)
 				cg = clampByte(205 + 50*(1.0-rad))
 				cb = 255
@@ -395,35 +413,33 @@ func (s *asciiArtState) renderOtterASCII(cols, rows, w, h int, t float64) {
 			case pawD < 0 && oy < waterLine+0.02:
 				// Cute little paws with rich espresso-brown fur contrasting the cream chest.
 				shade := clamp01(0.50 - (oy-0.155)*2.4 - (ax-0.148)*1.5)
-				ch = pickRamp(0.45 + 0.40*shade)
+				drawn = true
 				cr, cg, cb = otterFurColor(0.16 + 0.28*shade)
 
 			case inOtter && eyeD < 0:
 				// Glossy dark eyes with bright white glint.
+				drawn = true
 				if eyeGlintD < 0 && eyeScaleY > 0.5 {
-					ch = '@'
 					cr, cg, cb = 248, 250, 255
 				} else {
-					ch = '#'
 					cr, cg, cb = 22, 20, 28
 				}
 
 			case inOtter && noseD < 0:
 				// Classic rounded-triangle dark otter nose with slight sheen on top.
+				drawn = true
 				if oy < -0.105 && ax < 0.025 {
-					ch = '='
 					cr, cg, cb = 92, 72, 64
 				} else {
-					ch = '@'
 					cr, cg, cb = 26, 18, 18
 				}
 
 			case inOtter && mouthIn && mouthL < 0:
-				ch = '~'
+				drawn = true
 				cr, cg, cb = 52, 34, 26
 
 			case whisker:
-				ch = '-'
+				drawn = true
 				cr, cg, cb = 238, 224, 200
 
 			case inOtter:
@@ -449,7 +465,7 @@ func (s *asciiArtState) renderOtterASCII(cols, rows, w, h int, t float64) {
 				orbDist := math.Hypot(px, oy-0.165)
 				orbBounce := math.Exp(-orbDist*orbDist*28.0) * (0.45 + 0.35*orbPulse)
 
-				ch = pickRamp(0.32 + 0.62*tone)
+				drawn = true
 				cr, cg, cb = otterFurColor(tone)
 				if orbBounce > 0.05 {
 					cr = clampByte(float64(cr)*(1-orbBounce*0.4) + 56*orbBounce)
@@ -475,11 +491,7 @@ func (s *asciiArtState) renderOtterASCII(cols, rows, w, h int, t float64) {
 					if energy < 0.14 {
 						continue
 					}
-					if rip > 0.76 && depth < 0.65 {
-						ch = '~'
-					} else {
-						ch = pickRamp(energy * 0.62)
-					}
+					drawn = true
 					// Deep ocean teal -> luminous cyan water crests.
 					cr = clampByte(18 + 46*energy)
 					cg = clampByte(88 + 122*energy)
@@ -493,31 +505,22 @@ func (s *asciiArtState) renderOtterASCII(cols, rows, w, h int, t float64) {
 					if energy < 0.13 {
 						continue
 					}
-					ch = pickRamp(energy * 0.48)
+					drawn = true
 					cr = clampByte(42 + 88*energy)
 					cg = clampByte(72 + 125*energy)
 					cb = clampByte(132 + 110*energy)
 				}
 			}
 
-			if ch == ' ' || ch == 0 {
+			if !drawn {
 				continue
 			}
-			glyph := asciiGlyphs[ch]
-			baseX := col * asciiCellW
-			baseY := row * asciiCellH
-			for gy := 0; gy < asciiGlyphH; gy++ {
-				bits := glyph[gy]
-				if bits == 0 {
-					continue
-				}
-				pyPix := baseY + gy + 1
-				rowOff := pyPix * w * 4
-				for gx := 0; gx < asciiGlyphW; gx++ {
-					if bits&(1<<(asciiGlyphW-1-gx)) == 0 {
-						continue
-					}
-					off := rowOff + (baseX+gx+1)*4
+			baseX := col * pixelCell
+			baseY := row * pixelCell
+			for by := 0; by < block; by++ {
+				rowOff := (baseY+by)*w*4 + baseX*4
+				for bx := 0; bx < block; bx++ {
+					off := rowOff + bx*4
 					s.pix[off] = cr
 					s.pix[off+1] = cg
 					s.pix[off+2] = cb
