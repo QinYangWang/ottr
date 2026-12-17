@@ -531,16 +531,33 @@ func (a *App) mediaCard(t *ui.Theme, m library.Media, width float32, narrow bool
 	})
 	key := fmt.Sprint("media-card-", m.ID)
 	card.OnPointer(func(ev ui.PointerEvent) {
-		if ev.Kind == ui.PointerRelease && ev.Clicks == 2 {
-			kit.Report("open:" + key)()
+		if ev.Kind != ui.PointerRelease {
+			return
 		}
+		now := time.Now()
+		// A click that changes the inspector remakes the view, so the second
+		// click of a double click lands on a fresh node and the platform's
+		// click count can reset to 1. Remember the last release too, so a
+		// double click opens the detail page either way.
+		double := ev.Clicks >= 2 || (a.cardClickID == m.ID && now.Sub(a.cardClickAt) <= 400*time.Millisecond)
+		if double {
+			a.cardClickID, a.cardClickAt = 0, time.Time{}
+			kit.Report("open:" + key)()
+			return
+		}
+		a.cardClickID, a.cardClickAt = m.ID, now
 	})
+	// Read the click once: Clicked consumes the report the button made, and a
+	// second Did("click:...") would find nothing, so a single click in the
+	// grid selected nothing at all (no highlight, no inspector change).
+	open := kit.Did("open:" + key)
+	clicked := kit.Clicked(card, key)
 	switch {
-	case kit.Did("open:" + key):
+	case open:
 		a.openDetail(m.ID)
-	case kit.Clicked(card, key) && narrow:
+	case clicked && narrow:
 		a.openDetail(m.ID)
-	case kit.Did("click:" + key):
+	case clicked:
 		a.inspectID = m.ID
 	}
 	a.mediaMenu(card, m)
