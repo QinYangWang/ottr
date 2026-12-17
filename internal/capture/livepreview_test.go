@@ -1,8 +1,10 @@
 package capture
 
 import (
+	"errors"
 	"image"
 	"testing"
+	"time"
 )
 
 func TestScaleFrameIntoReusesBuffer(t *testing.T) {
@@ -109,5 +111,47 @@ func TestPreviewerActiveLifecycle(t *testing.T) {
 	pv.Stop()
 	if pv.Active() {
 		t.Fatal("previewer should be inactive after Stop")
+	}
+}
+
+// The previewer tells its listener when a picture lands and when its stream
+// fails, so a window can redraw on that instead of polling for frames.
+func TestPreviewerNotifiesOnChange(t *testing.T) {
+	backend := &fakeBackend{
+		sources: []Source{{ID: "screen", Kind: "screen"}},
+		frames:  -1,
+		width:   64,
+		height:  48,
+	}
+	pv := NewPreviewer(backend)
+	got := make(chan struct{}, 4)
+	pv.SetOnChange(func() {
+		select {
+		case got <- struct{}{}:
+		default:
+		}
+	})
+	pv.Show("screen")
+	select {
+	case <-got:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no change notification when a picture landed")
+	}
+	pv.Stop()
+
+	bad := &fakeBackend{sources: []Source{{ID: "screen", Kind: "screen"}}, err: errors.New("no screen")}
+	pv2 := NewPreviewer(bad)
+	notified := make(chan struct{}, 1)
+	pv2.SetOnChange(func() {
+		select {
+		case notified <- struct{}{}:
+		default:
+		}
+	})
+	pv2.Show("screen")
+	select {
+	case <-notified:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no change notification when the stream failed")
 	}
 }
