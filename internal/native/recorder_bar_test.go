@@ -704,3 +704,44 @@ func TestLiveTextRevealsItsNewTail(t *testing.T) {
 		t.Fatalf("the final line is not shown whole: %q", tt.Texts())
 	}
 }
+
+// Level samples from both endpoints and the recording are applied together
+// in one frame, at most once per audioMeterFrame: the meters used to rebuild
+// the window for every sample (forty frames a second on the record page).
+func TestAudioMetersCoalesceTheirFrames(t *testing.T) {
+	old := audioMeterFrame
+	audioMeterFrame = time.Hour
+	defer func() { audioMeterFrame = old }()
+	a := recorderBarApp(t)
+	a.recording = true
+	a.startedAt = time.Now()
+	levels := a.recordingLevels()
+	tt := ui.NewTester(rooted(func() {
+		a.drain()
+		a.frame(a.applyTheme())
+	}), WideWidth, WideHeight)
+	tt.Frame()
+	levels("mic", 0.5)
+	levels("system", 0.25)
+	tt.Frame()
+	if len(a.meterPending) != 0 {
+		t.Fatalf("a frame did not apply the queued meter levels: %d left", len(a.meterPending))
+	}
+	if n := len(a.micWave.levels); n == 0 || a.micWave.levels[n-1] != 0.5 {
+		t.Fatalf("microphone level = %v, want 0.5", a.micWave.levels)
+	}
+	if n := len(a.speakerWave.levels); n == 0 || a.speakerWave.levels[n-1] != 0.25 {
+		t.Fatalf("system level = %v, want 0.25", a.speakerWave.levels)
+	}
+
+	// Inside the interval a sample waits for the next frame instead of asking
+	// for one of its own.
+	levels("mic", 0.75)
+	tt.Frame()
+	if len(a.meterPending) != 1 {
+		t.Fatalf("a sample inside the interval queued %d updates, want it waiting in one", len(a.meterPending))
+	}
+	if n := len(a.micWave.levels); a.micWave.levels[n-1] != 0.5 {
+		t.Fatalf("a sample inside the interval already redrew the meter: %v", a.micWave.levels)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"runtime"
 	"sync"
 	"time"
 
@@ -23,18 +24,19 @@ const (
 // each other: a source that changes faster than the preview only makes the
 // preview skip frames.
 type preview struct {
-	mu     sync.Mutex
-	raw    Frame       // the newest frame, nil before the first
-	img    *image.RGBA // the newest picture, scaled; never changed once set
-	err    error
-	closed bool
-	stop   chan struct{}
-	fresh  chan struct{}      // one wake-up for the encoder, coalesced
-	cancel context.CancelFunc // ends the stream feeding it, when there is one
+	mu      sync.Mutex
+	raw     Frame       // the newest frame, nil before the first
+	img     *image.RGBA // the newest picture, scaled; never changed once set
+	err     error
+	closed  bool
+	stop    chan struct{}
+	fresh   chan struct{}      // one wake-up for the encoder, coalesced
+	cancel  context.CancelFunc // ends the stream feeding it, when there is one
+	onFrame func()             // called after a new picture lands, nil for none
 }
 
-func newPreview() *preview {
-	p := &preview{stop: make(chan struct{}), fresh: make(chan struct{}, 1)}
+func newPreview(onFrame func()) *preview {
+	p := &preview{stop: make(chan struct{}), fresh: make(chan struct{}, 1), onFrame: onFrame}
 	go p.encodeLoop()
 	return p
 }
@@ -88,14 +90,18 @@ func (p *preview) encodeLoop() {
 			continue
 		}
 		last = time.Now()
-		img := scaleFrameInto(bufs[slot], f, previewWidth)
+		img := scaleFrameParallel(bufs[slot], f, previewWidth)
 		bufs[slot] = img
 		slot ^= 1
 		p.mu.Lock()
-		if !p.closed {
+		newImage := !p.closed
+		if newImage {
 			p.img = img
 		}
 		p.mu.Unlock()
+		if newImage && p.onFrame != nil {
+			p.onFrame()
+		}
 	}
 }
 
@@ -140,17 +146,37 @@ func (p *preview) own(cancel context.CancelFunc) {
 type Previewer struct {
 	backend Backend
 
-	mu      sync.Mutex
-	source  string
-	cancel  context.CancelFunc
-	preview *preview
-	err     error
+	mu       sync.Mutex
+	source   string
+	cancel   context.CancelFunc
+	preview  *preview
+	err      error
+	onChange func() // called when a new picture lands or the stream fails
 }
 
 // NewPreviewer creates a previewer over one capture backend. Nothing runs
 // until Show.
 func NewPreviewer(backend Backend) *Previewer {
 	return &Previewer{backend: backend}
+}
+
+// SetOnChange registers fn to run, off the UI thread, whenever a new picture
+// lands or the stream fails: a window showing the preview can redraw on that
+// instead of polling for a frame it may not get.
+func (p *Previewer) SetOnChange(fn func()) {
+	p.mu.Lock()
+	p.onChange = fn
+	p.mu.Unlock()
+}
+
+// notify runs the change callback, if one is set.
+func (p *Previewer) notify() {
+	p.mu.Lock()
+	fn := p.onChange
+	p.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 // Show draws the source given from now on, in the background: the caller gets
@@ -164,7 +190,7 @@ func (p *Previewer) Show(sourceID string) {
 	p.stopLocked()
 	p.source = sourceID
 	ctx, cancel := context.WithCancel(context.Background())
-	pv := newPreview()
+	pv := newPreview(p.notify)
 	p.cancel, p.preview, p.err = cancel, pv, nil
 	p.mu.Unlock()
 
@@ -194,12 +220,14 @@ func (p *Previewer) run(ctx context.Context, sourceID string, pv *preview) {
 
 func (p *Previewer) fail(sourceID string, err error) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	// A newer Show may have won while this one failed: keep only the newest.
 	if p.source != sourceID {
+		p.mu.Unlock()
 		return
 	}
 	p.err = err
+	p.mu.Unlock()
+	p.notify()
 }
 
 // Frame returns the latest picture, or nil before the first one. It is a new
@@ -311,6 +339,36 @@ func scaleFrameInto(dst *image.RGBA, f Frame, maxWidth int) *image.RGBA {
 	return dst
 }
 
+// scaleFrameParallel is scaleFrameInto splitting the rows across the cores:
+// the preview scales a whole display frame every time one arrives, and on a
+// 4K screen the box filter in one goroutine is a long slice of a core.
+func scaleFrameParallel(dst *image.RGBA, f Frame, maxWidth int) *image.RGBA {
+	if f.Width <= maxWidth || f.Height <= 0 {
+		return scaleFrameInto(dst, f, maxWidth)
+	}
+	dh := max(1, f.Height*maxWidth/f.Width)
+	if dst == nil || dst.Rect.Dx() != maxWidth || dst.Rect.Dy() != dh {
+		dst = image.NewRGBA(image.Rect(0, 0, maxWidth, dh))
+	}
+	workers := min(max(runtime.GOMAXPROCS(0), 1), 8)
+	if workers < 2 || dh < 64 {
+		shrinkBGRA(dst, f)
+		return dst
+	}
+	var wg sync.WaitGroup
+	band := (dh + workers - 1) / workers
+	for y0 := 0; y0 < dh; y0 += band {
+		y1 := min(y0+band, dh)
+		wg.Add(1)
+		go func(y0, y1 int) {
+			defer wg.Done()
+			shrinkBGRARows(dst.Pix, dst.Stride, dst.Rect.Dx(), dh, y0, y1, f.Data, f.Width*4, f.Width, f.Height, true)
+		}(y0, y1)
+	}
+	wg.Wait()
+	return dst
+}
+
 func copyBGRAToRGBA(dst *image.RGBA, f Frame) {
 	for i := 0; i+3 < len(f.Data) && i+3 < len(dst.Pix); i += 4 {
 		dst.Pix[i] = f.Data[i+2]
@@ -341,7 +399,13 @@ func shrinkBGRAToBGRA(dst []byte, dw, dh int, src []byte, sw, sh, srcStride int)
 }
 
 func shrinkBGRAKernel(dst []byte, dstStride, dw, dh int, src []byte, srcStride, sw, sh int, swapRB bool) {
-	for y := 0; y < dh; y++ {
+	shrinkBGRARows(dst, dstStride, dw, dh, 0, dh, src, srcStride, sw, sh, swapRB)
+}
+
+// shrinkBGRARows is rows [row0, row1) of shrinkBGRAKernel: the rows of a dh
+// tall destination picture.
+func shrinkBGRARows(dst []byte, dstStride, dw, dh, row0, row1 int, src []byte, srcStride, sw, sh int, swapRB bool) {
+	for y := row0; y < row1; y++ {
 		y0 := y * sh / dh
 		y1 := (y + 1) * sh / dh
 		if y1 <= y0 {

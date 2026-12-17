@@ -197,7 +197,7 @@ func TestPreviewScalesFrames(t *testing.T) {
 	if r := img.Pix[0]; r < 0x2c || r > 0x34 {
 		t.Errorf("red is %#x, want about 0x30: the channels are swapped", r)
 	}
-	p := newPreview()
+	p := newPreview(nil)
 	defer p.close()
 	p.offer(f)
 	deadline := time.Now().Add(2 * time.Second)

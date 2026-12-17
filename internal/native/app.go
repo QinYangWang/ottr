@@ -230,8 +230,15 @@ type App struct {
 	preview           *ui.Bitmap
 	previewW          int
 	previewH          int
-	previewAt         time.Time
 	previewImg        *image.RGBA // the picture preview shows, to skip one shown already
+
+	// The level meters' samples arrive off the UI thread up to twenty times
+	// a second per endpoint; they are applied together in one frame, at most
+	// once per audioMeterFrame, so the record page is not rebuilt and its
+	// whole window re-presented for every sample.
+	meterMu      sync.Mutex
+	meterPending []func()
+	meterNext    time.Time
 
 	// Playback belongs to the selected media and is closed before switching.
 	playback    playback
@@ -424,6 +431,7 @@ func View(a *App) *ui.Content {
 // Begin loads what the window shows.
 func (a *App) Begin(win *mygo.Window) {
 	a.win = win
+	a.wirePreview()
 	if win != nil {
 		// The system can end full screen itself (a gesture, another app):
 		// the page comes back with it.
@@ -529,6 +537,35 @@ func (a *App) syncPreview() {
 // showPreview draws the source chosen when New Recording is visible.
 func (a *App) showPreview() {
 	a.syncPreview()
+}
+
+// wirePreview makes the previewer ask for a frame whenever a new picture
+// lands or its stream fails, off the UI thread.
+func (a *App) wirePreview() {
+	if a.Preview == nil {
+		return
+	}
+	a.Preview.SetOnChange(func() {
+		a.update(func() { a.refreshPreview() })
+	})
+}
+
+// refreshPreview picks up the preview's newest frame or error, logging a
+// change of error. It is called when the previewer reports a change and while
+// a frame is made, and does nothing when nothing changed.
+func (a *App) refreshPreview() {
+	if a.Preview == nil {
+		return
+	}
+	prevErr := a.previewErr
+	a.previewErr = ""
+	if err := a.Preview.Err(); err != nil {
+		a.previewErr = err.Error()
+		if a.previewErr != prevErr {
+			a.logEvent("error", "preview: "+a.previewErr)
+		}
+	}
+	a.grabPreview()
 }
 
 // Window sizes and the breakpoints of the layout (docs/design/README.md).
@@ -791,18 +828,12 @@ func (a *App) mirror() {
 	}
 	if !a.recording {
 		// The source is live only while New Recording is visible; other pages
-		// and a minimized window schedule no periodic redraws.
+		// and a minimized window schedule no periodic redraws. The preview
+		// asks for a frame when a picture lands (wirePreview), so no poll is
+		// needed here: the window used to rebuild five times a second even
+		// while the preview stood still.
 		if a.Preview != nil && a.previewVisible() {
-			prevErr := a.previewErr
-			a.previewErr = ""
-			if err := a.Preview.Err(); err != nil {
-				a.previewErr = err.Error()
-				if a.previewErr != prevErr {
-					a.logEvent("error", "preview: "+a.previewErr)
-				}
-			}
-			a.grabPreview()
-			a.after(200 * time.Millisecond)
+			a.refreshPreview()
 		}
 		return
 	}
