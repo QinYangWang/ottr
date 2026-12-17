@@ -16,7 +16,7 @@ import (
 	"ottr/internal/native/kit"
 )
 
-func recorderBarApp(t *testing.T) *App {
+func recorderBarApp(t testing.TB) *App {
 	t.Helper()
 	a, _ := newTestApp(t)
 	a.sources = []capture.Source{

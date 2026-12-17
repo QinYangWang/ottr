@@ -15,14 +15,17 @@ import (
 // tall shows nothing at that rate, while rebuilding and re-presenting the
 // whole window for every sample is what made the recorder page stutter on
 // Windows, where each frame is rasterised in software and uploaded whole.
-// Variable so tests can control the coalescing window.
-var audioMeterFrame = 80 * time.Millisecond
+// Variables so tests can control the coalescing window and step its clock.
+var (
+	audioMeterFrame = 80 * time.Millisecond
+	meterNow        = time.Now
+)
 
 // updateMeter applies fn in a frame at most once per audioMeterFrame across
 // every endpoint: the samples that arrived since the last frame are applied
 // together in the next one.
 func (a *App) updateMeter(fn func()) {
-	now := time.Now()
+	now := meterNow()
 	a.meterMu.Lock()
 	a.meterPending = append(a.meterPending, fn)
 	due := now.After(a.meterNext)
