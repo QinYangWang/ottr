@@ -79,6 +79,31 @@ go run ./cmd/perfprobe -seconds 60 -w 3840 -h 2160 -live
 It never touches the screen or a capture device, so it runs on a machine in use.
 Compare its `[perf]` lines between commits on the same machine.
 
+## Preview on the GPU
+
+The New Recording preview and the recording's embedded preview present their
+frames into a MyGo `native.Texture` instead of copying them into Go memory:
+
+- **macOS**: ScreenCaptureKit's `CVPixelBuffer` gives its `IOSurface`, which
+  `native.Texture.Present` hands to the Metal renderer, which wraps it as a
+  texture with no copy.
+- **Windows**: WGC/encoder D3D11 textures are copied on their device into a
+  BGRA8 NT shared texture with a keyed mutex (`ottr_wgc_share_preview`), which
+  `native.Texture.PresentDXGI` attaches to the D3D11 renderer by handle, again
+  with no CPU copy.
+- The stage draws `ui.Image(texture)` as any other image (clipped, scaled and
+  covered by the tag on the GPU); a new frame invalidates that image node only
+  and does not rebuild the view tree, which is what the counted-work gates
+  above protect. The CPU readback path (`Previewer.Frame`, `Recorder.Preview`)
+  remains the fallback when a backend has no texture stream (Linux/CPU-only),
+  when a stream fails to open, or in tests with a fake backend.
+- Windows' DXGI texture is presented with a nil RGBA readback: the preview is
+  GPU-only there (the D3D11 renderer, including WARP, handles shared textures);
+  the macOS CPU renderer reads the IOSurface if `MYGO_GPU=0`.
+- `scripts/e2e-macos.sh` exercises the real macOS texture path end to end.
+  There is no CI GPU capture: `internal/capture` covers the texture-stream
+  choice and CPU fallback with fake backends.
+
 ## 3. Opt-in desktop check
 
 `scripts/e2e-macos.sh` (macOS, needs a window server and Screen Recording

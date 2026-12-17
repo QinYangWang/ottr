@@ -31,6 +31,11 @@ void *ottr_sck_open(const char *id, int cursor, int max_fps,
 
 void ottr_sck_close(void *stream);
 
+/* ottr_sck_iosurface_from_pixel_buffer returns a retained IOSurfaceRef of a
+ * CVPixelBufferRef's backing surface, or NULL when it has none. The caller
+ * takes the reference; mygo's native.Texture.Present consumes one. */
+void *ottr_sck_iosurface_from_pixel_buffer(void *cv_pixel_buffer);
+
 /* ottr_sck_snapshot grabs a single downscaled RGBA thumbnail via
  * SCScreenshotManager (macOS 14+) without opening an SCStream. Caller frees
  * *out_rgba with free(). */
