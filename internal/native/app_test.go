@@ -32,7 +32,7 @@ import (
 
 // newTestApp builds an app over a real database, with one transcribed media
 // file in it.
-func newTestApp(t *testing.T) (*App, int64) {
+func newTestApp(t testing.TB) (*App, int64) {
 	t.Helper()
 	a, id, _ := newTestAppDB(t)
 	return a, id
@@ -40,7 +40,7 @@ func newTestApp(t *testing.T) (*App, int64) {
 
 // newTestAppDB is newTestApp with the database, for tests that set up a state
 // no service call reaches.
-func newTestAppDB(t *testing.T) (*App, int64, *sql.DB) {
+func newTestAppDB(t testing.TB) (*App, int64, *sql.DB) {
 	t.Helper()
 	db, err := storage.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
