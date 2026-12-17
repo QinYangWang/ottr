@@ -121,8 +121,8 @@ var (
 	// video-01: a recording, Record, and the Recordings filter.
 	iconCircleDot = outline("video-01")
 	iconVideo     = outline("video-01")
-	// graduation-cap: Practice, as the rail draws it.
-	iconPractice = outline("graduation-cap")
+	// message-01: Practice in the sidebar.
+	iconMessage = outline("message-01")
 	// share-08: exporting a media.
 	iconShare = outline("share-08")
 	// translate: translation.

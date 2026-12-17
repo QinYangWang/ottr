@@ -35,7 +35,7 @@ func (a *App) navModes(t *ui.Theme) {
 	if a.navMode(t, iconCaptions, "Live Subtitles", "", free && a.subtitlesOpen, false) {
 		a.showSubtitles()
 	}
-	if a.navMode(t, iconPractice, "Practice", "", free && a.voiceMode == modePractice, false) {
+	if a.navMode(t, iconMessage, "Practice", "", free && a.voiceMode == modePractice, false) {
 		a.showVoiceMode(modePractice)
 	}
 	if a.navMode(t, iconMic, "Virtual Mic", "", free && a.voiceMode == modeVirtualMic, false) {
