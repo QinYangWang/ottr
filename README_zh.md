@@ -71,17 +71,18 @@
 
 ## 下载安装
 
-Ottr 支持 **macOS** 与 **Windows**，并内置自动更新。
+Ottr 支持 **macOS** 与 **Windows**，并内置自动更新。Windows 可从 GitHub Releases 或 Microsoft Store 安装。
 
 | 平台 | 系统要求 | 安装包 |
 | --- | --- | --- |
 | **macOS** | macOS 13.0 及以上（Apple Silicon 或 Intel） | `.dmg` / `.tar.gz` |
-| **Windows** | Windows 10/11（x64） | NSIS `.exe` 安装程序 |
+| **Windows** | Windows 10/11（x64） | NSIS `.exe` 安装程序或 [Microsoft Store](https://apps.microsoft.com/detail/9n48jqp3pssc) |
 
-前往 [GitHub Releases](https://github.com/QinYangWang/ottr/releases/latest) 下载对应平台安装包：
+前往 [GitHub Releases](https://github.com/QinYangWang/ottr/releases/latest) 或 Microsoft Store 下载安装：
 
 - **macOS**：Apple Silicon 请选择 `-arm64.dmg`，Intel 请选择 `-amd64.dmg`（如有提供）。打开磁盘镜像并将 **Ottr** 拖入 Applications。若尚未配置 Apple 公证签名，首次打开请在「系统设置 › 隐私与安全性」点击 **仍要打开**。在 Intel Mac 上，内置语音识别运行时需要 AVX2，可选的本地翻译运行时需要 macOS 13.3 或更高版本。
 - **Windows**：运行 `.exe` 安装程序。若 SmartScreen 弹出提示，点击 **更多信息 › 仍要运行**。
+- **Windows（Microsoft Store）**：打开 [Microsoft Store 上的 Ottr Studio](https://apps.microsoft.com/detail/9n48jqp3pssc) 并点击 **获取**。商店安装版本会通过 Microsoft Store 自动更新。
 
 ## 隐私说明
 
