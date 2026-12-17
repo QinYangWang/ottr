@@ -539,7 +539,7 @@ func (a *App) mediaCard(t *ui.Theme, m library.Media, width float32, narrow bool
 		// click of a double click lands on a fresh node and the platform's
 		// click count can reset to 1. Remember the last release too, so a
 		// double click opens the detail page either way.
-		double := ev.Clicks >= 2 || (a.cardClickID == m.ID && now.Sub(a.cardClickAt) <= 400*time.Millisecond)
+		double := ev.Clicks >= 2 || (a.cardClickID == m.ID && now.Sub(a.cardClickAt) <= 500*time.Millisecond)
 		if double {
 			a.cardClickID, a.cardClickAt = 0, time.Time{}
 			kit.Report("open:" + key)()
