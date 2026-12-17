@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"ottr/internal/asr"
 	"ottr/internal/capture"
 )
 
@@ -545,10 +546,11 @@ func TestLiveCaptionsFollowGrowingLine(t *testing.T) {
 	a.late = append(a.late, liveLine{at: 21000, utterance: 21, text: "partial"})
 	tt := ui.NewTester(rooted(func() { a.liveTranscript(a.applyTheme()) }), 340, 320)
 	tt.Frame()
-	tt.Frame()
+	tt.Advance(400 * time.Millisecond) // the open line finishes revealing
 	before := a.liveScroll().MaxY()
 	a.late[len(a.late)-1].text = "partial sentence that keeps growing and wraps onto more lines so the content becomes taller than the view"
 	tt.Frame()
+	tt.Advance(700 * time.Millisecond)
 	if a.liveScroll().MaxY() <= before {
 		t.Fatalf("the growing line did not make the content taller: %v -> %v", before, a.liveScroll().MaxY())
 	}
@@ -556,8 +558,9 @@ func TestLiveCaptionsFollowGrowingLine(t *testing.T) {
 		t.Fatalf("a growing line left the newest words below the fold: Y=%v MaxY=%v", a.liveScroll().Y(), a.liveScroll().MaxY())
 	}
 
-	a.liveTrans = map[int64]liveTranslation{21: {text: a.late[len(a.late)-1].text, translated: "翻译"}}
+	a.liveTrans = map[int64]liveTranslation{21: {text: a.late[len(a.late)-1].text, translated: "这是一段会逐渐显示出来的翻译文本"}}
 	tt.Frame()
+	tt.Advance(700 * time.Millisecond)
 	if a.liveScroll().Y() < a.liveScroll().MaxY()-1 {
 		t.Fatalf("a translation on the open line pushed the view off the end: Y=%v MaxY=%v", a.liveScroll().Y(), a.liveScroll().MaxY())
 	}
@@ -570,6 +573,7 @@ func TestLiveCaptionsFollowGrowingLine(t *testing.T) {
 	}
 	a.late[len(a.late)-1].text += " and even more words arriving while the user reads back"
 	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 	if a.liveScroll().Y() > 1 {
 		t.Fatalf("a growing line moved a detached view to Y=%v", a.liveScroll().Y())
 	}
@@ -631,5 +635,52 @@ func TestWordmarkDotTurnsRedWhileRecording(t *testing.T) {
 	tt.Frame()
 	if blue, red := dot(); red == 0 || blue != 0 {
 		t.Fatalf("while recording the dot is not red: blue=%d red=%d", blue, red)
+	}
+}
+
+// A partial revision types out its new tail across a few frames instead of
+// appearing all at once, a draft translation does the same, and the final line
+// is shown whole at once.
+func TestLiveTextRevealsItsNewTail(t *testing.T) {
+	a := recorderBarApp(t)
+	a.recording = true
+	a.startedAt = time.Now()
+	a.captionsOpen = true
+	tt := ui.NewTester(rooted(func() { a.liveTranscript(a.applyTheme()) }), 340, 320)
+	tt.Frame()
+	a.reviseLive(asr.LiveSubtitle{Utterance: 1, Text: "どうして何かあった?"})
+	tt.Frame()
+	if tt.HasText("どうして何かあった?") {
+		t.Fatal("the partial appeared all at once")
+	}
+	tt.Advance(400 * time.Millisecond)
+	if !tt.HasText("どうして何かあった?") {
+		t.Fatalf("the partial did not finish revealing: %q", tt.Texts())
+	}
+
+	a.reviseLive(asr.LiveSubtitle{Utterance: 1, Text: "どうして何かあった? 私たちには言えない。"})
+	tt.Frame()
+	if tt.HasText("どうして何かあった? 私たちには言えない。") {
+		t.Fatal("the longer revision appeared all at once")
+	}
+	tt.Advance(600 * time.Millisecond)
+	if !tt.HasText("どうして何かあった? 私たちには言えない。") {
+		t.Fatalf("the longer revision did not finish revealing: %q", tt.Texts())
+	}
+
+	a.liveTrans = map[int64]liveTranslation{1: {text: a.late[0].text, translated: "为什么？我们没法说。"}}
+	tt.Frame()
+	if tt.HasText("为什么？我们没法说。") {
+		t.Fatal("the draft translation appeared all at once")
+	}
+	tt.Advance(400 * time.Millisecond)
+	if !tt.HasText("为什么？我们没法说。") {
+		t.Fatalf("the draft translation did not finish revealing: %q", tt.Texts())
+	}
+
+	a.reviseLive(asr.LiveSubtitle{Utterance: 1, Text: "どうして何かあった? 私たちには言えない。それとも私たちが原因?", Final: true})
+	tt.Frame()
+	if !tt.HasText("どうして何かあった? 私たちには言えない。それとも私たちが原因?") {
+		t.Fatalf("the final line is not shown whole: %q", tt.Texts())
 	}
 }

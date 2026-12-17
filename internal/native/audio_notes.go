@@ -94,6 +94,7 @@ func (a *App) startAudioOnlyRecording() {
 			a.audioRecording = true
 			a.startedAt = st.StartedAt
 			a.late = nil
+			a.clearLiveReveals()
 			a.liveFollowDetached = false
 			a.liveScroll().ScrollTo(0, 0)
 			a.resetLiveTranslation()
@@ -183,15 +184,16 @@ func (a *App) audioNotesLeft(t *ui.Theme) {
 					})
 				}
 				ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+					shown := a.liveShownText(line)
 					if !line.final {
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-							ui.Text(line.text).Style(s.FontSize(14), s.LineHeight(1.6), s.TextColor(p.Label2))
+							ui.Text(shown).Style(s.FontSize(14), s.LineHeight(1.6), s.TextColor(p.Label2))
 							ui.Box().Style(s.Width(2), s.Height(15), s.Margin(0, 0, 0, 3), s.Radius(1), s.Background(p.Accent))
 						})
 					} else {
-						ui.Text(line.text).Style(s.FontSize(14), s.LineHeight(1.6), s.TextColor(p.Label))
+						ui.Text(shown).Style(s.FontSize(14), s.LineHeight(1.6), s.TextColor(p.Label))
 					}
-					if tr := a.liveTrans[line.utterance].translated; tr != "" {
+					if tr := a.liveShownTranslated(line); tr != "" {
 						ui.Text(tr).Style(s.FontSize(13), s.LineHeight(1.5), s.TextColor(p.Label2))
 					}
 				})

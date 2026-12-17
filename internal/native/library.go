@@ -250,7 +250,7 @@ func (a *App) recordingRow(t *ui.Theme) {
 			mono(ui.Text(fmtClock(a.recordingElapsed().Milliseconds())+" · "+a.sourceName())).
 				Style(style.FontSize(12), style.TextColor(p.RedInk), style.SingleLine(true))
 			if n := len(a.late); n > 0 {
-				ui.Text(a.late[n-1].text).Style(style.FontSize(12), style.TextColor(p.Label2), style.SingleLine(true))
+				ui.Text(a.liveShownText(a.late[n-1])).Style(style.FontSize(12), style.TextColor(p.Label2), style.SingleLine(true))
 			}
 		})
 	})
@@ -1084,6 +1084,7 @@ func (a *App) startRecording() {
 			st := a.Rec.State()
 			a.recording, a.startedAt = st.Recording, st.StartedAt
 			a.late, a.preview = nil, nil
+			a.clearLiveReveals()
 			a.liveFollowDetached = false
 			a.liveScroll().ScrollTo(0, 0)
 			a.resetLiveTranslation()
@@ -1104,6 +1105,7 @@ func (a *App) stopRecording(discard bool) {
 			a.busy = false
 			lines := a.late
 			a.recording, a.audioRecording, a.late, a.preview = false, false, nil, nil
+			a.clearLiveReveals()
 			a.previewImg, a.previewW, a.previewH = nil, 0, 0
 			a.closeLivePopout(true)
 			a.stopAudioMonitors() // the monitors take the histories back
