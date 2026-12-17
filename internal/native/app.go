@@ -139,6 +139,8 @@ type App struct {
 	// of the library, which is the home page.
 	recorderOpen    bool
 	libraryGridView bool
+	cardClickID     int64
+	cardClickAt     time.Time
 	inspectID       int64 // media selected in the library's right-hand inspector
 	// captionsOpen shows the recorder's live captions panel beside the
 	// picture; the captions button in the recorder bar flips it.
@@ -1080,6 +1082,7 @@ func (a *App) openDetail(id int64) {
 func (a *App) forget() {
 	a.closePlayback()
 	a.sel = 0
+	a.cardClickID, a.cardClickAt = 0, time.Time{}
 	a.editKey, a.editText, a.editFocused = "", "", false
 	a.poster, a.posterID = nil, 0
 	a.waveID, a.wavePeaks, a.waveLoading, a.lastWaveActiveSeg = 0, nil, false, 0
