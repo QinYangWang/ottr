@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -26,14 +27,152 @@ const liveBottomEpsilon float32 = 8
 // stutter; the newest few minutes stay reachable by scrolling up.
 const liveRenderMax = 200
 
+// liveReveal paces the tail of a live line that just arrived, so the text
+// grows continuously instead of jumping a clause at a time with each partial
+// revision. from and to are rune counts into target; the stretch between them
+// plays out over win starting at start (the frame clock the view runs on).
+type liveReveal struct {
+	target string
+	from   int
+	to     int
+	start  time.Time
+	win    time.Duration
+}
+
+func (r *liveReveal) shownAt(now time.Time) int {
+	if r.to <= r.from || r.win <= 0 {
+		return r.to
+	}
+	el := now.Sub(r.start)
+	if el <= 0 {
+		return r.from
+	}
+	if el >= r.win {
+		return r.to
+	}
+	return r.from + int(math.Round(float64(el)/float64(r.win)*float64(r.to-r.from)))
+}
+
+// The reveal pace: about 25 ms per newly arrived rune, so a word or short
+// clause types out over a fraction of a second and a longer revision still
+// completes inside the gap before the next partial.
+const (
+	liveRevealTick    = 60 * time.Millisecond
+	liveRevealPerRune = 25 * time.Millisecond
+	liveRevealMin     = 120 * time.Millisecond
+	liveRevealMax     = 600 * time.Millisecond
+)
+
+func liveRevealWindow(newRunes int) time.Duration {
+	if newRunes <= 0 {
+		return 0
+	}
+	return min(max(time.Duration(newRunes)*liveRevealPerRune, liveRevealMin), liveRevealMax)
+}
+
+func commonPrefixRunes(a, b string) int {
+	ar, br := []rune(a), []rune(b)
+	n := min(len(ar), len(br))
+	i := 0
+	for i < n && ar[i] == br[i] {
+		i++
+	}
+	return i
+}
+
+func firstRunes(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	rs := []rune(s)
+	if n >= len(rs) {
+		return s
+	}
+	return string(rs[:n])
+}
+
+// currentWindow returns the view context being made, or nil outside a window
+// (tests call the caption helpers directly).
+func currentWindow() (c *ui.Context, ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	return ui.Current(), true
+}
+
+// revealText returns the part of target visible now, revealing newly arrived
+// runes across liveRevealWindow and booking the next animation frame while
+// anything is still arriving. It runs while the view is made, so it uses the
+// frame clock; outside a window it shows the text whole.
+func (a *App) revealText(m map[int64]*liveReveal, utterance int64, target string) string {
+	if target == "" {
+		return ""
+	}
+	c, ok := currentWindow()
+	if !ok {
+		return target
+	}
+	now := c.Now()
+	r := m[utterance]
+	if r == nil || r.target != target {
+		from := 0
+		if r != nil {
+			from = min(r.shownAt(now), utf8.RuneCountInString(target))
+		}
+		total := utf8.RuneCountInString(target)
+		if from > total {
+			from = total
+		}
+		r = &liveReveal{target: target, from: from, to: total, start: now, win: liveRevealWindow(total - from)}
+		m[utterance] = r
+	}
+	shown := r.shownAt(now)
+	if shown < r.to {
+		a.after(liveRevealTick)
+	}
+	return firstRunes(target, shown)
+}
+
+// liveShownText is the text of a live line as the view shows it now: final
+// lines whole, the open line as far as it has revealed.
+func (a *App) liveShownText(line liveLine) string {
+	if line.final || line.text == "" {
+		return line.text
+	}
+	if a.liveReveals == nil {
+		a.liveReveals = map[int64]*liveReveal{}
+	}
+	return a.revealText(a.liveReveals, line.utterance, line.text)
+}
+
+// liveShownTranslated is the translation of a live line as shown now: final
+// lines whole, the open line's draft as far as it has revealed.
+func (a *App) liveShownTranslated(line liveLine) string {
+	tr := a.liveTrans[line.utterance].translated
+	if tr == "" || line.final {
+		return tr
+	}
+	if a.liveTransReveals == nil {
+		a.liveTransReveals = map[int64]*liveReveal{}
+	}
+	return a.revealText(a.liveTransReveals, line.utterance, tr)
+}
+
+// clearLiveReveals drops the reveal state of the previous session's lines.
+func (a *App) clearLiveReveals() {
+	a.liveReveals, a.liveTransReveals = nil, nil
+}
+
 // liveFollowSig is what changes the height of the live captions while no line
-// is added: the growing text of the open line and its arriving translation.
+// is added: the revealed text of the open line and its arriving translation.
 func (a *App) liveFollowSig() string {
 	if len(a.late) == 0 {
 		return "0"
 	}
 	last := a.late[len(a.late)-1]
-	return fmt.Sprintf("%d|%s|%t|%s", len(a.late), last.text, last.final, a.liveTrans[last.utterance].translated)
+	return fmt.Sprintf("%d|%s|%t|%s", len(a.late), a.liveShownText(last), last.final, a.liveShownTranslated(last))
 }
 
 // liveFollow keeps the live captions scrolled to their newest content while
@@ -101,7 +240,7 @@ func (a *App) liveTranscriptLines(t *ui.Theme) {
 						continue
 					}
 					shown++
-					a.liveLineRow(t, line, a.liveTrans[line.utterance].translated)
+					a.liveLineRow(t, line)
 				}
 				switch {
 				case len(a.late) == 0 && a.liveOff:
@@ -141,18 +280,20 @@ func (a *App) liveTranscriptLines(t *ui.Theme) {
 // liveLineRow is one line of the live captions, set like a saved transcript
 // line: a meta line with its time, then the text, the provisional one in the
 // secondary colour with a blue caret.
-func (a *App) liveLineRow(t *ui.Theme, line liveLine, translated string) {
+func (a *App) liveLineRow(t *ui.Theme, line liveLine) {
 	p := pal(t)
+	text := a.liveShownText(line)
+	translated := a.liveShownTranslated(line)
 	ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.MinHeight(20)).Children(func() {
 			ui.Text(fmtDuration(line.at)).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.Label3))
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.End), s.Wrap(true)).Children(func() {
-			text := ui.Text(line.text).Style(s.FontSize(a.subtitleSize()-0.5), s.LineHeight(1.55), s.MinWidth(0)).Selectable()
+			row := ui.Text(text).Style(s.FontSize(a.subtitleSize()-0.5), s.LineHeight(1.55), s.MinWidth(0)).Selectable()
 			if line.final {
-				text.Style(s.TextColor(p.Label))
+				row.Style(s.TextColor(p.Label))
 			} else {
-				text.Style(s.TextColor(p.Label2))
+				row.Style(s.TextColor(p.Label2))
 				ui.Box().Style(s.Width(2), s.Height(15), s.Background(p.Accent), s.Margin(0, 0, 2, 3))
 			}
 		})
@@ -282,6 +423,7 @@ func (a *App) resetLiveTranslation() {
 	a.liveTransBusy = nil
 	a.liveTransFailed = nil
 	a.liveTransDraftAt = nil
+	a.liveTransReveals = nil
 	a.liveTransInFlight = 0
 	a.liveTransErr = ""
 	a.liveTransPaused = false

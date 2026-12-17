@@ -218,6 +218,8 @@ type App struct {
 	liveTransBusy     map[int64]bool
 	liveTransFailed   map[int64]string
 	liveTransDraftAt  map[int64]time.Time // last draft of the open line sent, per utterance
+	liveReveals       map[int64]*liveReveal
+	liveTransReveals  map[int64]*liveReveal
 	liveTransInFlight int
 	liveTransCtx      context.Context
 	liveTransCancel   context.CancelFunc
@@ -773,6 +775,7 @@ func (a *App) mirror() {
 	case a.recording && !st.Recording && !a.busy:
 		// Stopped by something other than this window's Stop button.
 		a.recording, a.late, a.preview = false, nil, nil
+		a.clearLiveReveals()
 		a.recName = ""
 		a.closeLivePopout(true)
 		a.resetLiveTranslation()
@@ -781,6 +784,7 @@ func (a *App) mirror() {
 		a.showPreview()
 	case st.Recording && !a.recording:
 		a.recording, a.startedAt, a.late, a.preview = true, st.StartedAt, nil, nil
+		a.clearLiveReveals()
 		a.recName = st.Name
 		a.resetLiveTranslation()
 		a.recordingPaused, a.pauseStarted, a.pausedTotal = false, time.Time{}, 0

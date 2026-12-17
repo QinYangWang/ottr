@@ -153,7 +153,7 @@ func (a *App) subtitleLines() []subtitlePair {
 		if hasSubstantive && isFillerUtterance(line.text) {
 			continue
 		}
-		out = append([]subtitlePair{{line.text, a.liveTrans[line.utterance].translated}}, out...)
+		out = append([]subtitlePair{{a.liveShownText(line), a.liveShownTranslated(line)}}, out...)
 	}
 	return out
 }
@@ -332,6 +332,7 @@ func (a *App) startSubtitles() {
 		return
 	}
 	a.late, a.liveWarn = nil, ""
+	a.clearLiveReveals()
 	a.restartLiveTranslation()
 	a.subGen++
 	gen := a.subGen
@@ -393,6 +394,7 @@ func (a *App) stopSubtitles() {
 	}
 	a.subStop, a.subtitling = nil, false
 	a.late, a.liveWarn = nil, ""
+	a.clearLiveReveals()
 	a.resetLiveTranslation()
 	a.closeOverlay()
 	if a.Trans != nil && !a.recording {
