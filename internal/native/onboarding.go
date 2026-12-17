@@ -332,7 +332,7 @@ func (a *App) onboardPermRow(t *ui.Theme, first bool, icon *ui.SVG, title, detai
 	}
 	row.Children(func() {
 		ui.Row().Style(s.Width(32), s.Height(32), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Background(p.Fill), s.NoShrink(true)).Children(func() {
-			ui.Icon(icon).Style(s.FontSize(15), s.TextColor(p.Label))
+			ui.Icon(icon).Style(s.FontSize(16), s.TextColor(p.Label))
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text(title).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.Label))

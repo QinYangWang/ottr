@@ -11,7 +11,6 @@ import (
 
 	"ottr/internal/library"
 	"ottr/internal/native/kit"
-	"ottr/internal/native/kit/orb"
 	"ottr/internal/sysres"
 )
 
@@ -393,12 +392,19 @@ func (a *App) navFilter(t *ui.Theme, icon *ui.SVG, label, filter string) {
 	}
 }
 
-// navRow is one 28px row of the sidebar: a pastel line icon (a red dot when
-// icon is nil), the label, and a count in the meta colour. live tints it red
+// navRow is one 28px row of the sidebar: a monochrome line icon (a red dot
+// when icon is nil), the label, and a count in the meta colour. The icon is
+// quiet at rest and accent while its row is current; live tints the row red
 // while recording.
 func (a *App) navRow(t *ui.Theme, icon *ui.SVG, label, count string, on, live bool) bool {
 	p := pal(t)
-	tint := navTint(p, label)
+	tint := p.Label2
+	switch {
+	case live:
+		tint = p.RedInk
+	case on:
+		tint = p.Accent
+	}
 	key := "nav-" + label
 	label = a.tr(label)
 	row := ui.ButtonBase().Key(key).Label(label).Style(s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Gap(9), s.Radius(7), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer))
@@ -509,7 +515,7 @@ func (a *App) tabBar(t *ui.Theme) {
 							ui.Box().Style(s.Width(12), s.Height(12), s.Radius(6), s.Background(p.Red))
 						})
 					} else {
-						ui.Icon(icon).Style(s.FontSize(21), s.TextColor(ink))
+						ui.Icon(icon).Style(s.FontSize(20), s.TextColor(ink))
 					}
 					ui.Text(a.tr(label)).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(ink), s.SingleLine(true))
 				})
@@ -536,30 +542,6 @@ func (a *App) tabBar(t *ui.Theme) {
 			a.closeDetail()
 		})
 	})
-}
-
-// navTint is the pastel a sidebar entry's icon is drawn in, so that sections
-// tell apart at a glance.
-func navTint(p kit.Palette, label string) s.Color {
-	switch label {
-	case "All Media", "Settings":
-		return p.Label2
-	case "Recordings", "Record", "Recording":
-		return p.Coral
-	case "Imports":
-		return p.Teal
-	case "Summaries", "Virtual Mic":
-		return p.Lav
-	case "Needs Attention":
-		return p.Amber
-	case "Speakers":
-		return p.Pink
-	case "Live Subtitles":
-		return p.Sky
-	case "Practice":
-		return p.Sage
-	}
-	return p.Label2
 }
 
 // sidebarSearch is the search at the top of the sidebar: it searches titles
@@ -605,7 +587,7 @@ func (a *App) windowButtons(t *ui.Theme) {
 			} else {
 				b.Style(s.Hover(s.Background(p.Hover), s.TextColor(p.Label)))
 			}
-			b.Children(func() { ui.Icon(icon).Style(s.FontSize(15)) })
+			b.Children(func() { ui.Icon(icon).Style(s.FontSize(16)) })
 			b.OnClick(func() {
 				defer kit.Changed()
 
@@ -680,11 +662,7 @@ func (a *App) railButton(t *ui.Theme, icon iconPair, label string, soon, on bool
 		hoverInk = p.Label
 	}
 	b.Children(func() {
-		if label == "Practice" {
-			orb.Icon(27)
-		} else {
-			ui.Icon(shape).Style(s.FontSize(22), s.TextColor(ink), s.GroupHover(s.TextColor(hoverInk)))
-		}
+		ui.Icon(shape).Style(s.FontSize(20), s.TextColor(ink), s.GroupHover(s.TextColor(hoverInk)))
 	})
 	return kit.Clicked(b, "rail-"+label) && !soon
 }

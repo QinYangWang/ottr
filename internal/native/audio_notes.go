@@ -220,7 +220,7 @@ func (a *App) audioNotesLeft(t *ui.Theme) {
 				Style(s.Width(88), s.Height(44), s.Radius(22), s.Align(s.Center), s.Justify(s.Center), s.Background(p.Accent), s.Cursor(s.CursorPointer))
 			startBtn.Style(s.Hover(s.Opacity(0.92)))
 			startBtn.Children(func() {
-				ui.Icon(iconMic).Style(s.FontSize(18), s.TextColor(s.Hex("#FFFFFF")))
+				ui.Icon(iconMic).Style(s.FontSize(20), s.TextColor(s.Hex("#FFFFFF")))
 			})
 			startBtn.OnClick(func() {
 				defer kit.Changed()
@@ -238,7 +238,7 @@ func (a *App) audioNotesLeft(t *ui.Theme) {
 				Style(s.Width(88), s.Height(44), s.Radius(22), s.Align(s.Center), s.Justify(s.Center), s.Background(p.AccentSoft), s.Cursor(s.CursorPointer))
 			pauseBtn.Style(s.Hover(s.Background(p.Accent.Alpha(0.22))))
 			pauseBtn.Children(func() {
-				ui.Icon(pauseIcon).Style(s.FontSize(18), s.TextColor(p.Accent))
+				ui.Icon(pauseIcon).Style(s.FontSize(20), s.TextColor(p.Accent))
 			})
 			pauseBtn.OnClick(func() {
 				defer kit.Changed()
@@ -431,7 +431,7 @@ func (a *App) audioNotesRight(t *ui.Theme) {
 func (a *App) audioBenefitRow(t *ui.Theme, text string) {
 	p := pal(t)
 	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-		ui.Icon(iconCheck).Style(s.FontSize(13), s.TextColor(p.Accent))
+		ui.Icon(iconCheck).Style(s.FontSize(14), s.TextColor(p.Accent))
 		ui.Text(text).Style(s.FontSize(13), s.TextColor(p.Label2))
 	})
 }

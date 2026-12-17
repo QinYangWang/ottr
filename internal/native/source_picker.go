@@ -174,7 +174,7 @@ func (a *App) sourcePickerDialog(t *ui.Theme) {
 					a.loadSourceThumbs(true)
 				})
 				closeBtn := kit.ButtonShell(a.tr("Close")).Style(s.Width(28), s.Height(28)).Style(s.Background(p.Fill)).Style(s.TextColor(p.Label2))
-				closeBtn.Children(func() { ui.Icon(iconClose).Style(s.FontSize(13)) })
+				closeBtn.Children(func() { ui.Icon(iconClose).Style(s.FontSize(14)) })
 				closeBtn.OnClick(func() {
 					defer kit.Changed()
 
@@ -285,7 +285,7 @@ func (a *App) sourcePickerCard(t *ui.Theme, src capture.Source, thumbH float32) 
 						if src.Kind == "window" {
 							ic = barWindow.outline
 						}
-						ui.Icon(ic).Style(s.FontSize(26), s.TextColor(onMedia()), s.Opacity(0.6))
+						ui.Icon(ic).Style(s.FontSize(24), s.TextColor(onMedia()), s.Opacity(0.6))
 					}
 					if src.Detail != "" {
 						ui.Text(src.Detail).Style(s.FontSize(11), s.TextColor(onMedia()), s.Opacity(0.6), s.SingleLine(true))

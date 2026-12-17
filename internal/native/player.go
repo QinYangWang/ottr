@@ -407,7 +407,7 @@ func overlayButton(icon *ui.SVG, label string, on bool, onClick func()) ui.Eleme
 	default:
 		b.Style(s.Hover(s.Background(s.RGBA(255, 255, 255, 0.16))))
 	}
-	b.Children(func() { ui.Icon(icon).Style(s.FontSize(17), s.TextColor(onMedia())) })
+	b.Children(func() { ui.Icon(icon).Style(s.FontSize(16), s.TextColor(onMedia())) })
 	b.OnClick(func() {
 		defer kit.Changed()
 		if onClick != nil {
