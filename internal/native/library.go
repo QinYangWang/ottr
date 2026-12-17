@@ -1060,6 +1060,7 @@ func (a *App) startRecording() {
 	}
 	a.closePlayback()
 	a.busy = true
+	a.prepareLiveTranslation()
 	a.closeDetail() // the live recording shows in this window
 	if a.Preview != nil {
 		a.Preview.Stop() // the recording draws its own preview

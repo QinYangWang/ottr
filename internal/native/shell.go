@@ -83,7 +83,7 @@ func (a *App) appTopBar(t *ui.Theme) {
 	c := ui.Current()
 	bar := c.TitleBar()
 	ui.Row().Style(s.Width(s.Fill), s.Height(TitleBarHeight), s.NoShrink(true), s.Padding(0, bar.Get().Right+12, 0, bar.Get().Left+16), s.Gap(10), s.Align(s.Center), s.Background(kit.Chrome(t))).DragWindow().Children(func() {
-		wordmark(t)
+		a.wordmark(t)
 		if a.perfMonitor {
 			a.perfBadge(t)
 		}
@@ -266,7 +266,7 @@ func (a *App) toolbar(t *ui.Theme, lead, tools func()) {
 				kit.IconButton(t, iconPanelLeft, label, func() { a.sidebarToggled = !a.sidebarToggled })
 			}
 			if layout == "narrow" && !(detail || a.settingsOpen) {
-				wordmark(t)
+				a.wordmark(t)
 				if lead != nil {
 					ui.Box().Style(s.Width(1), s.Height(22), s.NoShrink(true), s.Background(p.Separator))
 				}
@@ -348,7 +348,7 @@ func (a *App) navSidebar(t *ui.Theme) {
 	width, _ := winSize()
 	ui.Column().Style(s.Width(sidebarWidth), s.NoShrink(true), s.Padding(0, 10, 10, 10), s.Margin(8, 0, 8, 8), s.Radius(kit.RadiusPane), s.Background(pal(t).Sidebar)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(kit.ToolbarHeight), s.NoShrink(true), s.Padding(0, 0, 0, 10+bar.Get().Left), s.Align(s.Center)).DragWindow().Children(func() {
-			wordmark(t)
+			a.wordmark(t)
 			ui.Spacer()
 			if layoutOf(width) != "narrow" {
 				kit.IconButton(t, iconPanelLeft, a.tr("Hide Sidebar"), func() { a.sidebarToggled = !a.sidebarToggled })

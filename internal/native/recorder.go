@@ -3,6 +3,7 @@ package native
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -18,6 +19,49 @@ import (
 // liveBottomEpsilon is how close to the bottom of the live captions scroll
 // container still counts as "at the bottom" for auto-scroll follow.
 const liveBottomEpsilon float32 = 8
+
+// liveRenderMax is how many of the newest live lines a scrolling live pane
+// lays out. Every line is kept for the transcript, but rebuilding a whole
+// meeting's history on every revision is what made the popped-out window
+// stutter; the newest few minutes stay reachable by scrolling up.
+const liveRenderMax = 200
+
+// liveFollowSig is what changes the height of the live captions while no line
+// is added: the growing text of the open line and its arriving translation.
+func (a *App) liveFollowSig() string {
+	if len(a.late) == 0 {
+		return "0"
+	}
+	last := a.late[len(a.late)-1]
+	return fmt.Sprintf("%d|%s|%t|%s", len(a.late), last.text, last.final, a.liveTrans[last.utterance].translated)
+}
+
+// liveFollow keeps the live captions scrolled to their newest content while
+// the user follows them, and stops as soon as they scroll up to read back. It
+// pins the view to the end whenever the content changed — a new line, a
+// growing partial line, or a translation landing on the last line — so the
+// newest text never sits below the fold until the next line makes the view
+// jump. A build whose content did not change leaves a scroll the user asked
+// for alone.
+func (a *App) liveFollow(live *ui.ScrollState) {
+	ui.Watch(live.Y, func(y, _ float32) {
+		maxY := live.MaxY()
+		detached := maxY > liveBottomEpsilon && y < maxY-liveBottomEpsilon
+		if detached != a.liveFollowDetached {
+			a.liveFollowDetached = detached
+			kit.Changed()
+		}
+	})
+	if sig := a.liveFollowSig(); sig != a.liveFollowSigAt[live] {
+		if a.liveFollowSigAt == nil {
+			a.liveFollowSigAt = map[*ui.ScrollState]string{}
+		}
+		a.liveFollowSigAt[live] = sig
+		if !a.liveFollowDetached {
+			live.ScrollTo(0, math.MaxFloat32)
+		}
+	}
+}
 
 // liveTranscript is the live text: the spoken language and the translation
 // as icon menus on the left of its header, a pop-out button on the right
@@ -45,48 +89,14 @@ func (a *App) liveTranscript(t *ui.Theme) {
 func (a *App) liveTranscriptLines(t *ui.Theme) {
 	p := pal(t)
 	live := a.liveScroll()
-	// Scrolled up from the latest line, the captions stop following it; back
-	// at the end, they follow again. Lines coming move the end, not the place
-	// scrolled to, so they do not detach it.
-	ui.Watch(live.Y, func(y, _ float32) {
-		maxY := live.MaxY()
-		detached := maxY > 0 && y < maxY-liveBottomEpsilon
-		if detached != a.liveFollowDetached {
-			a.liveFollowDetached = detached
-			kit.Changed()
-		}
-	})
-	// A remake's watch runs once as it is made: the end it sees then is the
-	// one a scroll the user just asked for leaves.
-	made := false
-	ui.Watch(live.MaxY, func(maxY, _ float32) {
-		if !made {
-			made = true
-			return
-		}
-		if maxY <= 0 && a.liveFollowDetached {
-			a.liveFollowDetached = false
-			kit.Changed()
-		}
-		if !a.liveFollowDetached {
-			live.ScrollTo(0, maxY)
-		}
-	})
-	// A state not laid out yet starts at the end, and lines coming while it
-	// follows move it there; a remake alone leaves where it was scrolled to.
-	fresh := ui.Untrack(live.Y) == 0 && ui.Untrack(live.MaxY) == 0
-	if n := len(a.late); fresh || n != a.liveFollowLines {
-		a.liveFollowLines = n
-		if !a.liveFollowDetached {
-			live.ScrollTo(0, math.MaxFloat32)
-		}
-	}
+	a.liveFollow(live)
 
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.ScrollView().TrackScroll(a.liveScroll()).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Padding(10, 16, 16, 16), s.Gap(14)).Children(func() {
 				shown := 0
-				for _, line := range a.late {
+				first := max(len(a.late)-liveRenderMax, 0)
+				for _, line := range a.late[first:] {
 					if !a.liveMatches(line.text) {
 						continue
 					}
@@ -146,7 +156,7 @@ func (a *App) liveLineRow(t *ui.Theme, line liveLine, translated string) {
 				ui.Box().Style(s.Width(2), s.Height(15), s.Background(p.Accent), s.Margin(0, 0, 2, 3))
 			}
 		})
-		if translated != "" && line.final {
+		if translated != "" {
 			ui.Text(translated).Style(s.FontSize(max(a.subtitleSize()-1, 10)), s.TextColor(p.Label2)).Selectable()
 		}
 	})
@@ -247,7 +257,16 @@ func (a *App) restartLiveTranslation() {
 	if !a.liveTranslate {
 		return
 	}
+	a.prepareLiveTranslation()
 	a.pumpLiveTranslation()
+}
+
+// prepareLiveTranslation starts the local translation model ahead of the first
+// line, so a session's first translation is not held up by the model load.
+func (a *App) prepareLiveTranslation() {
+	if a.liveTranslate && a.Trans != nil {
+		a.Trans.PrepareLocal()
+	}
 }
 
 // resetLiveTranslation forgets translated lines, cancels requests still in
@@ -262,6 +281,7 @@ func (a *App) resetLiveTranslation() {
 	a.liveTrans = nil
 	a.liveTransBusy = nil
 	a.liveTransFailed = nil
+	a.liveTransDraftAt = nil
 	a.liveTransInFlight = 0
 	a.liveTransErr = ""
 	a.liveTransPaused = false
@@ -288,16 +308,22 @@ func (a *App) pauseLiveTranslation(gen int64) {
 // liveLineDeadline is how long a live translation batch may take before it
 // is given up: a line late by more is past, and a request that hangs would
 // leave it translating for good. liveLimitedPause is how long lines wait
-// after the translator says too many requests (429). Variables so tests can
-// shorten them.
+// after the translator says too many requests (429). liveTransDraftEvery is
+// how often the line still being spoken is sent for translation as it grows,
+// so the translation follows the original instead of waiting for a pause.
+// Variables so tests can shorten them.
 var (
-	liveLineDeadline = 10 * time.Second
-	liveLimitedPause = 15 * time.Second
+	liveLineDeadline    = 15 * time.Second
+	liveLimitedPause    = 15 * time.Second
+	liveTransDraftEvery = 900 * time.Millisecond
 )
 
 const (
 	liveTransMaxConcurrent = 2
 	liveTransMaxBatch      = 6
+	// liveTransDraftMinRunes is the smallest open line worth a draft: short
+	// fragments (はい, ええ) are not worth a request of their own.
+	liveTransDraftMinRunes = 4
 )
 
 type liveTransItem struct {
@@ -316,7 +342,7 @@ func (a *App) liveSendFunc() func(ctx context.Context, texts []string, sourceLan
 }
 
 func (a *App) needsLiveTranslation(line liveLine) bool {
-	if !line.final || strings.TrimSpace(line.text) == "" {
+	if strings.TrimSpace(line.text) == "" {
 		return false
 	}
 	if prev, ok := a.liveTrans[line.utterance]; ok && prev.translated != "" && prev.text == line.text {
@@ -328,6 +354,17 @@ func (a *App) needsLiveTranslation(line liveLine) bool {
 	if failed, ok := a.liveTransFailed[line.utterance]; ok && failed == line.text {
 		return false
 	}
+	if !line.final {
+		// The open line is translated as it grows, so the translation follows
+		// the speech instead of appearing only after a pause. Short fragments
+		// and fillers are not worth a request, and drafts are spaced out.
+		if len([]rune(stripPunctAndSpace(line.text))) < liveTransDraftMinRunes {
+			return false
+		}
+		if at := a.liveTransDraftAt[line.utterance]; !at.IsZero() && time.Since(at) < liveTransDraftEvery {
+			return false
+		}
+	}
 	return true
 }
 
@@ -335,13 +372,18 @@ func (a *App) needsLiveTranslation(line liveLine) bool {
 // scanning newest-first so lines currently visible on screen are translated
 // immediately when translation is enabled mid-session. In overlay-only Live
 // Subtitles mode, only the visible lines (subtitleShown) are considered so
-// historical off-screen lines never stall live subtitles.
+// historical off-screen lines never stall live subtitles. When no final line
+// is waiting, the line still being spoken is sent as one draft so its
+// translation catches up with the speech.
 func (a *App) nextLiveTransBatch() []liveTransItem {
 	overlayOnly := a.subtitling && !a.recording
 	var batch []liveTransItem
 	seenVisible := 0
 	for i := len(a.late) - 1; i >= 0 && len(batch) < liveTransMaxBatch; i-- {
 		line := a.late[i]
+		if !line.final {
+			continue
+		}
 		if stripPunctAndSpace(line.text) == "" {
 			continue
 		}
@@ -360,6 +402,23 @@ func (a *App) nextLiveTransBatch() []liveTransItem {
 			batch = append(batch, liveTransItem{utterance: line.utterance, text: line.text})
 		}
 	}
+	if len(batch) == 0 {
+		// Nothing final is waiting: draft the newest open line, if any.
+		for i := len(a.late) - 1; i >= 0; i-- {
+			line := a.late[i]
+			if line.final {
+				continue
+			}
+			if isFillerUtterance(line.text) {
+				continue
+			}
+			if a.needsLiveTranslation(line) {
+				return []liveTransItem{{utterance: line.utterance, text: line.text}}
+			}
+			break // only the newest open line is drafted
+		}
+		return nil
+	}
 	// Reverse into chronological order so the translator sees natural flow.
 	for i, j := 0, len(batch)-1; i < j; i, j = i+1, j-1 {
 		batch[i], batch[j] = batch[j], batch[i]
@@ -368,7 +427,8 @@ func (a *App) nextLiveTransBatch() []liveTransItem {
 }
 
 // pumpLiveTranslation fills up to liveTransMaxConcurrent in-flight requests
-// with newest-first batches of untranslated final lines.
+// with newest-first batches of untranslated lines: final lines first, then the
+// line still being spoken as a draft when nothing final is waiting.
 func (a *App) pumpLiveTranslation() {
 	send := a.liveSendFunc()
 	if !a.liveTranslate || send == nil || a.liveTransPaused {
@@ -392,6 +452,14 @@ func (a *App) dispatchLiveBatch(
 ) {
 	if a.liveTransBusy == nil {
 		a.liveTransBusy = map[int64]bool{}
+	}
+	for _, item := range batch {
+		if i := a.liveIndex(item.utterance); i >= 0 && !a.late[i].final {
+			if a.liveTransDraftAt == nil {
+				a.liveTransDraftAt = map[int64]time.Time{}
+			}
+			a.liveTransDraftAt[item.utterance] = time.Now()
+		}
 	}
 	texts := make([]string, len(batch))
 	for i, item := range batch {
@@ -419,6 +487,11 @@ func (a *App) dispatchLiveBatch(
 					a.liveTransFailed = map[int64]string{}
 				}
 				for _, item := range batch {
+					// Only a line that still says this text is the one that failed;
+					// a revision that replaced it is translated on its own.
+					if cur, ok := a.liveLineText(item.utterance); !ok || cur != item.text {
+						continue
+					}
 					a.liveTransFailed[item.utterance] = item.text
 				}
 			}
@@ -454,11 +527,18 @@ func (a *App) dispatchLiveBatch(
 			}
 			saved := 0
 			for i, item := range batch {
-				if i < len(out) && strings.TrimSpace(out[i]) != "" {
-					a.liveTrans[item.utterance] = liveTranslation{text: item.text, translated: out[i]}
-					delete(a.liveTransFailed, item.utterance)
-					saved++
+				if i >= len(out) || strings.TrimSpace(out[i]) == "" {
+					continue
 				}
+				// A draft that a newer revision of the line has overtaken is
+				// dropped, so it never overwrites the final translation.
+				if cur, ok := a.liveLineText(item.utterance); !ok || cur != item.text {
+					continue
+				}
+				a.liveTrans[item.utterance] = liveTranslation{text: item.text, translated: out[i]}
+				delete(a.liveTransFailed, item.utterance)
+				delete(a.liveTransDraftAt, item.utterance)
+				saved++
 			}
 			if saved > 0 {
 				a.liveTransErr = ""
@@ -468,6 +548,14 @@ func (a *App) dispatchLiveBatch(
 			a.pumpLiveTranslation()
 		})
 	}()
+}
+
+// liveLineText returns the text the pane currently holds for an utterance.
+func (a *App) liveLineText(utterance int64) (string, bool) {
+	if i := a.liveIndex(utterance); i >= 0 {
+		return a.late[i].text, true
+	}
+	return "", false
 }
 
 // liveLanguageMenu is the live captions' transcription dropdown: the speech

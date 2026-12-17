@@ -66,6 +66,7 @@ func (a *App) startAudioOnlyRecording() {
 	}
 	a.closePlayback()
 	a.busy = true
+	a.prepareLiveTranslation()
 	a.closeDetail()
 	if a.Preview != nil {
 		a.Preview.Stop()
@@ -152,7 +153,9 @@ func (a *App) audioNotesLeft(t *ui.Theme) {
 	})
 
 	// Scrolling live transcription feed.
-	ui.ScrollView().TrackScroll(a.liveScroll()).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+	live := a.liveScroll()
+	a.liveFollow(live)
+	ui.ScrollView().TrackScroll(live).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(8, 24, 16, 24), s.Gap(16)).Children(func() {
 			if len(a.late) == 0 {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(32, 0), s.Gap(8)).Children(func() {
@@ -166,7 +169,8 @@ func (a *App) audioNotesLeft(t *ui.Theme) {
 			}
 			// Group utterances cleanly with speaker pill + timestamp headers.
 			var lastGroupAt int64 = -60000
-			for i, line := range a.late {
+			first := max(len(a.late)-liveRenderMax, 0)
+			for i, line := range a.late[first:] {
 				showHeader := i == 0 || line.at-lastGroupAt >= 20000
 				if showHeader {
 					lastGroupAt = line.at
