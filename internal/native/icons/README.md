@@ -12,7 +12,13 @@ for the record button). The kit's select check, info and chevron are `checkmark-
 This is a Go window, so the project embeds the static SVG files directly: `icons.go`
 embeds them and parses each once with `ui.MustParseSVG`, and `ui.Icon` paints them in
 the color of the text around them. An `iconPair` is an outline drawn by default and its
-active twin drawn while current.
+active twin drawn while current; only the rail, the recorder bar, the recorder's
+sections and Settings' sections need one.
+
+One style across the window: no `ai-*` sparkle variants, and every icon is monochrome.
+The rail and the sidebar draw their icons in `Label2`, and in `Accent` while the mode or
+row is current (the rail also uses the filled twin); icons are drawn at 14, 16, 20, 24 or
+28 pixels, never in between.
 
 The AI providers' marks are [Lobe Icons](https://icons.lobehub.com)'s, taken unmodified
 from the [`@lobehub/icons-static-svg`](https://www.npmjs.com/package/@lobehub/icons-static-svg)
@@ -25,13 +31,12 @@ Custom providers fall back to the provider's initial letter in `providerTile`.
 
 | Hugeicons Free icon | Used for |
 |---|---|
-| `ai-video` | Record in the rail, New Recording, Recordings |
+| `video-01` | Record in the rail and the sidebar, New Recording, Recordings |
 | `captions` | Live Subtitles in the rail, the recorder's captions button, captions |
-| `ai-voice` | the spoken language |
-| `ai-translate` | translation, Speech & translation |
-| `graduation-cap` | Practice (not yet) |
-| `ai-concert` | Virtual Mic (not yet) |
-| `mic-01`, `mic-off-01` | the microphone, on and off |
+| `language-circle` | the spoken language |
+| `translate` | translation, Speech & translation |
+| `graduation-cap` | Practice, in the rail and the sidebar |
+| `mic-01`, `mic-off-01` | the microphone, on and off, Virtual Mic and Settings' Speech section |
 | `library` | Library |
 | `users` | Speakers |
 | `settings-01` | Settings |
@@ -50,11 +55,10 @@ Custom providers fall back to the provider's initial letter in `providerTile`.
 | `cancel-circle` | closing an item page |
 | `checkmark-circle-02` | the chosen option of a select or a dropdown menu, on its right (inlined in `kit/kit.go`) |
 | `layout-grid`, `list-view`, `sidebar-left`, `minus-sign` | the library's grid, list and sidebar toggle; minimize the window |
-| `message-01` | Practice in the sidebar |
 | `server`, `key-01` | the provider, the API key |
 | `lock`, `lock-open`, `captions-off` | the Live Subtitles overlay: lock it, unlock it, translation off |
 | `plus-sign` | Add provider, on Settings › Speech & translation |
 | `alert-circle`, `alert-02` | failed, needs attention |
-| `file-text`, `ai-content-generator-01` | transcribed, summaries |
-| `ai-transcribe-audio`, `film-01`, `image-01`, `folder-open` | transcription / audio-only media, a video, a screenshot, a folder |
+| `file-text`, `sparkles` | transcribed, summaries |
+| `audio-waveform`, `film-01`, `image-01`, `folder-open` | transcription / audio-only media, a video, a screenshot, a folder |
 | `arrow-up-02`, `arrow-down-02`, `more-horizontal`, `user-x` | sort, more, remove a speaker |

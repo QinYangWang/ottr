@@ -29,25 +29,29 @@ func (a *App) navModes(t *ui.Theme) {
 	// The recording page itself shows that a recording runs, and for how
 	// long; the sidebar only says where it is.
 	label, count := "Record", ""
-	if a.navMode(t, iconCircleDot, style.Hex("#FF3B30"), label, count, a.recordLit(), false) {
+	if a.navMode(t, iconCircleDot, label, count, a.recordLit(), false) {
 		a.showRecorder()
 	}
-	if a.navMode(t, iconCaptions, style.Hex("#007AFF"), "Live Subtitles", "", free && a.subtitlesOpen, false) {
+	if a.navMode(t, iconCaptions, "Live Subtitles", "", free && a.subtitlesOpen, false) {
 		a.showSubtitles()
 	}
-	if a.navMode(t, iconMessage, style.Hex("#34C759"), "Practice", "", free && a.voiceMode == modePractice, false) {
+	if a.navMode(t, iconPractice, "Practice", "", free && a.voiceMode == modePractice, false) {
 		a.showVoiceMode(modePractice)
 	}
-	if a.navMode(t, iconMic, style.Hex("#AF52DE"), "Virtual Mic", "", free && a.voiceMode == modeVirtualMic, false) {
+	if a.navMode(t, iconMic, "Virtual Mic", "", free && a.voiceMode == modeVirtualMic, false) {
 		a.showVoiceMode(modeVirtualMic)
 	}
 }
 
-// navMode is one mode of the sidebar: its pastel line icon and name, and an
-// outlined SOON pill when it is not built.
-func (a *App) navMode(t *ui.Theme, icon *ui.SVG, tile style.Color, label, count string, on, soon bool) bool {
+// navMode is one mode of the sidebar: its line icon and name, and an outlined
+// SOON pill when it is not built. The icon is monochrome like the rail's:
+// quiet at rest, accent while the mode is current.
+func (a *App) navMode(t *ui.Theme, icon *ui.SVG, label, count string, on, soon bool) bool {
 	p := pal(t)
-	tint := navTint(p, label)
+	tint := p.Label2
+	if on {
+		tint = p.Accent
+	}
 	key := "mode-" + label
 	label = a.tr(label)
 	row := ui.ButtonBase().Key(key).Label(label).Style(style.Width(style.Fill), style.Height(28), style.Padding(0, 8), style.Gap(9), style.Radius(7), style.Align(style.Center), style.Justify(style.Start))
@@ -75,7 +79,6 @@ func (a *App) navMode(t *ui.Theme, icon *ui.SVG, tile style.Color, label, count 
 			})
 		}
 	})
-	_ = tile
 	return kit.Clicked(row, "subtitles-nav-"+label) && !soon
 }
 

@@ -410,7 +410,7 @@ func (a *App) stage(t *ui.Theme, fill bool) {
 			})
 		default:
 			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(12), s.Gap(8)).Children(func() {
-				ui.Icon(iconScreen).Style(s.FontSize(26), s.TextColor(onMedia()), s.Opacity(0.6))
+				ui.Icon(iconScreen).Style(s.FontSize(24), s.TextColor(onMedia()), s.Opacity(0.6))
 				if a.previewErr == "" {
 					ui.Text(a.tr("Waiting for the first frame…")).Style(s.FontSize(12), s.TextColor(onMedia()), s.Opacity(0.65), s.SingleLine(true), s.TextAlign(s.Center))
 					return
