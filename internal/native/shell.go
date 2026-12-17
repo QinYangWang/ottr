@@ -11,6 +11,7 @@ import (
 
 	"ottr/internal/library"
 	"ottr/internal/native/kit"
+	"ottr/internal/native/kit/orb"
 	"ottr/internal/sysres"
 )
 
@@ -662,7 +663,11 @@ func (a *App) railButton(t *ui.Theme, icon iconPair, label string, soon, on bool
 		hoverInk = p.Label
 	}
 	b.Children(func() {
-		ui.Icon(shape).Style(s.FontSize(20), s.TextColor(ink), s.GroupHover(s.TextColor(hoverInk)))
+		if label == "Practice" {
+			orb.Icon(27)
+		} else {
+			ui.Icon(shape).Style(s.FontSize(20), s.TextColor(ink), s.GroupHover(s.TextColor(hoverInk)))
+		}
 	})
 	return kit.Clicked(b, "rail-"+label) && !soon
 }
