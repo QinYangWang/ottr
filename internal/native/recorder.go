@@ -264,7 +264,7 @@ func (a *App) liveTranscriptLines(t *ui.Theme) {
 			btn.Style(s.Hover(s.Background(p.Hover)))
 			popoverShadow(btn, t)
 			btn.Children(func() {
-				ui.Icon(iconArrowDown).Style(s.FontSize(13), s.TextColor(p.Accent))
+				ui.Icon(iconArrowDown).Style(s.FontSize(14), s.TextColor(p.Accent))
 				ui.Text(a.tr("Latest")).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(p.Label), s.SingleLine(true))
 			})
 			btn.OnClick(func() {

@@ -36,7 +36,7 @@ func dialogHead(t *ui.Theme, icon *ui.SVG, danger bool, title, detail string, cl
 			}
 			ui.Column().Style(s.Width(52), s.Height(52), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Background(fill), s.Margin(0, 0, 10, 0)).
 				Children(func() {
-					ui.Icon(icon).Style(s.FontSize(26), s.TextColor(ink))
+					ui.Icon(icon).Style(s.FontSize(24), s.TextColor(ink))
 				})
 			ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.LetterSpacing(-0.2), s.TextColor(p.Label), s.TextAlign(s.Center))
 			if detail != "" {
@@ -54,7 +54,7 @@ func dialogHead(t *ui.Theme, icon *ui.SVG, danger bool, title, detail string, cl
 		})
 		if close != nil {
 			btn := kit.ButtonShell("Close").Style(s.Width(26), s.Height(26)).Style(s.Background(p.Fill)).Style(s.TextColor(p.Label2))
-			btn.Children(func() { ui.Icon(iconClose).Style(s.FontSize(13)) })
+			btn.Children(func() { ui.Icon(iconClose).Style(s.FontSize(14)) })
 			btn.OnClick(func() {
 				defer kit.Changed()
 

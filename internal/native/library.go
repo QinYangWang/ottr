@@ -172,7 +172,7 @@ func (a *App) viewSwitch(t *ui.Theme) {
 			} else {
 				btn.Style(style.Hover(style.TextColor(p.Label)))
 			}
-			btn.Children(func() { ui.Icon(v.icon).Style(style.FontSize(15)) })
+			btn.Children(func() { ui.Icon(v.icon).Style(style.FontSize(16)) })
 			btn.OnClick(func() {
 				defer kit.Changed()
 
@@ -507,7 +507,7 @@ func (a *App) mediaCard(t *ui.Theme, m library.Media, width float32, narrow bool
 						icon = iconImage
 					}
 					ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-						ui.Icon(icon).Style(style.FontSize(22), style.TextColor(p.Label3))
+						ui.Icon(icon).Style(style.FontSize(20), style.TextColor(p.Label3))
 					})
 				}
 				if m.DurationMs > 0 {
@@ -520,7 +520,7 @@ func (a *App) mediaCard(t *ui.Theme, m library.Media, width float32, narrow bool
 				ui.Text(m.Name).Style(style.FontSize(13), style.FontWeight(600), style.TextColor(p.Label), style.SingleLine(true), style.MinWidth(0))
 				ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
 					ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(5), style.Align(style.Center)).Children(func() {
-						ui.Icon(mediaSourceIcon(m)).Style(style.FontSize(12), style.TextColor(p.Label3), style.NoShrink(true))
+						ui.Icon(mediaSourceIcon(m)).Style(style.FontSize(14), style.TextColor(p.Label3), style.NoShrink(true))
 						meta := fmt.Sprintf("%s · %s", mediaFormatExt(m.Path, m.HasVideo), a.dateTime(m.CreatedAt))
 						ui.Text(meta).Style(style.FontSize(11), style.TextColor(p.Label3), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 					})
@@ -595,7 +595,7 @@ func (a *App) libraryInspector(t *ui.Theme, m library.Media) {
 						audioWaveGraphic()
 					} else {
 						ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-							ui.Icon(iconPlay).Style(style.FontSize(26), style.TextColor(onMedia()), style.Opacity(0.8))
+							ui.Icon(iconPlay).Style(style.FontSize(24), style.TextColor(onMedia()), style.Opacity(0.8))
 						})
 					}
 					ui.Column().Style(style.Attach(style.AnchorBottomLeft, style.AnchorBottomLeft), style.Bottom(10), style.Left(10), style.Width(32), style.Height(32), style.Radius(16), style.Align(style.Center), style.Justify(style.Center), style.Background(style.RGBA(255, 255, 255, 0.88))).Children(func() {
@@ -628,7 +628,7 @@ func (a *App) libraryInspector(t *ui.Theme, m library.Media) {
 						} else {
 							b.Style(style.Hover(style.Background(p.Hover), style.TextColor(p.Label)))
 						}
-						b.Children(func() { ui.Icon(icon).Style(style.FontSize(15)) })
+						b.Children(func() { ui.Icon(icon).Style(style.FontSize(16)) })
 						b.OnClick(func() {
 							defer kit.Changed()
 							if !disabled {

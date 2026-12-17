@@ -389,7 +389,7 @@ func (a *App) modelRow(t *ui.Theme, offer models.Offer, first bool) {
 			})
 		case offer.Installed && offer.Path == a.modelInUse:
 			ui.Row().Style(s.Height(22), s.Padding(0, 8), s.Gap(4), s.Radius(9999), s.Align(s.Center), s.Background(p.GreenSoft)).Children(func() {
-				ui.Icon(iconCheck).Style(s.FontSize(12), s.TextColor(p.Green))
+				ui.Icon(iconCheck).Style(s.FontSize(14), s.TextColor(p.Green))
 				ui.Text(a.tr("In use")).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(p.Green))
 			})
 			a.modelDeleteButton(t, offer)
@@ -1049,7 +1049,7 @@ func (a *App) listRow(t *ui.Theme, tile func(), name, detail string, controls fu
 func inUseChip(t *ui.Theme, label string) {
 	p := pal(t)
 	ui.Row().Style(s.Height(22), s.Padding(0, 8), s.Gap(4), s.Radius(9999), s.Align(s.Center), s.Background(p.GreenSoft), s.NoShrink(true)).Children(func() {
-		ui.Icon(iconCheck).Style(s.FontSize(12), s.TextColor(p.Green))
+		ui.Icon(iconCheck).Style(s.FontSize(14), s.TextColor(p.Green))
 		ui.Text(label).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(p.Green))
 	})
 }
@@ -1361,7 +1361,7 @@ func (a *App) providerDialog(t *ui.Theme) {
 			providerTile(t, preset.ID, f.Name, 40)
 			ui.Spacer()
 			btn := kit.ButtonShell("Close").Style(s.Width(26), s.Height(26)).Style(s.Background(p.Fill)).Style(s.TextColor(p.Label2))
-			btn.Children(func() { ui.Icon(iconClose).Style(s.FontSize(13)) })
+			btn.Children(func() { ui.Icon(iconClose).Style(s.FontSize(14)) })
 			btn.OnClick(func() {
 				defer kit.Changed()
 

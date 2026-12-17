@@ -34,7 +34,7 @@ type Palette struct {
 	Shadow, Shadow2                           s.Color // the drop of a lifted layer: deep, soft
 	Ring                                      s.Color // the half-pixel ring round a lifted layer
 
-	// The pastel icon colours of the sidebar, menus and badges.
+	// Extra accent colours for badges, status marks and the recording dot.
 	Lav, Pink, Coral, Sage, Teal, Amber, Sky s.Color
 }
 

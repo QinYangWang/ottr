@@ -528,7 +528,7 @@ func MenuChoice(m *ui.Menu, t *ui.Theme, label string, chosen bool) *ui.MenuItem
 			ui.Text(label).Style(s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 			if chosen {
 				// On the highlight, its own text color, legible on it.
-				ui.Icon(selectCheckIcon).Style(s.FontSize(15), s.NoShrink(true), s.Dynamic(func() s.Attr {
+				ui.Icon(selectCheckIcon).Style(s.FontSize(16), s.NoShrink(true), s.Dynamic(func() s.Attr {
 					if x.Highlighted != nil && x.Highlighted.Get() {
 						return s.Attr{}
 					}
@@ -628,7 +628,7 @@ func Select[T comparable](t *ui.Theme, selected *T, options []SelectOption[T], s
 						}
 						ui.Text(option.Label).Style(s.FontSize(TextBase), s.TextColor(ink), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 						if chosen {
-							ui.Icon(selectCheckIcon).Style(s.FontSize(15), s.NoShrink(true), s.TextColor(p.Accent))
+							ui.Icon(selectCheckIcon).Style(s.FontSize(16), s.NoShrink(true), s.TextColor(p.Accent))
 						}
 					})
 				}

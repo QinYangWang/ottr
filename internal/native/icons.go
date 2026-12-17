@@ -50,10 +50,10 @@ func loadPair(name string) iconPair { return iconPair{outline(name), solid(name)
 
 // The icon rail's entries and the recorder bar's menus, outline and solid.
 var (
-	railRecord    = loadPair("ai-video")
+	railRecord    = loadPair("video-01")
 	railSubtitles = loadPair("captions")
 	railPractice  = loadPair("graduation-cap")
-	railMic       = loadPair("ai-concert")
+	railMic       = loadPair("mic-01")
 	railLibrary   = loadPair("library")
 	railSpeakers  = loadPair("users")
 	railSettings  = loadPair("settings-01")
@@ -70,7 +70,7 @@ var (
 	// Settings' sections, drawn as the rail draws its entries.
 	settingsGeneral   = loadPair("sliders-horizontal")
 	settingsSpeech    = loadPair("mic-01")
-	settingsTranslate = loadPair("ai-translate")
+	settingsTranslate = loadPair("translate")
 	settingsLogs      = loadPair("file-text")
 	settingsAbout     = loadPair("information-circle")
 
@@ -118,16 +118,17 @@ var (
 	// minus-sign and square: the window's minimize and maximize buttons.
 	iconMinus  = outline("minus-sign")
 	iconSquare = outline("square")
-	// ai-video: a recording, and starting a new one.
-	iconCircleDot = outline("ai-video")
-	iconVideo     = outline("ai-video")
-	iconMessage   = outline("message-01")
+	// video-01: a recording, Record, and the Recordings filter.
+	iconCircleDot = outline("video-01")
+	iconVideo     = outline("video-01")
+	// graduation-cap: Practice, as the rail draws it.
+	iconPractice = outline("graduation-cap")
 	// share-08: exporting a media.
 	iconShare = outline("share-08")
-	// ai-translate: translation.
-	iconLanguages = outline("ai-translate")
-	// ai-voice: the spoken language.
-	iconCaptionLang = outline("ai-voice")
+	// translate: translation.
+	iconLanguages = outline("translate")
+	// language-circle: the spoken language.
+	iconCaptionLang = outline("language-circle")
 	// server and users: Settings' provider and speaker sections.
 	iconProvider = outline("server")
 	iconSpeakers = outline("users")
@@ -140,12 +141,12 @@ var (
 
 	iconArrowUp       = outline("arrow-up-02")
 	iconArrowDown     = outline("arrow-down-02")
-	iconWaveform      = outline("ai-transcribe-audio")
+	iconWaveform      = outline("audio-waveform")
 	iconCaptions      = outline("captions")
 	iconFilm          = outline("film-01")
 	iconFolderOpen    = outline("folder-open")
 	iconImage         = outline("image-01")
-	iconSparkles      = outline("ai-content-generator-01")
+	iconSparkles      = outline("sparkles")
 	iconStop          = outline("stop")
 	iconAlertTriangle = outline("alert-02")
 	iconType          = outline("file-text")
