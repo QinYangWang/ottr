@@ -86,9 +86,7 @@ func TestLibraryCardDoubleClickOpensDetail(t *testing.T) {
 	if a.sel != id {
 		t.Fatalf("double click opened %d, want %d", a.sel, id)
 	}
-	if !tt.HasText("first line") {
-		t.Fatalf("double click did not open the transcript: %q", tt.Texts())
-	}
+	waitProductionText(t, a, tt, "first line")
 }
 
 // TestLibraryListRowClickOpensDetail keeps the list view working: one click
@@ -105,9 +103,7 @@ func TestLibraryListRowClickOpensDetail(t *testing.T) {
 	if a.sel != id {
 		t.Fatalf("row click opened %d, want %d", a.sel, id)
 	}
-	if !tt.HasText("first line") {
-		t.Fatalf("detail transcript not shown: %q", tt.Texts())
-	}
+	waitProductionText(t, a, tt, "first line")
 }
 
 // TestLibraryNarrowCardClickOpensDetail keeps the narrow layout working,
@@ -311,11 +307,12 @@ func detailFixture(tab int) func(t *testing.T) (*App, *ui.Tester) {
 		a.selectMedia(id)
 		a.tab = tab
 		tt := productionTester(a, 1100, 1400)
-		for i := 0; i < 60; i++ {
-			tt.Frame()
-			if tab == 0 && a.trLoaded && tt.HasText("first line") {
-				break
-			}
+		if tab == 0 {
+			waitProduction(t, a, tt, "transcript did not load", func() bool {
+				return a.trLoaded && tt.HasText("first line")
+			})
+		} else {
+			waitProductionText(t, a, tt, "Choose an AI provider")
 		}
 		return a, tt
 	}
@@ -331,9 +328,7 @@ func exportDialogFixture(t *testing.T) (*App, *ui.Tester) {
 	a, id := newTestApp(t)
 	a.selectMedia(id)
 	tt := productionTester(a, 1100, 1000)
-	for i := 0; i < 60 && !a.trLoaded; i++ {
-		tt.Frame()
-	}
+	waitProduction(t, a, tt, "transcript did not load", func() bool { return a.trLoaded })
 	if err := tt.Click("Export"); err != nil {
 		t.Fatalf("no Export button in the detail page: %v %q", err, tt.Texts())
 	}
@@ -350,14 +345,6 @@ func onboardingFixture(step int) func(t *testing.T) (*App, *ui.Tester) {
 		tt.Frame()
 		return a, tt
 	}
-}
-
-func waitText(t *testing.T, tt *ui.Tester, text string) {
-	t.Helper()
-	waitUntil(t, tt, "waiting for "+text, func() bool {
-		_, ok := tt.Find(text)
-		return ok
-	})
 }
 
 // waitProduction pumps a production-root tester: background work queues
@@ -417,7 +404,7 @@ func ttsAddFixture(t *testing.T) (*App, *ui.Tester) {
 	a.settingsOpen, a.settingsTab = true, tabTTS
 	tt := productionTester(a, 1100, 1500)
 	tt.Frame()
-	waitText(t, tt, "Add TTS provider")
+	waitProductionText(t, a, tt, "Add TTS provider")
 	if err := tt.Click("Add TTS provider"); err != nil {
 		t.Fatal(err)
 	}
