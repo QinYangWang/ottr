@@ -279,7 +279,7 @@ func (a *App) liveTranscriptLines(t *ui.Theme) {
 
 // liveLineRow is one line of the live captions, set like a saved transcript
 // line: a meta line with its time, then the text, the provisional one in the
-// secondary colour with a blue caret.
+// secondary colour.
 func (a *App) liveLineRow(t *ui.Theme, line liveLine) {
 	p := pal(t)
 	text := a.liveShownText(line)
@@ -294,7 +294,6 @@ func (a *App) liveLineRow(t *ui.Theme, line liveLine) {
 				row.Style(s.TextColor(p.Label))
 			} else {
 				row.Style(s.TextColor(p.Label2))
-				ui.Box().Style(s.Width(2), s.Height(15), s.Background(p.Accent), s.Margin(0, 0, 2, 3))
 			}
 		})
 		if translated != "" {
