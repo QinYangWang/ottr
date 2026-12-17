@@ -380,8 +380,8 @@ func (a *App) stage(t *ui.Theme, fill bool) {
 	name, label := a.tr("Source preview"), a.sourceName()
 	if a.recording {
 		name = a.tr("Recording preview")
-		if a.previewW > 0 {
-			label += " · " + a.trf("%d × %d", a.previewW, a.previewH)
+		if w, h := a.previewDimensions(); w > 0 {
+			label += " · " + a.trf("%d × %d", w, h)
 		}
 		if a.recordingPaused {
 			label = a.tr("Paused") + " · " + label
@@ -400,7 +400,13 @@ func (a *App) stage(t *ui.Theme, fill bool) {
 		box.Style(s.AspectRatio(ratio), s.NoShrink(true))
 	}
 	box.Children(func() {
+		tex := a.previewTexture()
 		switch {
+		case tex != nil:
+			// The capture stream presents frames on the GPU into this texture:
+			// MyGo draws it as an image and repaints only it on each new frame,
+			// with no CPU copy, scale or view rebuild.
+			ui.Image(tex).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
 		case a.preview != nil:
 			ui.Image(a.preview).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
 		case a.recording:

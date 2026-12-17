@@ -1,6 +1,7 @@
 package capture
 
 import (
+	"context"
 	"errors"
 	"image"
 	"testing"
@@ -153,5 +154,83 @@ func TestPreviewerNotifiesOnChange(t *testing.T) {
 	case <-notified:
 	case <-time.After(2 * time.Second):
 		t.Fatal("no change notification when the stream failed")
+	}
+}
+
+// textureFakeBackend offers the GPU texture stream path beside the CPU one:
+// failTexture makes the texture path refuse, so Previewer must fall back.
+type textureFakeBackend struct {
+	*fakeBackend
+	failTexture   bool
+	textureOpened int
+}
+
+func (b *textureFakeBackend) OpenTextureStream(ctx context.Context, _ StreamConfig) (Stream, error) {
+	b.textureOpened++
+	if b.failTexture {
+		return nil, errors.New("no texture path")
+	}
+	return blockStream{ctx: ctx}, nil
+}
+
+// blockStream is a texture stream: it delivers no CPU frames, Next waits for
+// the stream to end.
+type blockStream struct{ ctx context.Context }
+
+func (s blockStream) Next(context.Context) (Frame, error) {
+	<-s.ctx.Done()
+	return Frame{}, s.ctx.Err()
+}
+func (blockStream) Close() error { return nil }
+
+// With a backend that can present on the GPU, Previewer takes the texture
+// stream and exposes its texture: no CPU capture stream opens beside it.
+func TestPreviewerPrefersTheTextureStream(t *testing.T) {
+	fb := &fakeBackend{sources: []Source{{ID: "screen", Kind: "screen"}}, frames: -1, width: 64, height: 48}
+	b := &textureFakeBackend{fakeBackend: fb}
+	pv := NewPreviewer(b)
+	t.Cleanup(pv.Stop)
+	pv.Show("screen")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && pv.Texture() == nil {
+		time.Sleep(time.Millisecond)
+	}
+	if pv.Texture() == nil {
+		t.Fatalf("texture stream opened %d times but no texture was exposed", b.textureOpened)
+	}
+	if b.textureOpened != 1 {
+		t.Errorf("texture stream opened %d times, want 1", b.textureOpened)
+	}
+	if fb.opened != 0 {
+		t.Errorf("CPU stream opened beside the texture stream: %d", fb.opened)
+	}
+	if pv.Frame() != nil {
+		t.Error("the CPU path produced a frame in texture mode")
+	}
+	pv.Stop()
+	if pv.Texture() != nil {
+		t.Error("Texture stayed set after Stop")
+	}
+}
+
+// When the texture stream cannot open, the CPU preview path still shows frames.
+func TestPreviewerFallsBackToCPUFrames(t *testing.T) {
+	fb := &fakeBackend{sources: []Source{{ID: "screen", Kind: "screen"}}, frames: -1, width: 64, height: 48}
+	b := &textureFakeBackend{fakeBackend: fb, failTexture: true}
+	pv := NewPreviewer(b)
+	t.Cleanup(pv.Stop)
+	pv.Show("screen")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && pv.Frame() == nil {
+		time.Sleep(time.Millisecond)
+	}
+	if pv.Frame() == nil {
+		t.Fatal("no CPU preview frame after the texture stream failed")
+	}
+	if pv.Texture() != nil {
+		t.Error("Texture set after falling back to CPU frames")
+	}
+	if fb.opened == 0 {
+		t.Error("the CPU stream never opened")
 	}
 }

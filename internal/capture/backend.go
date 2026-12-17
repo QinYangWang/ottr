@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	mygonative "github.com/egoist/mygo/native"
 	"github.com/egoist/mygo/plugins/permissionflow"
 	"golang.org/x/image/draw"
 )
@@ -39,6 +40,13 @@ type StreamConfig struct {
 	// frames before copying them into Go memory (GPU zero-copy handoff keeps
 	// full native resolution).
 	MaxWidth int
+	// PreviewTexture, when set, asks the stream to present its frames into
+	// this MyGo GPU texture instead of a CPU picture: macOS presents the
+	// ScreenCaptureKit CVPixelBuffer's IOSurface, Windows copies the frame on
+	// the D3D11 device into an NT shared texture. The window draws the texture
+	// as an image on the GPU with no copy through the CPU; no CPU frames are
+	// queued for the preview unless a caller also reads Next.
+	PreviewTexture *mygonative.Texture
 }
 
 // Stream is a live capture. Next returns io.EOF on a normal end.

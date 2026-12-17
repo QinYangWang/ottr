@@ -23,6 +23,8 @@ import (
 	"sync"
 	"time"
 	"unsafe"
+
+	mygonative "github.com/egoist/mygo/native"
 )
 
 // windowsBackend captures through Windows Graphics Capture: displays as whole
@@ -86,11 +88,21 @@ func (b *windowsBackend) OpenWithGPUDevice(ctx context.Context, cfg StreamConfig
 	return b.openShared(ctx, cfg, d3dDevice, onTex)
 }
 
+// OpenTextureStream opens a stream that copies each frame on the GPU into an
+// NT shared texture presented to cfg.PreviewTexture, with no CPU readback;
+// Next only waits for the stream to end.
+func (b *windowsBackend) OpenTextureStream(ctx context.Context, cfg StreamConfig) (Stream, error) {
+	return b.openShared(ctx, cfg, 0, nil)
+}
+
 func (b *windowsBackend) openShared(ctx context.Context, cfg StreamConfig, d3dDevice uintptr, onTex func(tex uintptr, width, height int, pts time.Duration)) (Stream, error) {
 	id := C.CString(cfg.SourceID)
 	defer C.free(unsafe.Pointer(id))
 
-	st := &wgcStream{queue: newFrameQueue(), sourceID: cfg.SourceID, onTex: onTex, maxWidth: cfg.MaxWidth}
+	st := &wgcStream{queue: newFrameQueue(), sourceID: cfg.SourceID, onTex: onTex, maxWidth: cfg.MaxWidth, previewTex: cfg.PreviewTexture}
+	if cfg.PreviewTexture != nil && cfg.FPS > previewFPS {
+		st.previewGap = int64(time.Second/previewFPS) - int64(25*time.Millisecond)
+	}
 	st.handle = cgo.NewHandle(st)
 
 	// The bridge reports the size it opened and why it failed, if it did.
@@ -98,9 +110,13 @@ func (b *windowsBackend) openShared(ctx context.Context, cfg StreamConfig, d3dDe
 	errBuf := (*C.char)(C.malloc(256))
 	defer C.free(unsafe.Pointer(errBuf))
 	var stream unsafe.Pointer
-	if d3dDevice != 0 && onTex != nil {
+	if onTex != nil || cfg.PreviewTexture != nil {
+		var fcb C.ottr_frame_cb
+		if cfg.PreviewTexture == nil {
+			fcb = (C.ottr_frame_cb)(C.goWGCFrame)
+		}
 		stream = C.ottr_wgc_open_shared(id, boolInt(cfg.Cursor), C.int(cfg.FPS),
-			C.uintptr_t(d3dDevice), (C.ottr_tex_cb)(C.goWGCTexture), (C.ottr_frame_cb)(C.goWGCFrame),
+			C.uintptr_t(d3dDevice), (C.ottr_tex_cb)(C.goWGCTexture), fcb,
 			C.uintptr_t(st.handle), &width, &height, &code, errBuf, 256)
 	} else {
 		stream = C.ottr_wgc_open(id, boolInt(cfg.Cursor), C.int(cfg.FPS), (C.ottr_frame_cb)(C.goWGCFrame),
@@ -110,7 +126,9 @@ func (b *windowsBackend) openShared(ctx context.Context, cfg StreamConfig, d3dDe
 		st.handle.Delete()
 		return nil, classifyWithCode(C.GoString(errBuf), int(code))
 	}
+	st.mu.Lock()
 	st.stream = stream
+	st.mu.Unlock()
 	st.startWatch()
 	return st, nil
 }
@@ -124,6 +142,12 @@ type wgcStream struct {
 	handle   cgo.Handle
 	onTex    func(tex uintptr, width, height int, pts time.Duration)
 	maxWidth int
+
+	previewTex     *mygonative.Texture // GPU preview frames, nil for CPU only
+	previewShared  *mygonative.SharedTexture
+	previewHandle  uintptr
+	previewGap     int64 // ns between preview presents, 0 every frame
+	lastPreviewPts int64
 
 	mu     sync.Mutex
 	stream unsafe.Pointer
@@ -209,11 +233,33 @@ func (s *wgcStream) startWatch() {
 //export goWGCTexture
 func goWGCTexture(handle C.uintptr_t, tex unsafe.Pointer, width, height C.int, pts C.longlong) {
 	st, ok := cgo.Handle(handle).Value().(*wgcStream)
-	if !ok || st.onTex == nil || tex == nil {
+	if !ok || tex == nil {
 		return
 	}
 	w, h := int(width), int(height)
 	if w <= 0 || h <= 0 {
+		return
+	}
+	if st.previewTex != nil {
+		if st.previewGap <= 0 || st.lastPreviewPts == 0 || int64(pts)-st.lastPreviewPts >= st.previewGap {
+			st.mu.Lock()
+			streamPtr := st.stream
+			st.mu.Unlock()
+			var sharedHandle C.uintptr_t
+			var ow, oh C.int
+			if streamPtr != nil && C.ottr_wgc_share_preview(streamPtr, tex, C.int(w), C.int(h), &sharedHandle, &ow, &oh) == 0 && sharedHandle != 0 {
+				if uintptr(sharedHandle) != st.previewHandle {
+					st.previewHandle = uintptr(sharedHandle)
+					st.previewShared = mygonative.ShareTexture(uintptr(sharedHandle))
+				}
+				if st.previewShared != nil {
+					st.previewTex.PresentDXGI(st.previewShared, int(ow), int(oh), nil)
+					st.lastPreviewPts = int64(pts)
+				}
+			}
+		}
+	}
+	if st.onTex == nil {
 		return
 	}
 	st.onTex(uintptr(tex), w, h, time.Duration(pts))

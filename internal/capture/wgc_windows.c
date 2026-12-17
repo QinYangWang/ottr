@@ -11,6 +11,7 @@
 #include <d3d11.h>
 #include <dwmapi.h>
 #include <dxgi.h>
+#include <dxgi1_2.h>
 #include <roapi.h>
 #include <winstring.h>
 #include <stdio.h>
@@ -61,6 +62,15 @@ struct Stream {
 	ID3D11Device *device;
 	ID3D11DeviceContext *context;
 	ID3D11Texture2D *staging;
+	/* Shared texture for GPU preview presentation (native.Texture.PresentDXGI):
+	 * a BGRA8 NT-handle texture with a keyed mutex on key 0, the frame copied
+	 * into it on the same device. Retired handles stay open until close so a
+	 * renderer still opening an earlier size is never handed a closed one. */
+	ID3D11Texture2D *share_tex;
+	HANDLE share_handle;
+	int share_w, share_h;
+	HANDLE *retired_handles;
+	int retired_count;
 
 	ottr_frame_cb fcb;
 	ottr_tex_cb tcb;
@@ -614,6 +624,71 @@ int ottr_wgc_alive(const char *id) {
 	return IsWindowVisible(hwnd) && GetWindowTextLengthW(hwnd) > 0;
 }
 
+int ottr_wgc_share_preview(void *p, void *frame_tex, int width, int height,
+	uintptr_t *handle, int *out_w, int *out_h) {
+	Stream *s = (Stream *)p;
+	if (!s || !frame_tex || width <= 0 || height <= 0 || !handle || !out_w || !out_h) return -1;
+	if (!s->share_tex || s->share_w != width || s->share_h != height) {
+		if (s->share_handle) {
+			HANDLE *grown = (HANDLE *)realloc(s->retired_handles,
+				sizeof(HANDLE) * (size_t)(s->retired_count + 1));
+			if (grown) {
+				s->retired_handles = grown;
+				s->retired_handles[s->retired_count++] = s->share_handle;
+			} else {
+				CloseHandle(s->share_handle);
+			}
+			s->share_handle = NULL;
+		}
+		if (s->share_tex) {
+			ID3D11Texture2D_Release(s->share_tex);
+			s->share_tex = NULL;
+		}
+		D3D11_TEXTURE2D_DESC d;
+		memset(&d, 0, sizeof(d));
+		d.Width = (UINT)width;
+		d.Height = (UINT)height;
+		d.MipLevels = 1;
+		d.ArraySize = 1;
+		d.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+		d.SampleDesc.Count = 1;
+		d.Usage = D3D11_USAGE_DEFAULT;
+		d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+		d.MiscFlags = D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
+		if (FAILED(ID3D11Device_CreateTexture2D(s->device, &d, NULL, &s->share_tex)) || !s->share_tex) {
+			s->share_tex = NULL;
+			return -1;
+		}
+		IDXGIResource1 *res = NULL;
+		if (FAILED(ID3D11Texture2D_QueryInterface(s->share_tex, &IID_IDXGIResource1, (void **)&res)) || !res) {
+			return -1;
+		}
+		HRESULT hr = IDXGIResource1_CreateSharedHandle(res, NULL,
+			DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE, NULL, &s->share_handle);
+		IDXGIResource1_Release(res);
+		if (FAILED(hr) || !s->share_handle) {
+			return -1;
+		}
+		s->share_w = width;
+		s->share_h = height;
+	}
+	IDXGIKeyedMutex *mutex = NULL;
+	if (FAILED(ID3D11Texture2D_QueryInterface(s->share_tex, &IID_IDXGIKeyedMutex, (void **)&mutex)) || !mutex) {
+		return -1;
+	}
+	if (FAILED(IDXGIKeyedMutex_AcquireSync(mutex, 0, INFINITE))) {
+		IDXGIKeyedMutex_Release(mutex);
+		return -1;
+	}
+	ID3D11DeviceContext_CopyResource(s->context, (ID3D11Resource *)s->share_tex, (ID3D11Resource *)frame_tex);
+	IDXGIKeyedMutex_ReleaseSync(mutex, 0);
+	IDXGIKeyedMutex_Release(mutex);
+	*handle = (uintptr_t)s->share_handle;
+	*out_w = width;
+	*out_h = height;
+	return 0;
+}
+
 void ottr_wgc_close(void *p) {
 	Stream *s = (Stream *)p;
 	if (!s) return;
@@ -631,6 +706,20 @@ void ottr_wgc_close(void *p) {
 	release(s->pool);
 	release(s->item);
 	release(s->staging);
+	if (s->share_tex) {
+		ID3D11Texture2D_Release(s->share_tex);
+		s->share_tex = NULL;
+	}
+	if (s->share_handle) {
+		CloseHandle(s->share_handle);
+		s->share_handle = NULL;
+	}
+	for (int i = 0; i < s->retired_count; i++) {
+		CloseHandle(s->retired_handles[i]);
+	}
+	free(s->retired_handles);
+	s->retired_handles = NULL;
+	s->retired_count = 0;
 	release(s->context);
 	release(s->device);
 	release(s->wrt_device);

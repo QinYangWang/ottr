@@ -26,6 +26,7 @@ import (
 	"time"
 	"unsafe"
 
+	mygonative "github.com/egoist/mygo/native"
 	"github.com/egoist/mygo/plugins/permissionflow"
 )
 
@@ -79,6 +80,13 @@ func (b *darwinBackend) OpenWithGPUDevice(ctx context.Context, cfg StreamConfig,
 	return b.openShared(ctx, cfg, onTex)
 }
 
+// OpenTextureStream opens a stream that presents its frames into
+// cfg.PreviewTexture's IOSurface with no CPU copy; Next only waits for the
+// stream to end.
+func (b *darwinBackend) OpenTextureStream(ctx context.Context, cfg StreamConfig) (Stream, error) {
+	return b.openShared(ctx, cfg, nil)
+}
+
 func (b *darwinBackend) openShared(_ context.Context, cfg StreamConfig, onTex func(tex uintptr, width, height int, pts time.Duration)) (Stream, error) {
 	id := C.CString(cfg.SourceID)
 	defer C.free(unsafe.Pointer(id))
@@ -90,16 +98,24 @@ func (b *darwinBackend) openShared(_ context.Context, cfg StreamConfig, onTex fu
 	errBuf := (*C.char)(C.malloc(256))
 	defer C.free(unsafe.Pointer(errBuf))
 
+	st.previewTex = cfg.PreviewTexture
+	if cfg.PreviewTexture != nil && cfg.FPS > previewFPS {
+		st.previewGap = int64(time.Second/previewFPS) - int64(25*time.Millisecond)
+	}
 	var pbcb C.ottr_sck_pb_cb
-	if onTex != nil {
+	if onTex != nil || cfg.PreviewTexture != nil {
 		pbcb = (C.ottr_sck_pb_cb)(C.goSCKPixelBuffer)
+	}
+	var fcb C.ottr_sck_frame_cb
+	if cfg.PreviewTexture == nil {
+		fcb = (C.ottr_sck_frame_cb)(C.goSCKFrame)
 	}
 	cursor := C.int(0)
 	if cfg.Cursor {
 		cursor = 1
 	}
 	stream := C.ottr_sck_open(id, cursor, C.int(cfg.FPS), pbcb,
-		(C.ottr_sck_frame_cb)(C.goSCKFrame), (C.ottr_sck_end_cb)(C.goSCKEnd),
+		fcb, (C.ottr_sck_end_cb)(C.goSCKEnd),
 		C.uintptr_t(st.handle), &width, &height, &code, errBuf, 256)
 	if stream == nil {
 		st.handle.Delete()
@@ -115,6 +131,10 @@ type sckStream struct {
 	queue  *frameQueue
 	handle cgo.Handle
 	onTex  func(tex uintptr, width, height int, pts time.Duration)
+
+	previewTex     *mygonative.Texture // GPU preview frames, nil for CPU only
+	previewGap     int64               // ns between preview presents, 0 every frame
+	lastPreviewPts int64
 
 	mu     sync.Mutex
 	stream unsafe.Pointer
@@ -163,7 +183,18 @@ func (s *sckStream) Close() error {
 //export goSCKPixelBuffer
 func goSCKPixelBuffer(handle C.uintptr_t, pb unsafe.Pointer, width, height C.int, pts C.longlong) {
 	st, ok := cgo.Handle(handle).Value().(*sckStream)
-	if !ok || st.onTex == nil || pb == nil {
+	if !ok || pb == nil {
+		return
+	}
+	if st.previewTex != nil {
+		if st.previewGap <= 0 || st.lastPreviewPts == 0 || int64(pts)-st.lastPreviewPts >= st.previewGap {
+			if surface := C.ottr_sck_iosurface_from_pixel_buffer(pb); surface != nil {
+				st.lastPreviewPts = int64(pts)
+				st.previewTex.Present(uintptr(surface))
+			}
+		}
+	}
+	if st.onTex == nil {
 		return
 	}
 	w, h := int(width), int(height)

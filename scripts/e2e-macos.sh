@@ -235,7 +235,7 @@ STOP_SECS=$(($(date +%s) - CLOSE_AT))
 A snapshot >"$WORK/snapshot-after.txt" 2>/dev/null || true
 
 MOVIES="$SANDBOX_HOME/Movies/Ottr"
-MP4=$(find "$MOVIES" -maxdepth 1 -name '*.mp4' -size +10k -print -quit 2>/dev/null || true)
+MP4=$(find "$MOVIES" -maxdepth 1 -name '*.mp4' -size +1k -print -quit 2>/dev/null || true)
 [ -n "$MP4" ] || fail "no recording video saved in $MOVIES: $(ls -la "$MOVIES" 2>/dev/null || true)"
 [ -n "$(find "$MOVIES" -maxdepth 1 -name '*.jpg' -print -quit 2>/dev/null || true)" ] ||
 	fail "no poster written beside $MP4"

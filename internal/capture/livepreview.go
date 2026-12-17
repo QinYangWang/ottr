@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	mygonative "github.com/egoist/mygo/native"
+
 	"ottr/internal/sysres"
 )
 
@@ -141,6 +143,12 @@ func (p *preview) own(cancel context.CancelFunc) {
 	p.mu.Unlock()
 }
 
+// textureStreamBackend is a capture backend that can present its frames on the
+// GPU in StreamConfig.PreviewTexture instead of copying them into Go memory.
+type textureStreamBackend interface {
+	OpenTextureStream(ctx context.Context, cfg StreamConfig) (Stream, error)
+}
+
 // previewer holds the stream behind a preview, and swaps it when the source
 // changes. It is the idle picture, shown before a recording starts.
 type Previewer struct {
@@ -150,6 +158,7 @@ type Previewer struct {
 	source   string
 	cancel   context.CancelFunc
 	preview  *preview
+	texture  *mygonative.Texture // set while a texture stream is showing
 	err      error
 	onChange func() // called when a new picture lands or the stream fails
 }
@@ -200,6 +209,35 @@ func (p *Previewer) Show(sourceID string) {
 func (p *Previewer) run(ctx context.Context, sourceID string, pv *preview) {
 	defer sysres.ScheduleReclaim(350 * time.Millisecond)
 	defer pv.close()
+	// Prefer the GPU texture path: frames stay on the GPU and the window draws
+	// them as an image, with no CPU copy, scale or bitmap upload. Backends
+	// without it, or a stream that fails to open, fall back to the CPU path
+	// below.
+	if tb, ok := p.backend.(textureStreamBackend); ok {
+		tex := mygonative.NewTexture()
+		cfg := StreamConfig{SourceID: sourceID, FPS: previewFPS, PreviewTexture: tex}
+		stream, err := tb.OpenTextureStream(ctx, cfg)
+		if err == nil {
+			p.setTextured(sourceID, tex)
+			defer func() {
+				tex.Clear()
+				p.clearTextured(sourceID, tex)
+				stream.Close()
+			}()
+			for {
+				_, err := stream.Next(ctx)
+				if err != nil {
+					if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+						p.fail(sourceID, err)
+					}
+					return
+				}
+			}
+		}
+		if ctx.Err() != nil {
+			return
+		}
+	}
 	stream, err := p.backend.Open(ctx, StreamConfig{SourceID: sourceID, FPS: previewFPS, Cursor: false, MaxWidth: previewWidth})
 	if err != nil {
 		p.fail(sourceID, err)
@@ -228,6 +266,38 @@ func (p *Previewer) fail(sourceID string, err error) {
 	p.err = err
 	p.mu.Unlock()
 	p.notify()
+}
+
+// Texture returns the GPU texture the preview is presenting frames into, or
+// nil when the preview uses the CPU path (Frame). The window draws the texture
+// as an image and needs no view rebuild per frame: presenting calls the
+// image's invalidate, which repaints it.
+func (p *Previewer) Texture() *mygonative.Texture {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.texture
+}
+
+// setTextured records tex as the texture stream showing sourceID and asks the
+// window to rebuild once so its Image switches to the texture.
+func (p *Previewer) setTextured(sourceID string, tex *mygonative.Texture) {
+	p.mu.Lock()
+	if p.source != sourceID {
+		p.mu.Unlock()
+		return
+	}
+	p.texture = tex
+	p.mu.Unlock()
+	p.notify()
+}
+
+// clearTextured drops tex from the preview if it is still the one showing.
+func (p *Previewer) clearTextured(sourceID string, tex *mygonative.Texture) {
+	p.mu.Lock()
+	if p.source == sourceID && p.texture == tex {
+		p.texture = nil
+	}
+	p.mu.Unlock()
 }
 
 // Frame returns the latest picture, or nil before the first one. It is a new
@@ -308,7 +378,7 @@ func (p *Previewer) stopLocked() {
 	if p.cancel != nil {
 		p.cancel()
 	}
-	p.cancel, p.preview, p.source, p.err = nil, nil, "", nil
+	p.cancel, p.preview, p.source, p.texture, p.err = nil, nil, "", nil, nil
 }
 
 // scaleFrame converts BGRA to RGBA and scales it to at most maxWidth,
