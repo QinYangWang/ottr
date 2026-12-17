@@ -753,11 +753,12 @@ func hasDegenerateRepetition(core string) bool {
 }
 
 // liveStreamStepMs is how often `crispasr --stream` re-runs VAD over the open
-// utterance. A shorter step re-decodes very short windows whose edges land in
-// the middle of words; measured on a 24-minute Japanese video, 1000 ms cut
-// live character error from 17.6% to 7.3% against a 500 ms step (with the
-// silence window below).
-const liveStreamStepMs = 1000
+// utterance, and so how often a partial line is revised. 500 ms cut lines in
+// the wrong places (17.6% character error on a 24-minute Japanese video against
+// a full-file transcript); 800 ms matches 1000 ms on average across four
+// 3-minute samples (17.9%) while revising partials a quarter more often, which
+// keeps the caption moving instead of stalling and then jumping a whole clause.
+const liveStreamStepMs = 800
 
 // liveStreamMergeGap caps how much silence is bridged inside one utterance. It
 // has to stay below the final-on-silence window, or a line is closed before it

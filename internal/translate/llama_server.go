@@ -16,24 +16,52 @@ import (
 	"time"
 )
 
-const defaultLlamaIdleTimeout = 45 * time.Second
+// defaultLlamaIdleTimeout is how long llama-server stays warm after the last
+// translation request before it exits. The model is most of the memory a local
+// translation costs (~1.3 GB for a 2B Q4 quant), so it is only kept while lines
+// are actually being translated; a warm restart costs about half a second.
+const defaultLlamaIdleTimeout = 5 * time.Second
 
 // llamaRuntime manages a single on-demand llama-server sidecar process for
 // local GGUF subtitle translation. It starts lazily on the first translation
-// call, keeps warm for low-latency live subtitles, exposes its PID for
-// performance monitoring, and shuts down after an idle period to free RAM/VRAM.
+// call (or ahead of it through PrepareLocal), stays warm only while requests
+// keep arriving, exposes its PID for performance monitoring, and exits a few
+// seconds after the last one so the model's memory goes back to the OS.
 type llamaRuntime struct {
 	mu          sync.Mutex
-	cmd         *exec.Cmd
-	done        chan struct{}
-	pid         int
-	modelPath   string
-	baseURL     string
-	idleTimer   *time.Timer
+	run         *llamaRun
 	idleTimeout time.Duration
+
+	// command and wait are the process launcher and the readiness wait; tests
+	// replace them so no llama-server binary is needed.
+	command func(name string, args ...string) *exec.Cmd
+	wait    func(healthURL string, done <-chan struct{}, stderr *bytes.Buffer) error
 
 	extraPIDsMu sync.Mutex
 	extraPIDs   map[int]struct{}
+}
+
+// llamaRun is one llama-server process: while it is starting, ready is open
+// and other callers wait on it instead of starting a second one.
+type llamaRun struct {
+	cmd       *exec.Cmd
+	done      chan struct{} // closed when the process exited
+	ready     chan struct{} // closed once the startup result (startErr) is known
+	startErr  error
+	pid       int
+	modelPath string
+	baseURL   string
+	healthURL string
+	idleTimer *time.Timer
+}
+
+func (run *llamaRun) alive() bool {
+	select {
+	case <-run.done:
+		return false
+	default:
+		return true
+	}
 }
 
 func newLlamaRuntime() *llamaRuntime {
@@ -54,9 +82,13 @@ func pickLoopbackPort() (int, error) {
 	return port, nil
 }
 
-// Ensure starts llama-server with modelPath if not already running with that
-// model, waits for /health to report 200 OK, resets the idle timer, and returns
-// its OpenAI-compatible base URL (http://127.0.0.1:<port>/v1).
+// Ensure starts llama-server with modelPath if none is running for it, waits
+// for /health to report 200 OK, resets the idle timer, and returns its
+// OpenAI-compatible base URL (http://127.0.0.1:<port>/v1).
+//
+// Concurrent callers share one startup: a second Ensure that arrives while the
+// model is still loading waits for that same process rather than launching
+// another.
 func (r *llamaRuntime) Ensure(ctx context.Context, binPath, modelPath string) (string, error) {
 	if binPath == "" {
 		return "", errors.New("llama-server is not installed; download a local translation model in Settings › Translation")
@@ -66,18 +98,41 @@ func (r *llamaRuntime) Ensure(ctx context.Context, binPath, modelPath string) (s
 	}
 
 	r.mu.Lock()
-	if r.cmd != nil && r.modelPath == modelPath && r.aliveLocked() {
-		r.resetIdleLocked()
-		u := r.baseURL
+	if run := r.run; run != nil && run.modelPath == modelPath && run.alive() {
+		r.resetIdleLocked(run)
 		r.mu.Unlock()
-		return u, nil
+		return awaitLlamaRun(ctx, run)
 	}
 	r.stopLocked()
-
-	port, err := pickLoopbackPort()
+	run, err := r.startLocked(binPath, modelPath)
 	if err != nil {
 		r.mu.Unlock()
-		return "", fmt.Errorf("allocate llama-server port: %w", err)
+		return "", err
+	}
+	r.run = run
+	r.mu.Unlock()
+	return awaitLlamaRun(ctx, run)
+}
+
+// awaitLlamaRun waits for the run's health check, or for ctx to end.
+func awaitLlamaRun(ctx context.Context, run *llamaRun) (string, error) {
+	select {
+	case <-run.ready:
+		if run.startErr != nil {
+			return "", run.startErr
+		}
+		return run.baseURL, nil
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+// startLocked launches one llama-server process and returns before it is
+// ready: readyUp reports readiness through run.ready. r.mu is held.
+func (r *llamaRuntime) startLocked(binPath, modelPath string) (*llamaRun, error) {
+	port, err := pickLoopbackPort()
+	if err != nil {
+		return nil, fmt.Errorf("allocate llama-server port: %w", err)
 	}
 	args := []string{
 		"-m", modelPath,
@@ -90,52 +145,63 @@ func (r *llamaRuntime) Ensure(ctx context.Context, binPath, modelPath string) (s
 		"--no-webui",
 		"--cache-prompt",
 	}
-	cmd := exec.Command(binPath, args...)
+	command := r.command
+	if command == nil {
+		command = exec.Command
+	}
+	cmd := command(binPath, args...)
 	configureLlamaCmd(cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
-		r.mu.Unlock()
-		return "", fmt.Errorf("start llama-server: %w", err)
+		return nil, fmt.Errorf("start llama-server: %w", err)
 	}
-
-	done := make(chan struct{})
-	pid := 0
+	run := &llamaRun{
+		cmd:       cmd,
+		done:      make(chan struct{}),
+		ready:     make(chan struct{}),
+		modelPath: modelPath,
+		baseURL:   fmt.Sprintf("http://127.0.0.1:%d/v1", port),
+		healthURL: fmt.Sprintf("http://127.0.0.1:%d/health", port),
+	}
 	if cmd.Process != nil {
-		pid = cmd.Process.Pid
+		run.pid = cmd.Process.Pid
 	}
-	r.cmd = cmd
-	r.done = done
-	r.pid = pid
-	r.modelPath = modelPath
-	r.baseURL = fmt.Sprintf("http://127.0.0.1:%d/v1", port)
-	healthURL := fmt.Sprintf("http://127.0.0.1:%d/health", port)
-	r.resetIdleLocked()
-	r.mu.Unlock()
-
 	go func() {
 		_ = cmd.Wait()
-		close(done)
+		close(run.done)
 		r.mu.Lock()
-		if r.cmd == cmd {
-			r.cmd = nil
-			r.done = nil
-			r.pid = 0
-			r.modelPath = ""
-			r.baseURL = ""
-			if r.idleTimer != nil {
-				r.idleTimer.Stop()
-				r.idleTimer = nil
-			}
+		if r.run == run {
+			r.stopLocked()
 		}
 		r.mu.Unlock()
 	}()
+	go r.readyUp(run, &stderr)
+	return run, nil
+}
 
-	if err := waitLlamaHealth(ctx, healthURL, done, &stderr); err != nil {
-		r.Close()
-		return "", err
+// readyUp waits for llama-server's health endpoint and publishes the result to
+// every caller waiting on run.ready. A failed start kills the process at once;
+// a ready one starts its idle countdown.
+func (r *llamaRuntime) readyUp(run *llamaRun, stderr *bytes.Buffer) {
+	wait := r.wait
+	var err error
+	if wait != nil {
+		err = wait(run.healthURL, run.done, stderr)
+	} else {
+		err = waitLlamaHealth(context.Background(), run.healthURL, run.done, stderr)
 	}
-	return fmt.Sprintf("http://127.0.0.1:%d/v1", port), nil
+	r.mu.Lock()
+	run.startErr = err
+	if r.run == run {
+		if err != nil {
+			r.stopLocked()
+		} else {
+			r.resetIdleLocked(run)
+		}
+	}
+	r.mu.Unlock()
+	close(run.ready)
 }
 
 func waitLlamaHealth(ctx context.Context, healthURL string, done <-chan struct{}, stderr *bytes.Buffer) error {
@@ -176,53 +242,40 @@ func waitLlamaHealth(ctx context.Context, healthURL string, done <-chan struct{}
 	return errors.New("llama-server did not become ready in time")
 }
 
-func (r *llamaRuntime) aliveLocked() bool {
-	if r.done == nil {
-		return false
-	}
-	select {
-	case <-r.done:
-		return false
-	default:
-		return true
-	}
-}
-
-func (r *llamaRuntime) resetIdleLocked() {
+// resetIdleLocked arms run's exit for idleTimeout after the last request.
+func (r *llamaRuntime) resetIdleLocked(run *llamaRun) {
 	if r.idleTimeout <= 0 {
 		return
 	}
-	if r.idleTimer != nil {
-		r.idleTimer.Stop()
+	if run.idleTimer != nil {
+		run.idleTimer.Stop()
 	}
-	cmd := r.cmd
-	r.idleTimer = time.AfterFunc(r.idleTimeout, func() {
+	run.idleTimer = time.AfterFunc(r.idleTimeout, func() {
 		r.mu.Lock()
-		if r.cmd == cmd {
+		if r.run == run {
 			r.stopLocked()
 		}
 		r.mu.Unlock()
 	})
 }
 
+// stopLocked ends the current run, if any. r.mu is held.
 func (r *llamaRuntime) stopLocked() {
-	if r.idleTimer != nil {
-		r.idleTimer.Stop()
-		r.idleTimer = nil
-	}
-	cmd, done := r.cmd, r.done
-	r.cmd, r.done, r.pid, r.modelPath, r.baseURL = nil, nil, 0, "", ""
-	if cmd == nil {
+	run := r.run
+	if run == nil {
 		return
 	}
-	if cmd.Process != nil {
-		_ = cmd.Process.Kill()
+	r.run = nil
+	if run.idleTimer != nil {
+		run.idleTimer.Stop()
+		run.idleTimer = nil
 	}
-	if done != nil {
-		select {
-		case <-done:
-		case <-time.After(2 * time.Second):
-		}
+	if run.cmd != nil && run.cmd.Process != nil {
+		_ = run.cmd.Process.Kill()
+	}
+	select {
+	case <-run.done:
+	case <-time.After(2 * time.Second):
 	}
 }
 
@@ -259,8 +312,8 @@ func (r *llamaRuntime) TrackWorkerPID(pid int) func() {
 func (r *llamaRuntime) WorkerPIDs() []int {
 	var out []int
 	r.mu.Lock()
-	if r.pid > 0 && r.aliveLocked() {
-		out = append(out, r.pid)
+	if run := r.run; run != nil && run.alive() && run.pid > 0 {
+		out = append(out, run.pid)
 	}
 	r.mu.Unlock()
 

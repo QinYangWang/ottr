@@ -305,3 +305,100 @@ func TestLiveTranslationLateEnablePrioritizesNewestAndCapsConcurrency(t *testing
 		t.Fatal("resetLiveTranslation did not cancel in-flight request context")
 	}
 }
+
+// The line still being spoken is translated as it grows, so the translation
+// follows the speech instead of waiting for the pause that ends the line.
+func TestLiveTranslationDraftsTheOpenLine(t *testing.T) {
+	old := liveTransDraftEvery
+	liveTransDraftEvery = 0
+	defer func() { liveTransDraftEvery = old }()
+	var mu sync.Mutex
+	var asked []string
+	a := &App{trLang: "en", liveTranslate: true}
+	a.liveTranslator = func(_ context.Context, texts []string, _, target string) ([]string, error) {
+		mu.Lock()
+		asked = append(asked, texts[0])
+		mu.Unlock()
+		out := make([]string, len(texts))
+		for i, s := range texts {
+			out[i] = target + ":" + s
+		}
+		return out, nil
+	}
+
+	a.reviseLive(asr.LiveSubtitle{Utterance: 1, Text: "你好世界"})
+	waitLive(t, a, func() bool { return a.liveTrans[1].translated == "en:你好世界" })
+	a.reviseLive(asr.LiveSubtitle{Utterance: 1, Text: "你好世界，今天天气很好", Final: true})
+	waitLive(t, a, func() bool { return a.liveTrans[1].translated == "en:你好世界，今天天气很好" })
+	mu.Lock()
+	calls := len(asked)
+	mu.Unlock()
+	if calls != 2 {
+		t.Fatalf("expected a draft and a final translation, got %d calls %v", calls, asked)
+	}
+}
+
+// Drafts are spaced out while the line keeps growing; short fragments are not
+// sent at all.
+func TestLiveTranslationDraftIsThrottledAndSkipsFragments(t *testing.T) {
+	old := liveTransDraftEvery
+	liveTransDraftEvery = time.Hour
+	defer func() { liveTransDraftEvery = old }()
+	var mu sync.Mutex
+	calls := 0
+	a := &App{trLang: "en", liveTranslate: true}
+	a.liveTranslator = func(_ context.Context, texts []string, _, _ string) ([]string, error) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		return []string{"T:" + texts[0]}, nil
+	}
+	a.reviseLive(asr.LiveSubtitle{Utterance: 1, Text: "你好"}) // too short to draft
+	a.drain()
+	if got := callCount(&mu, &calls); got != 0 {
+		t.Fatalf("a two-rune open line was drafted: %d calls", got)
+	}
+	a.reviseLive(asr.LiveSubtitle{Utterance: 1, Text: "你好世界"})
+	waitLive(t, a, func() bool { return a.liveTrans[1].translated == "T:你好世界" })
+	a.reviseLive(asr.LiveSubtitle{Utterance: 1, Text: "你好世界，今天"})
+	a.drain()
+	if got := callCount(&mu, &calls); got != 1 {
+		t.Fatalf("a second draft went out inside the interval: %d calls", got)
+	}
+}
+
+// A draft that the final line overtook is dropped rather than shown as the
+// final translation.
+func TestLiveTranslationDropsADraftTheFinalOvertook(t *testing.T) {
+	old := liveTransDraftEvery
+	liveTransDraftEvery = 0
+	defer func() { liveTransDraftEvery = old }()
+	a := &App{trLang: "en", liveTranslate: true}
+	release := make(chan struct{})
+	firstStarted := make(chan struct{})
+	var mu sync.Mutex
+	calls := 0
+	a.liveTranslator = func(_ context.Context, texts []string, _, _ string) ([]string, error) {
+		mu.Lock()
+		calls++
+		n := calls
+		mu.Unlock()
+		if n == 1 {
+			close(firstStarted)
+			<-release
+		}
+		return []string{"T:" + texts[0]}, nil
+	}
+	a.reviseLive(asr.LiveSubtitle{Utterance: 1, Text: "初版のテキスト"})
+	select {
+	case <-firstStarted:
+	case <-time.After(time.Second):
+		t.Fatal("the draft was never sent")
+	}
+	a.reviseLive(asr.LiveSubtitle{Utterance: 1, Text: "決定版のテキスト", Final: true})
+	close(release)
+	waitLive(t, a, func() bool { return a.liveTrans[1].translated == "T:決定版のテキスト" })
+	if got := a.liveTrans[1].text; got != "決定版のテキスト" {
+		t.Errorf("stored translation is for %q, want the final text", got)
+	}
+}
