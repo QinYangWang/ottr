@@ -95,9 +95,7 @@ func TestWindowShowsTranscript(t *testing.T) {
 	tt.Frame()
 	a.openDetail(id)
 	tt.Frame()
-	for i := 0; i < 5 && !tt.HasText("first line"); i++ {
-		tt.Frame()
-	}
+	waitFor(t, tt, "first line")
 	if !tt.HasText("first line") || !tt.HasText("second line") {
 		t.Fatalf("the transcript did not show: %q", tt.Texts())
 	}
@@ -183,9 +181,7 @@ func TestWindowShowsTranscript(t *testing.T) {
 	if err := tt.Click("Summary"); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 5 && !tt.HasText("No summary yet"); i++ {
-		tt.Frame()
-	}
+	waitFor(t, tt, "No summary yet")
 	if !tt.HasText("No summary yet") {
 		t.Errorf("the Summary tab says %q", tt.Texts())
 	}
@@ -303,9 +299,7 @@ func TestDeleteMedia(t *testing.T) {
 	if len(a.media) != 0 {
 		t.Fatalf("still %d records", len(a.media))
 	}
-	for i := 0; i < 5 && !tt.HasText("Record your first screen"); i++ {
-		tt.Frame()
-	}
+	waitFor(t, tt, "Record your first screen")
 	if !tt.HasText("Record your first screen") {
 		t.Errorf("the empty library says %q", tt.Texts())
 	}
