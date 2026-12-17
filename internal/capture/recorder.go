@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	mygonative "github.com/egoist/mygo/native"
 
 	"ottr/internal/library"
 	"ottr/internal/media"
@@ -123,21 +124,22 @@ type Recorder struct {
 }
 
 type session struct {
-	file     string
-	started  time.Time
-	poster   []byte
-	writer   recordingWriter
-	pump     *framePump
-	mix      *pcmMixer
-	audio    []*audioStream
-	preview  *preview
-	cancel   context.CancelFunc
-	stopGPU  func()
-	gone     atomic.Bool
-	errMu    sync.Mutex
-	errCause error
-	sink     *liveFeed
-	live     *LiveLine
+	file       string
+	started    time.Time
+	poster     []byte
+	writer     recordingWriter
+	pump       *framePump
+	mix        *pcmMixer
+	audio      []*audioStream
+	preview    *preview
+	previewTex *mygonative.Texture // GPU preview frames, nil on the CPU path
+	cancel     context.CancelFunc
+	stopGPU    func()
+	gone       atomic.Bool
+	errMu      sync.Mutex
+	errCause   error
+	sink       *liveFeed
+	live       *LiveLine
 }
 
 // SetLiveText records the current live subtitle for State, called by the live
@@ -357,6 +359,7 @@ func (r *Recorder) Start(cfg Config) error {
 	var gpuPaused bool
 	var gpuPauseAt time.Duration
 	var stopGPU func()
+	var previewTex *mygonative.Texture
 	if d3dDev := writer.GPUDevice(); d3dDev != 0 && canZeroCopy {
 		onTex := func(tex uintptr, w, h int, pts time.Duration) {
 			gpuMu.Lock()
@@ -397,11 +400,13 @@ func (r *Recorder) Start(cfg Config) error {
 				fail(err)
 			}
 		}
-		if zstream, zerr := zb.OpenWithGPUDevice(ctx, StreamConfig{SourceID: cfg.SourceID, FPS: recordFPS, Cursor: true, MaxWidth: previewWidth}, d3dDev, onTex); zerr == nil {
+		candidate := mygonative.NewTexture()
+		if zstream, zerr := zb.OpenWithGPUDevice(ctx, StreamConfig{SourceID: cfg.SourceID, FPS: recordFPS, Cursor: true, MaxWidth: previewWidth, PreviewTexture: candidate}, d3dDev, onTex); zerr == nil {
 			if stream != nil {
 				stream.Close()
 			}
 			stream = zstream
+			previewTex = candidate
 			zeroCopy = true
 			stopGPU = func() {
 				gpuMu.Lock()
@@ -409,6 +414,8 @@ func (r *Recorder) Start(cfg Config) error {
 				gpuMu.Unlock()
 				_ = zstream.Close()
 			}
+		} else {
+			candidate.Clear()
 		}
 	}
 	if stream == nil {
@@ -437,7 +444,8 @@ func (r *Recorder) Start(cfg Config) error {
 	frame = Frame{} // release the initial probe frame buffer immediately
 	sess := &session{
 		file: file, started: time.Now(), poster: poster, writer: writer, pump: pump,
-		mix: mix, audio: audio, preview: preview, cancel: cancel, stopGPU: stopGPU, sink: sink,
+		mix: mix, audio: audio, preview: preview, previewTex: previewTex,
+		cancel: cancel, stopGPU: stopGPU, sink: sink,
 	}
 	fail = sess.fail
 	r.current = sess
@@ -481,6 +489,11 @@ func (r *Recorder) Stop() (library.Media, error) {
 		return library.Media{}, errors.New("not recording")
 	}
 	defer sess.cleanup()
+	if sess.previewTex != nil {
+		// Let go of the preview's frames before the stream closes the shared
+		// texture handles they came from.
+		sess.previewTex.Clear()
+	}
 
 	stopAudio(sess.audio)
 	if sess.stopGPU != nil {
@@ -574,6 +587,9 @@ func (s *session) cause() error {
 func (s *session) cleanup() {
 	stopAudio(s.audio)
 	s.cancel()
+	if s.previewTex != nil {
+		s.previewTex.Clear()
+	}
 	if s.preview != nil {
 		s.preview.close()
 	}
@@ -611,6 +627,17 @@ func (r *Recorder) Preview() *image.RGBA {
 		return nil
 	}
 	return pv.Frame()
+}
+
+// PreviewTexture returns the GPU texture the active recording presents its
+// preview frames into, or nil when the preview uses the CPU path (Preview).
+func (r *Recorder) PreviewTexture() *mygonative.Texture {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.current == nil {
+		return nil
+	}
+	return r.current.previewTex
 }
 
 // previewOf returns the preview of the active recording, if any.

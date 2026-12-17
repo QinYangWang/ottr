@@ -3,6 +3,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
+#import <IOSurface/IOSurface.h>
 #import <Foundation/Foundation.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <dispatch/dispatch.h>
@@ -296,6 +297,14 @@ void *ottr_sck_open(const char *id, int cursor, int max_fps,
 		set_sck_err(err, errlen, @"ScreenCaptureKit requires macOS 12.3+");
 		return NULL;
 	}
+}
+
+void *ottr_sck_iosurface_from_pixel_buffer(void *pb) {
+	if (!pb) return NULL;
+	IOSurfaceRef surface = CVPixelBufferGetIOSurface((CVPixelBufferRef)pb);
+	if (!surface) return NULL;
+	CFRetain(surface);
+	return (void *)surface;
 }
 
 void ottr_sck_close(void *ptr) {
