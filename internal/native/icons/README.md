@@ -35,7 +35,7 @@ Custom providers fall back to the provider's initial letter in `providerTile`.
 | `captions` | Live Subtitles in the rail, the recorder's captions button, captions |
 | `language-circle` | the spoken language |
 | `translate` | translation, Speech & translation |
-| `graduation-cap` | Practice, in the rail and the sidebar |
+| `graduation-cap` | Practice (drawn as the orb in the rail) |
 | `mic-01`, `mic-off-01` | the microphone, on and off, Virtual Mic and Settings' Speech section |
 | `library` | Library |
 | `users` | Speakers |
@@ -60,5 +60,6 @@ Custom providers fall back to the provider's initial letter in `providerTile`.
 | `plus-sign` | Add provider, on Settings › Speech & translation |
 | `alert-circle`, `alert-02` | failed, needs attention |
 | `file-text`, `sparkles` | transcribed, summaries |
+| `message-01` | Practice in the sidebar |
 | `audio-waveform`, `film-01`, `image-01`, `folder-open` | transcription / audio-only media, a video, a screenshot, a folder |
 | `arrow-up-02`, `arrow-down-02`, `more-horizontal`, `user-x` | sort, more, remove a speaker |
