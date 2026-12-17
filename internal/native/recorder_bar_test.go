@@ -2,15 +2,18 @@ package native
 
 import (
 	"context"
+	"image/color"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/asr"
 	"ottr/internal/capture"
+	"ottr/internal/native/kit"
 )
 
 func recorderBarApp(t *testing.T) *App {
@@ -607,8 +610,25 @@ func TestSettingsTakesThePaneWhileAudioRecording(t *testing.T) {
 // recording runs.
 func TestWordmarkDotTurnsRedWhileRecording(t *testing.T) {
 	a := recorderBarApp(t)
-	tt := ui.NewTester(rooted(func() { a.frame(a.applyTheme()) }), WideWidth, WideHeight)
+	var p kit.Palette
+	tt := ui.NewTester(rooted(func() {
+		theme := a.applyTheme()
+		p = pal(theme)
+		a.frame(theme)
+	}), WideWidth, WideHeight)
 	tt.Frame()
+	near := func(c color.RGBA, want s.Color) bool {
+		// Compare with the palette itself: subpixel text antialiasing on
+		// Windows tints glyph edges red and blue, which is not the dot.
+		const tol = 20
+		d := func(a, b uint8) bool {
+			if a > b {
+				return a-b <= tol
+			}
+			return b-a <= tol
+		}
+		return d(c.R, want.R) && d(c.G, want.G) && d(c.B, want.B)
+	}
 	dot := func() (blue, red int) {
 		logo, ok := tt.Find("Ottr")
 		if !ok {
@@ -619,9 +639,9 @@ func TestWordmarkDotTurnsRedWhileRecording(t *testing.T) {
 			for x := int(logo.X); x < int(logo.X+logo.W)+12; x++ {
 				c := img.RGBAAt(x, y)
 				switch {
-				case int(c.R)-int(c.B) > 40:
+				case near(c, p.Red):
 					red++
-				case int(c.B)-int(c.R) > 40:
+				case near(c, p.Accent):
 					blue++
 				}
 			}
