@@ -166,9 +166,28 @@ func TestMeterSamplesShareOneFrame(t *testing.T) {
 	}
 }
 
+// The per-line budgets are the baseline for a live caption frame: what one
+// rendered line is allowed to cost in nodes made, nodes measured and texts
+// shaped. A line is a column holding a meta row (a time text) and a text row (a
+// text and, once translated, one more text). Multiplying by liveRenderMax
+// bounds any history length, and unlike a frozen total measured once, the
+// budget does not have to be re-guessed when the cap changes. The reference
+// counts on this engine are in docs/performance.md.
+const (
+	liveLineNodes    = 6 // column, meta row, time text, text row, text, translation
+	liveLineMeasures = 8 // the same plus the row's inner measurements
+	liveLineShapes   = 2 // time and text
+
+	liveFrameNodesBudget    = liveLineNodes*liveRenderMax + 16
+	liveFrameMeasuresBudget = liveLineMeasures*liveRenderMax + 16
+	liveFrameShapesBudget   = liveLineShapes * liveRenderMax
+)
+
 // A live caption frame lays out only the newest liveRenderMax lines: a long
 // meeting must cost the same per revision in node work as a short one, or
-// every partial would remeasure and reshape the whole history.
+// every partial would remeasure and reshape the whole history. The assertion
+// is an invariant (a history past the cap costs exactly what one at the cap
+// does) plus a per-line budget derived from liveLineNodes and friends.
 func TestLiveCaptionFrameWorkIsCapped(t *testing.T) {
 	frameWork := func(lines int) ui.Stats {
 		a := recorderBarApp(t)
@@ -194,7 +213,53 @@ func TestLiveCaptionFrameWorkIsCapped(t *testing.T) {
 		t.Fatalf("a 1000-line history costs %+v per frame, %d lines costs %+v: the render cap is gone",
 			long, liveRenderMax, atCap)
 	}
-	if long.Made > 1200 || long.Measured > 2000 || long.Shaped > 500 {
-		t.Fatalf("one live caption frame did %+v; want it under the capped budget (<=1200 made, <=2000 measured, <=500 shaped)", long)
+	if long.Made > liveFrameNodesBudget || long.Measured > liveFrameMeasuresBudget || long.Shaped > liveFrameShapesBudget {
+		t.Fatalf("one live caption frame did %+v; over the per-line budget (%d made, %d measured, %d shaped)",
+			long, liveFrameNodesBudget, liveFrameMeasuresBudget, liveFrameShapesBudget)
+	}
+}
+
+// Over sustained traffic the meters still ask for at most one frame per
+// audioMeterFrame: forty samples a second from each endpoint must not turn
+// into forty frames a second, only one every coalescing interval.
+func TestMeterSamplesAskForOneFramePerInterval(t *testing.T) {
+	oldFrame, oldNow := audioMeterFrame, meterNow
+	audioMeterFrame = 80 * time.Millisecond
+	clock := time.Unix(0, 0)
+	meterNow = func() time.Time { return clock }
+	defer func() { audioMeterFrame, meterNow = oldFrame, oldNow }()
+
+	a := recorderBarApp(t)
+	a.recording = true
+	a.startedAt = time.Now()
+	tt := ui.NewTester(rooted(func() {
+		a.drain()
+		a.frame(a.applyTheme())
+	}), WideWidth, WideHeight)
+	tt.Frame()
+	a.drain()
+	levels := a.recordingLevels()
+
+	const steps = 80 // two seconds at 25 ms a step, both endpoints every step
+	frames := 0
+	for i := 0; i < steps; i++ {
+		clock = clock.Add(25 * time.Millisecond)
+		levels("mic", 0.25)
+		levels("system", 0.5)
+		for queuedUpdates(a) > 0 {
+			frames++
+			a.drain()
+		}
+	}
+	maxFrames := int(2*time.Second/audioMeterFrame) + 1
+	if frames > maxFrames {
+		t.Fatalf("two seconds of meter samples queued %d frames, want at most %d (one per %v)",
+			frames, maxFrames, audioMeterFrame)
+	}
+	if frames == 0 {
+		t.Fatal("meter samples never asked for a frame")
+	}
+	if len(a.micWave.levels) == 0 || len(a.speakerWave.levels) == 0 {
+		t.Fatalf("the flushed frames applied no levels: mic %v, system %v", a.micWave.levels, a.speakerWave.levels)
 	}
 }
