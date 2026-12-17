@@ -530,3 +530,106 @@ func TestAudioNotesPageRendersSplitTranscriptAndNotes(t *testing.T) {
 		}
 	}
 }
+
+// A growing partial line and a translation landing on it change the captions'
+// height without adding a line. While following, the view stays pinned to the
+// newest words; scrolled up, it stays where the user put it.
+func TestLiveCaptionsFollowGrowingLine(t *testing.T) {
+	a := recorderBarApp(t)
+	a.recording = true
+	a.startedAt = time.Now()
+	a.captionsOpen = true
+	for i := 1; i <= 20; i++ {
+		a.late = append(a.late, liveLine{at: int64(i * 1000), utterance: int64(i), text: "line of live captions to fill the scroll view", final: true})
+	}
+	a.late = append(a.late, liveLine{at: 21000, utterance: 21, text: "partial"})
+	tt := ui.NewTester(rooted(func() { a.liveTranscript(a.applyTheme()) }), 340, 320)
+	tt.Frame()
+	tt.Frame()
+	before := a.liveScroll().MaxY()
+	a.late[len(a.late)-1].text = "partial sentence that keeps growing and wraps onto more lines so the content becomes taller than the view"
+	tt.Frame()
+	if a.liveScroll().MaxY() <= before {
+		t.Fatalf("the growing line did not make the content taller: %v -> %v", before, a.liveScroll().MaxY())
+	}
+	if a.liveScroll().Y() < a.liveScroll().MaxY()-1 {
+		t.Fatalf("a growing line left the newest words below the fold: Y=%v MaxY=%v", a.liveScroll().Y(), a.liveScroll().MaxY())
+	}
+
+	a.liveTrans = map[int64]liveTranslation{21: {text: a.late[len(a.late)-1].text, translated: "翻译"}}
+	tt.Frame()
+	if a.liveScroll().Y() < a.liveScroll().MaxY()-1 {
+		t.Fatalf("a translation on the open line pushed the view off the end: Y=%v MaxY=%v", a.liveScroll().Y(), a.liveScroll().MaxY())
+	}
+
+	a.liveScroll().ScrollTo(0, 0)
+	tt.Frame()
+	tt.Frame()
+	if !a.liveFollowDetached {
+		t.Fatal("scrolling up did not detach auto-follow")
+	}
+	a.late[len(a.late)-1].text += " and even more words arriving while the user reads back"
+	tt.Frame()
+	if a.liveScroll().Y() > 1 {
+		t.Fatalf("a growing line moved a detached view to Y=%v", a.liveScroll().Y())
+	}
+}
+
+// Opening Settings while an audio-only recording runs shows the settings page
+// in the pane: the recording page no longer sits beside the settings sidebar.
+func TestSettingsTakesThePaneWhileAudioRecording(t *testing.T) {
+	a := recorderBarApp(t)
+	a.recording = true
+	a.audioRecording = true
+	a.startedAt = time.Now()
+	a.settingsOpen, a.settingsTab = true, tabGeneral
+	tt := ui.NewTester(rooted(func() { a.frame(a.applyTheme()) }), WideWidth, WideHeight)
+	tt.Frame()
+	if !tt.HasText("Theme") {
+		t.Errorf("Settings › General is not shown while recording: %q", tt.Texts())
+	}
+	if tt.HasText("Audio source") {
+		t.Errorf("the recording page is still shown beside Settings: %q", tt.Texts())
+	}
+
+	a.settingsOpen = false
+	tt.Frame()
+	if !tt.HasText("Stop recording") && !tt.HasText("Pause") {
+		t.Errorf("closing Settings did not return to the recording page: %q", tt.Texts())
+	}
+}
+
+// The dot after the ottr wordmark is the accent colour at rest and red while a
+// recording runs.
+func TestWordmarkDotTurnsRedWhileRecording(t *testing.T) {
+	a := recorderBarApp(t)
+	tt := ui.NewTester(rooted(func() { a.frame(a.applyTheme()) }), WideWidth, WideHeight)
+	tt.Frame()
+	dot := func() (blue, red int) {
+		logo, ok := tt.Find("Ottr")
+		if !ok {
+			t.Fatalf("no Ottr wordmark: %q", tt.Texts())
+		}
+		img := tt.Image()
+		for y := int(logo.Y); y < int(logo.Y+logo.H); y++ {
+			for x := int(logo.X); x < int(logo.X+logo.W)+12; x++ {
+				c := img.RGBAAt(x, y)
+				switch {
+				case int(c.R)-int(c.B) > 40:
+					red++
+				case int(c.B)-int(c.R) > 40:
+					blue++
+				}
+			}
+		}
+		return blue, red
+	}
+	if blue, red := dot(); blue == 0 || red != 0 {
+		t.Fatalf("at rest the dot is not the accent colour: blue=%d red=%d", blue, red)
+	}
+	a.recording = true
+	tt.Frame()
+	if blue, red := dot(); red == 0 || blue != 0 {
+		t.Fatalf("while recording the dot is not red: blue=%d red=%d", blue, red)
+	}
+}

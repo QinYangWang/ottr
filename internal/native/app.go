@@ -203,8 +203,8 @@ type App struct {
 	liveWarn           string // why live text is behind, when it is
 	late               []liveLine
 	liveFollowDetached bool
-	liveFollowLines    int     // the lines the captions last followed to
-	playerStageW       float32 // the player's width as last laid out
+	liveFollowSigAt    map[*ui.ScrollState]string // per captions view: content last pinned to the end
+	playerStageW       float32                    // the player's width as last laid out
 	// provisional keeps the live lines of the recording that just stopped,
 	// shown dimmed while its full pass runs.
 	provisional   []liveLine
@@ -217,6 +217,7 @@ type App struct {
 	liveTrans         map[int64]liveTranslation
 	liveTransBusy     map[int64]bool
 	liveTransFailed   map[int64]string
+	liveTransDraftAt  map[int64]time.Time // last draft of the open line sent, per utterance
 	liveTransInFlight int
 	liveTransCtx      context.Context
 	liveTransCancel   context.CancelFunc
@@ -665,12 +666,15 @@ func (a *App) frame(t *ui.Theme) {
 				pane.Children(func() {
 					m, detail := a.current()
 					switch {
+					case a.settingsOpen:
+						// Settings takes the pane even while a recording runs:
+						// the recording page's live area otherwise stayed beside
+						// the settings sidebar and the page was cut in two.
+						a.settingsPage(t)
 					case a.recording && a.audioRecording:
 						a.audioNotesPage(t)
 					case a.recording:
 						a.recorderPage(t)
-					case a.settingsOpen:
-						a.settingsPage(t)
 					case detail && !a.recording:
 						a.sessionPage(t, m)
 					case a.subtitlesOpen:
@@ -703,12 +707,17 @@ func (a *App) frame(t *ui.Theme) {
 	a.dialogs(t)
 }
 
-// wordmark is the lowercase name with its blue dot.
-func wordmark(t *ui.Theme) {
+// wordmark is the lowercase name with its dot: blue at rest, red while a
+// recording is running (capture or audio only), as the rail's live row is.
+func (a *App) wordmark(t *ui.Theme) {
 	p := pal(t)
+	dot := p.Accent
+	if a.recording {
+		dot = p.Red
+	}
 	ui.Row().Label("Ottr").Style(style.Height(22), style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 		ui.Text("ottr").Style(style.FontSize(18), style.LineHeight(1), style.FontWeight(700), style.LetterSpacing(-0.5), style.TextColor(p.Label))
-		ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(p.Accent), style.Margin(5, 0, 0, 0))
+		ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(dot), style.Margin(5, 0, 0, 0))
 	})
 }
 
@@ -807,13 +816,16 @@ func (a *App) mirror() {
 		})
 	}
 	a.grabPreview()
-	a.after(150 * time.Millisecond)
+	// The recording's clock shows whole seconds; a quarter-second tick keeps
+	// it current without rebuilding every window of the app five times a
+	// second, which showed up as the popped-out captions window stuttering.
+	a.after(250 * time.Millisecond)
 }
 
 // reviseLive puts a live subtitle revision on the pane: a revision of the same
 // utterance updates that line in place, a final one freezes it, and the next
-// utterance becomes a new line. Only the newest six finalized lines are kept,
-// plus the one being spoken.
+// utterance becomes a new line. Every line is kept, and the next translation
+// request is scheduled when the line it belongs to actually changed.
 func (a *App) recordingElapsed() time.Duration {
 	elapsed := time.Since(a.startedAt) - a.pausedTotal
 	if a.recordingPaused {
@@ -838,15 +850,21 @@ func (a *App) reviseLive(sub asr.LiveSubtitle) {
 	}
 	a.liveWarn = ""
 	at := sub.StartMs
+	changed := false
 	if i := a.liveIndex(sub.Utterance); i >= 0 {
 		if a.late[i].text != sub.Text {
 			delete(a.liveTransFailed, sub.Utterance)
+			changed = true
+		}
+		if a.late[i].final != sub.Final {
+			changed = true
 		}
 		a.late[i].text, a.late[i].at, a.late[i].final = sub.Text, at, sub.Final
 	} else {
 		a.late = append(a.late, liveLine{at: at, utterance: sub.Utterance, text: sub.Text, final: sub.Final})
+		changed = true
 	}
-	if sub.Final {
+	if changed && a.liveTranslate {
 		a.pumpLiveTranslation()
 	}
 }

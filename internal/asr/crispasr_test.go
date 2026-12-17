@@ -232,7 +232,7 @@ func TestCrispASRStreamArgsLiveSegmentation(t *testing.T) {
 		"-sns", "--sensitivity", "conservative",
 		"--vad", "--vad-model", "/tmp/firered-vad.gguf", "--vad-threshold", "0.68", "--vad-min-speech-duration-ms", "400",
 		"-ng",
-		"--stream-step", "1000",
+		"--stream-step", "800",
 		"--stream-final-on-silence-ms", "800",
 		"--stream-vad-merge-gap-ms", "400",
 		"--stream-utterance-max-sec", "15",

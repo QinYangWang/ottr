@@ -531,6 +531,36 @@ func (s *Service) TranslateLive(ctx context.Context, texts []string, sourceLang,
 	return s.translateTexts(ctx, texts, sourceLang, targetLang, true)
 }
 
+// PrepareLocal starts the local llama-server for the selected local translation
+// model ahead of the first request, so that the first live line is not held up
+// by the model load (several seconds cold). It does nothing unless the local
+// provider is in use and its model and binary are installed.
+func (s *Service) PrepareLocal() {
+	if s.llama == nil {
+		return
+	}
+	cfg := s.GetSettings()
+	if cfg.Provider != ProviderLocal {
+		return
+	}
+	offer, ok := s.ActiveLocalModel()
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	binDir := s.binDir
+	s.mu.Unlock()
+	binPath := FindLlamaServer(binDir)
+	if binPath == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		_, _ = s.llama.Ensure(ctx, binPath, offer.Path)
+	}()
+}
+
 func (s *Service) translateTexts(ctx context.Context, texts []string, sourceLang, targetLang string, live bool) ([]string, error) {
 	targetLang = strings.ToLower(strings.TrimSpace(targetLang))
 	if targetLang == "" {
