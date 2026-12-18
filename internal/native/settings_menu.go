@@ -65,7 +65,7 @@ func (a *App) translatorModelSubmenu(mn *ui.Menu, t *ui.Theme, onChange func()) 
 					installed++
 				}
 			}
-			sub.Submenu(a.tr("Local (llama-server)"), func(local *ui.Menu) {
+			sub.Submenu(a.tr("Local"), func(local *ui.Menu) {
 				if installed == 0 {
 					local.Item(a.tr("No local models installed")).Disabled(true)
 				} else {
@@ -111,7 +111,7 @@ func (a *App) translatorModelSubmenu(mn *ui.Menu, t *ui.Theme, onChange func()) 
 		for _, p := range a.aiList {
 			p := p
 			sub.Submenu(p.Name, func(pm *ui.Menu) {
-				a.providerTranslatorSubmenu(pm, t, p, inUse, onChange)
+				a.providerChoiceSubmenu(pm, t, p, inUse == p.ID, false, onChange)
 			})
 		}
 		sub.Separator()
@@ -124,15 +124,19 @@ func (a *App) translatorModelSubmenu(mn *ui.Menu, t *ui.Theme, onChange func()) 
 	})
 }
 
-// providerTranslatorSubmenu is one AI provider's submenu in the translation
-// Model menu: use it, pick one of its models, pick its thinking level, or
-// open its settings.
-func (a *App) providerTranslatorSubmenu(pm *ui.Menu, t *ui.Theme, p providers.AI, inUse string, onChange func()) {
-	active := inUse == p.ID
+// providerChoiceSubmenu is one AI provider's submenu in a model menu: use it,
+// pick one of its models, pick its thinking level, or open its settings. It
+// serves both translation and summaries; choosing a model or level also makes
+// the provider the current one for that feature.
+func (a *App) providerChoiceSubmenu(pm *ui.Menu, t *ui.Theme, p providers.AI, active, forSummary bool, onChange func()) {
 	kit.MenuChoice(pm, t, a.trf("Use %s", p.Name), active).OnClick(func() {
 		defer kit.Changed()
 		if !active {
-			a.useTranslator(p.ID)
+			if forSummary {
+				a.useSummaryProvider(p.ID)
+			} else {
+				a.useTranslator(p.ID)
+			}
 			if onChange != nil {
 				onChange()
 			}
@@ -147,13 +151,13 @@ func (a *App) providerTranslatorSubmenu(pm *ui.Menu, t *ui.Theme, p providers.AI
 				return
 			}
 			seen[name] = true
-			chosen := p.Model == name
+			chosen := active && p.Model == name
 			kit.MenuChoice(mm, t, name, chosen).OnClick(func() {
 				defer kit.Changed()
 				if p.Model == name && active {
 					return
 				}
-				a.chooseProviderModel(p, name)
+				a.chooseProviderModel(p, name, forSummary)
 				if onChange != nil {
 					onChange()
 				}
@@ -192,12 +196,12 @@ func (a *App) providerTranslatorSubmenu(pm *ui.Menu, t *ui.Theme, p providers.AI
 			for _, level := range stops {
 				level := level
 				name := a.tr(thinkingNames[level])
-				kit.MenuChoice(tm, t, name, p.Thinking == level).OnClick(func() {
+				kit.MenuChoice(tm, t, name, active && p.Thinking == level).OnClick(func() {
 					defer kit.Changed()
 					if p.Thinking == level && active {
 						return
 					}
-					a.chooseProviderThinking(p, level)
+					a.chooseProviderThinking(p, level, forSummary)
 					if onChange != nil {
 						onChange()
 					}
@@ -291,27 +295,33 @@ func (a *App) rememberProviderModels(base, key string, ids []string) {
 }
 
 // chooseProviderModel saves a provider with model and makes that provider the
-// translator, so choosing a model in the menu takes effect at once.
-func (a *App) chooseProviderModel(p providers.AI, model string) {
+// translator (or summarizer when forSummary), so choosing a model in the menu
+// takes effect at once.
+func (a *App) chooseProviderModel(p providers.AI, model string, forSummary bool) {
 	if a.Trans == nil {
 		return
 	}
 	p.Model = model
-	a.activateProviderConfig(p)
+	a.activateProviderConfig(p, forSummary)
 }
 
 // chooseProviderThinking saves a provider with a thinking level and makes it
-// the translator, so a chosen level applies at once.
-func (a *App) chooseProviderThinking(p providers.AI, level string) {
+// the translator (or summarizer when forSummary), so a chosen level applies at
+// once.
+func (a *App) chooseProviderThinking(p providers.AI, level string, forSummary bool) {
 	if a.Trans == nil {
 		return
 	}
 	p.Thinking = level
-	a.activateProviderConfig(p)
+	a.activateProviderConfig(p, forSummary)
 }
 
-func (a *App) activateProviderConfig(p providers.AI) {
-	a.transCfg.Provider = p.ID
+func (a *App) activateProviderConfig(p providers.AI, forSummary bool) {
+	if forSummary {
+		a.sumCfg.Provider = p.ID
+	} else {
+		a.transCfg.Provider = p.ID
+	}
 	for i := range a.aiList {
 		if a.aiList[i].ID == p.ID {
 			a.aiList[i] = p
@@ -320,8 +330,13 @@ func (a *App) activateProviderConfig(p providers.AI) {
 	go func() {
 		saved, err := a.Trans.AI().Save(p)
 		var cfg translate.Settings
+		var scfg summary.Settings
 		if err == nil {
-			cfg, err = a.Trans.UseProvider(saved.ID)
+			if forSummary {
+				scfg, err = a.Sum.UseProvider(saved.ID)
+			} else {
+				cfg, err = a.Trans.UseProvider(saved.ID)
+			}
 		}
 		a.update(func() {
 			if err != nil {
@@ -329,7 +344,11 @@ func (a *App) activateProviderConfig(p providers.AI) {
 				a.loadedTrans = false
 				return
 			}
-			a.transCfg = cfg
+			if forSummary {
+				a.sumCfg = scfg
+			} else {
+				a.transCfg = cfg
+			}
 			for i := range a.aiList {
 				if a.aiList[i].ID == saved.ID {
 					a.aiList[i] = saved
@@ -407,36 +426,59 @@ func (a *App) translationMenu(t *ui.Theme, m library.Media) {
 	}
 }
 
-// summaryModelMenu is the summary tab's AI model dropdown.
+// summaryModelMenu is the summary tab's model dropdown, with the same
+// expandable Local and AI-provider submenus as the translation menu: local
+// Qwen models by name, and each provider's model list and thinking levels.
 func (a *App) summaryModelMenu(t *ui.Theme) {
 	if !a.loadedTrans {
 		a.loadTransSettings()
 	}
+	if !a.localTransLoaded {
+		a.loadLocalTransModels()
+	}
 	btn := kit.IconButton(t, iconSparkles, a.tr("Model"), nil)
 	kit.MenuButton(btn, t, func(mn *ui.Menu) {
-		if local, ok := a.activeLocalLLM(); ok {
-			kit.MenuChoice(mn, t, a.trf("Local Qwen · %s", local.Name), a.sumCfg.Provider == summary.ProviderLocal).OnClick(func() {
-				defer kit.Changed()
-				if a.sumCfg.Provider != summary.ProviderLocal {
-					a.useSummaryProvider(summary.ProviderLocal)
-				}
-			})
-			if len(a.aiList) > 0 {
-				mn.Separator()
+		var llms []translate.LocalModelOffer
+		for _, o := range a.localTransModels {
+			if o.Installed && o.LLM {
+				llms = append(llms, o)
 			}
 		}
-		for _, p := range a.aiList {
-			kit.MenuChoice(mn, t, p.Name, p.ID == a.sumCfg.Provider).OnClick(func() {
-				defer kit.Changed()
-				if p.ID != a.sumCfg.Provider {
-					a.useSummaryProvider(p.ID)
+		mn.Submenu(a.tr("Local"), func(local *ui.Menu) {
+			selected, hasSelected := a.summaryLocalLLM()
+			if len(llms) == 0 {
+				local.Item(a.tr("No local models installed")).Disabled(true)
+			} else {
+				for _, offer := range llms {
+					offer := offer
+					on := a.sumCfg.Provider == summary.ProviderLocal && hasSelected && selected.ID == offer.ID
+					kit.MenuChoice(local, t, offer.Name, on).OnClick(func() {
+						defer kit.Changed()
+						if a.sumCfg.Provider == summary.ProviderLocal && hasSelected && selected.ID == offer.ID {
+							return
+						}
+						a.useSummaryLocalModel(offer)
+					})
 				}
-			})
-		}
-		if len(a.aiList) == 0 {
-			if _, ok := a.activeLocalLLM(); !ok {
-				mn.Item(a.tr("Add an AI provider first")).Disabled(true)
 			}
+			local.Separator()
+			local.Item(a.tr("Manage local models…")).OnClick(func() {
+				defer kit.Changed()
+				a.settingsTab = tabTranslate
+				a.openSettings()
+			})
+		})
+		if len(a.aiList) > 0 {
+			mn.Separator()
+			for _, p := range a.aiList {
+				p := p
+				mn.Submenu(p.Name, func(pm *ui.Menu) {
+					a.providerChoiceSubmenu(pm, t, p, a.sumCfg.Provider == p.ID, true, nil)
+				})
+			}
+		} else if len(llms) == 0 {
+			mn.Separator()
+			mn.Item(a.tr("Add an AI provider first")).Disabled(true)
 		}
 		mn.Separator()
 		mn.Item(a.tr("Add AI provider…")).OnClick(func() {

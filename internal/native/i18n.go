@@ -681,6 +681,7 @@ var zhCN = map[string]string{
 	"The translator answered with no text.":                    "翻译服务返回了空内容。",
 	"Translation model":                                        "翻译模型",
 	"Local (llama-server)":                                     "本地（llama-server）",
+	"Local":                                                    "本地",
 	"No local models installed":                                "未安装本地模型",
 	"Manage local models…":                                     "管理本地模型…",
 	"Could not fetch models":                                   "无法获取模型列表",

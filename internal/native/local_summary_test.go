@@ -100,7 +100,7 @@ func TestTranslationMenuListsLocalModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := chooseMenu(tt, "Model", "Local (llama-server)", "Qwen3.5 2B (Q4_K_M)"); err != nil {
+	if err := chooseMenu(tt, "Model", "Local", "Qwen3.5 2B (Q4_K_M)"); err != nil {
 		t.Fatalf("the Local model submenu does not list the installed models: %v (%q)", err, shownMenu(tt))
 	}
 	waitUntil(t, tt, "the menu did not choose the local model", func() bool {
@@ -111,13 +111,47 @@ func TestTranslationMenuListsLocalModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := chooseMenu(tt, "Model", "Local (llama-server)", "HY-MT3 1.8B (Q4_K_M)"); err != nil {
+	if err := chooseMenu(tt, "Model", "Local", "HY-MT3 1.8B (Q4_K_M)"); err != nil {
 		t.Fatalf("the pure translation model is not in the Local submenu: %v (%q)", err, shownMenu(tt))
 	}
 	waitUntil(t, tt, "the menu did not choose the pure translation model", func() bool {
 		cfg := a.Trans.GetSettings()
 		return cfg.Provider == translate.ProviderLocal && cfg.LocalModel == "hy-mt3-1.8b-q4_k_m"
 	})
+}
+
+// The summary Model menu expands Local to installed local Qwen LLMs (never
+// pure translation models) and selects one by name.
+func TestSummaryModelMenuListsLocalModels(t *testing.T) {
+	a, id := newTestApp(t)
+	installLocalModel(t, a, "qwen3.5-2b-q4_k_m", "Qwen3.5-2B-Q4_K_M.gguf")
+	installLocalModel(t, a, "hy-mt3-1.8b-q4_k_m", "Hy-MT3-1.8B-Q4_K_M.gguf")
+	a.openDetail(id)
+	a.tab = tabSummary
+	tt := ui.NewTester(a.view, WideWidth, WideHeight)
+	waitUntil(t, tt, "Summary tab did not load", func() bool { return tt.HasText("No summary yet") })
+	if err := tt.Click("Model"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := chooseMenu(tt, "Local", "Qwen3.5 2B (Q4_K_M)"); err != nil {
+		t.Fatalf("summary Local submenu does not list the Qwen model: %v (%q)", err, shownMenu(tt))
+	}
+	waitUntil(t, tt, "summary did not choose the local Qwen model", func() bool {
+		cfg := a.Sum.GetSettings()
+		return cfg.Provider == summary.ProviderLocal && cfg.LocalModel == "qwen3.5-2b-q4_k_m"
+	})
+	if !a.summaryReady() {
+		t.Fatal("local Qwen summary is selected but not ready")
+	}
+	// The pure translation model is not offered as a summarizer.
+	if err := tt.Click("Model"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := chooseMenu(tt, "Local", "HY-MT3 1.8B (Q4_K_M)"); err == nil {
+		t.Fatal("summary Local submenu offered a pure translation model")
+	}
 }
 
 // A local summary reaches the local llama-server endpoint and stores the
@@ -138,7 +172,7 @@ func TestLocalSummaryGeneratesThroughLocalEndpoint(t *testing.T) {
 		})
 	}))
 	defer server.Close()
-	a.Sum.SetLocalEndpoint(func(context.Context) (string, string, func(), error) {
+	a.Sum.SetLocalEndpoint(func(context.Context, string) (string, string, func(), error) {
 		return server.URL + "/v1", "Qwen3.5 2B (Q4_K_M)", nil, nil
 	})
 	if _, err := a.Sum.UseProvider(summary.ProviderLocal); err != nil {

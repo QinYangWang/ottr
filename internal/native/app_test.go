@@ -1268,13 +1268,26 @@ func TestSummaryTabModelAndLanguageMenu(t *testing.T) {
 		t.Fatalf("Summary tab has no Model dropdown: %v", err)
 	}
 	tt.Frame()
-	if err := chooseMenu(tt, "DeepSeek"); err != nil {
+	if err := chooseMenu(tt, "DeepSeek", "Use DeepSeek"); err != nil {
 		t.Fatalf("Summary Model dropdown failed to pick DeepSeek: %v (%q)", err, shownMenu(tt))
 	}
 	tt.Frame()
 	if a.sumCfg.Provider != p.ID {
 		t.Fatalf("choosing summary provider left %q, want %q", a.sumCfg.Provider, p.ID)
 	}
+	// The provider's submenu carries the same model and thinking submenus as
+	// translation's.
+	if err := tt.Click("Model"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := chooseMenu(tt, "DeepSeek", "Thinking", "Low"); err != nil {
+		t.Fatalf("Summary provider submenu has no thinking levels: %v (%q)", err, shownMenu(tt))
+	}
+	waitUntil(t, tt, "summary provider thinking was not saved", func() bool {
+		saved, _ := a.Sum.AI().Find(p.ID)
+		return saved.Thinking == "low"
+	})
 	if err := tt.Click("Language"); err != nil {
 		t.Fatalf("Summary tab has no separate Language dropdown: %v", err)
 	}
