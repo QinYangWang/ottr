@@ -223,9 +223,23 @@ func TestScreenOCRContextAndSettingPersist(t *testing.T) {
 	if _, user := messagesOf(t, body); strings.Contains(user, "Project Phoenix") {
 		t.Errorf("OCR context leaked into a request without context: %q", user)
 	}
-	// Local catalog is now Qwen LLMs, not dedicated translation models.
+	// Local catalog adds Qwen3.5 0.8B/2B/4B while keeping earlier Qwen and
+	// dedicated translation models for existing customers.
 	offers := trSvc.LocalModels()
-	if len(offers) != 2 || offers[0].ID != "qwen3-4b-q4_k_m" || offers[1].ID != "qwen3-8b-q4_k_m" {
-		t.Fatalf("local offers = %+v", offers)
+	ids := make([]string, len(offers))
+	for i, o := range offers {
+		ids[i] = o.ID
+	}
+	for _, want := range []string{"qwen3.5-0.8b-q4_k_m", "qwen3.5-2b-q4_k_m", "qwen3.5-4b-q4_k_m", "qwen3-4b-q4_k_m", "qwen3-8b-q4_k_m", "hy-mt3-1.8b-q4_k_m", "index-translate-2b-q4_k_m"} {
+		found := false
+		for _, id := range ids {
+			if id == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("local offers %v miss %s", ids, want)
+		}
 	}
 }
