@@ -29,6 +29,8 @@ Ran at <pushed sha>:
 - Break check: <mutation> made <test> red.
 - Full suite: go test ./... locally -> <summary>, or the CI run at <sha>.
 - Real use: <what was opened, recorded, transcribed>.
+- Automation: <ui.Tester motion/input check or mygo-automation journey + artifacts>.
+- Evidence level: <L1 logic / L2 native UI / L3 built desktop / L4 real device or model>.
 - Not run: <check> (<why>).
 Docs: <owning doc updated>.
 ```
@@ -45,6 +47,7 @@ Screenshots for a layout change (`OTTR_PREVIEW` before/after at 1280×800, 900×
 
 - [ ] `bash scripts/verify.sh` passed, or the not-run lines are in the body
 - [ ] New behavior has a test that fails on the parent commit, or the body says why not
+- [ ] UI/motion behavior has frame-by-frame or real-window automation, or the unchecked surface is explicit
 - [ ] User-facing strings exist in `i18n.go` in English and Chinese
 - [ ] Schema changes are a new migration file; applied files are untouched
 - [ ] The owning doc under `docs/` is updated

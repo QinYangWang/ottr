@@ -117,9 +117,14 @@ bash scripts/verify.sh
 # 4. Render deterministic light-mode UI preview PNGs
 OTTR_PREVIEW_LIGHT=1 OTTR_PREVIEW=./previews go test ./internal/native -run TestPreview
 
-# 5. Regenerate docs/assets screenshots, GIFs, hero images, and demo video from fixed synthetic fixtures
+# 5. Drive the real macOS app through mygo-automation in an isolated HOME
+scripts/e2e-macos.sh --keep   # needs a window server and Screen Recording permission
+
+# 6. Regenerate docs/assets screenshots, GIFs, hero images, and demo video from fixed synthetic fixtures
 bash scripts/docs-assets.sh   # requires ffmpeg (libx264) and cwebp
 ```
+
+See [docs/verification.md](docs/verification.md) for the required evidence levels, motion checks and PR acceptance contract.
 
 `cmd/setup` downloads `crispasr` (`crispasr.exe` on Windows) from the pinned CrispASR GitHub release and `firered-vad.gguf` from Hugging Face into `resources/<os>-<arch>/bin`. This does not install a speech recognition model; download and select a GGUF speech model in Ottr's **Settings → Speech**.
 
