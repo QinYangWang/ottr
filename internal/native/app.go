@@ -799,6 +799,19 @@ func (a *App) update(fn func()) {
 	a.queueMu.Unlock()
 }
 
+// updateQuiet runs fn as update does but does not remake the window: for a
+// result that was already applied optimistically in the handler, so saving it
+// does not add a second whole-window remake right after the click.
+func (a *App) updateQuiet(fn func()) {
+	if a.win != nil {
+		a.win.Update(fn)
+		return
+	}
+	a.queueMu.Lock()
+	a.queue = append(a.queue, fn)
+	a.queueMu.Unlock()
+}
+
 // drain runs what other goroutines queued for this frame.
 func (a *App) drain() {
 	for {

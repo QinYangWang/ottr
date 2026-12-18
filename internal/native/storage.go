@@ -50,10 +50,7 @@ func (a *App) storageGroup(t *ui.Theme) {
 			kit.GroupRow(t, a.Rec == nil, a.tr("Save subtitles with the video"),
 				a.tr("Finished transcripts and translations are saved as .srt files beside the video, with its name, so players load them. Export opens there too."), func() {
 					on := !a.subtitlesOff
-					kit.Switch(t, &on, a.tr("Save subtitles with the video"))
-					if on == a.subtitlesOff {
-						a.setSubtitlesWithVideo(on)
-					}
+					kit.ToggleSwitch(t, on, a.tr("Save subtitles with the video"), a.setSubtitlesWithVideo)
 				})
 			if a.DataPath != "" {
 				kit.GroupPathRow(t, false, a.tr("App data"), a.tr("Ottr uses the new folder as soon as the database moves."), func() {

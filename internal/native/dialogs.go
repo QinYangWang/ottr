@@ -346,7 +346,7 @@ func (a *App) exportSwitch(t *ui.Theme, label string, on *bool, why string) {
 	label = a.tr(label)
 	ui.Row().Key(label).Style(s.Width(s.Fill), s.Padding(6, 0), s.Align(s.Center)).Children(func() {
 		text := ui.Text(label).Style(s.FontSize(13), s.TextColor(p.Label), s.Grow(1))
-		sw := kit.Switch(t, on, label)
+		sw := kit.ToggleSwitch(t, *on, label, func(v bool) { *on = v })
 		if why != "" {
 			text.Style(s.TextColor(p.Label4))
 			sw.Disabled(true).Tooltip(why)

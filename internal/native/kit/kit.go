@@ -293,6 +293,21 @@ func SwitchOf(t *ui.Theme, on *ui.Signal[bool], label string) ui.Element {
 	return sw
 }
 
+// ToggleSwitch is a switch bound to a state the view owns rather than to a
+// pending report: clicking it runs onToggle with the next value and remakes
+// the window once. It avoids kit.Switch's extra report-driven rebuild, so a
+// click plus its async save does not become a burst to the inspector.
+func ToggleSwitch(t *ui.Theme, on bool, label string, onToggle func(bool)) ui.Element {
+	sw := SwitchOf(t, ui.NewSignal(on), label)
+	sw.OnClick(func() {
+		if onToggle != nil {
+			onToggle(!on)
+		}
+		Changed()
+	})
+	return sw
+}
+
 // Bound is a signal holding *v, which writes what it is set to back to *v
 // and then runs then, if any: the bridge between a widget of 1.0, which
 // takes a signal, and the plain fields Ottr keeps its state in. It lasts

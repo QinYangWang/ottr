@@ -513,11 +513,8 @@ func (a *App) logsSettings(t *ui.Theme) {
 		on := a.perfMonitor
 		kit.GroupRow(t, true, a.tr("Performance monitor"),
 			a.tr("Show CPU and memory usage beside the logo in the top bar, and record click events and resource usage."), func() {
-				kit.Switch(t, &on, a.tr("Show performance monitor"))
+				kit.ToggleSwitch(t, on, a.tr("Show performance monitor"), a.setPerfMonitor)
 			})
-		if on != a.perfMonitor {
-			a.setPerfMonitor(on)
-		}
 		countText := a.trf("%d entries", len(entries))
 		if len(entries) == 1 {
 			countText = a.tr("1 entry")
