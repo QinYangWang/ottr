@@ -894,9 +894,9 @@ func sweepFixtures() []fixture {
 		{
 			name: "onboarding-0", setup: onboardingFixture(0),
 			skip: func() map[string]string {
-				if runtime.GOOS == "darwin" {
+				if runtime.GOOS != "linux" {
 					return map[string]string{
-						"button|Open Settings": "opens macOS System Settings",
+						"button|Open Settings": "opens OS System Settings",
 					}
 				}
 				return nil
