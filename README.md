@@ -38,7 +38,7 @@ Sitting in a cross-language meeting, watching a foreign talk, or capturing a qui
 - **Hardware-accelerated screen & meeting recording**: Windows Graphics Capture (WGC) + Direct3D 11 zero-copy H.264 Media Foundation encoding on Windows; ScreenCaptureKit + VideoToolbox hardware H.264 on macOS. Automatically refreshes newly opened meeting windows (Teams, Zoom, Slack, Feishu/Lark, WeCom, DingTalk) and lets you pop live subtitles out into a floating, recording-excluded window.
 - **Audio-only Voice Note workspace**: Need transcripts and key takeaways without recording video? Switch to **Voice Note** for a focused split-pane workspace with real-time transcription, live waveform, timestamped key-point notes, and pure WAV capture.
 - **Fast local speech recognition**: [CrispASR](https://github.com/CrispStrobe/CrispASR) runs offline transcription and live captions using GGUF speech models. FireRed voice activity detection (VAD) helps skip silence in offline jobs and finalize live captions during pauses. The sidecar exits when the job or live session ends, releasing its memory.
-- **Live bilingual subtitles**: Floating desktop overlay with customizable typography, colors, and click-through lock — powered by free default translation (`Index-Translate`), local `llama-server` models, or any OpenAI-compatible API (OpenAI, Gemini, DeepSeek, OpenRouter, Kimi, Zhipu GLM, Qwen, xAI, Mistral, Groq, Ollama).
+- **Live bilingual subtitles**: Floating desktop overlay with customizable typography, colors, and click-through lock — powered by free default translation (`Index-Translate`), a local Qwen3 LLM via `llama-server` (with optional on-device OCR context and AI proofreading), or any OpenAI-compatible API (OpenAI, Gemini, DeepSeek, OpenRouter, Kimi, Zhipu GLM, Qwen, xAI, Mistral, Groq, Ollama).
 - **Structured AI summaries & searchable library**: Generate overviews, key points, action items, and timestamped chapters with one click. Search across titles, transcripts, speakers, and summaries in SQLite, and export to SRT, plain text, or Markdown.
 - **Bilingual native UI & auto-updates**: Light and dark themes in English and Simplified Chinese, with signed Sparkle-style self-updates via MyGo Updater.
 
@@ -95,8 +95,8 @@ Download the latest installer from [GitHub Releases](https://github.com/QinYangW
 
 ## Privacy
 
-- **Local-first by default**: Recordings, audio files, transcripts, and SQLite databases stay on your machine.
-- **Offline or cloud, your choice**: Local ASR and offline translation keep all audio and text on-device. When you configure an online translation or summary provider, data is sent only to the service you choose.
+- **Local-first by default**: Recordings, audio files, transcripts, and SQLite databases stay on your machine. Local translation uses Qwen3 via `llama-server`; on-device OCR (macOS Vision / Windows OCR) reads screen text locally and never uploads screenshots.
+- **Offline or cloud, your choice**: Local ASR, local Qwen translation, and OCR keep audio and recognized text on-device. Enabling OCR shows a privacy warning first; only when you configure a cloud AI provider is transcript text (and, if OCR context is enabled, recognized screen text) sent to that service.
 - **No telemetry**: Ottr does not include analytics or tracking SDKs.
 
 ## Development

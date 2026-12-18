@@ -183,3 +183,49 @@ func TestOfflineTranslateStoresCorrectedOriginal(t *testing.T) {
 		t.Fatalf("loaded segments = %+v", loaded.Segments)
 	}
 }
+
+func TestScreenOCRContextAndSettingPersist(t *testing.T) {
+	url, h := fakeServer(t, func(string) string {
+		return jsonChat(`[{"id":1,"corrected":"Hello.","translation":"Hola."}]`)
+	})
+	trSvc, _, _ := setupTestTranslate(t)
+	if cfg, err := trSvc.SetScreenOCR(true); err != nil || !cfg.ScreenOCR {
+		t.Fatalf("SetScreenOCR(true) = %+v, %v", cfg, err)
+	}
+	db, _ := trSvc.store()
+	reopened := NewService(nil, nil, nil)
+	reopened.Open(db)
+	if !reopened.GetSettings().ScreenOCR {
+		t.Fatal("ScreenOCR did not persist")
+	}
+	p, err := trSvc.AI().Save(providers.AI{Name: "Proofreader", BaseURL: url + "/v1", APIKey: "k", Model: "m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := trSvc.UseProvider(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := trSvc.SetCorrectSource(true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := trSvc.TranslateLiveLinesWithContext(context.Background(), []string{"Hello"}, "en", "es", "Project Phoenix · release checklist"); err != nil {
+		t.Fatal(err)
+	}
+	_, _, body := h.last()
+	_, user := messagesOf(t, body)
+	if !strings.Contains(user, "Project Phoenix") || !strings.Contains(user, "Optional screen text context") {
+		t.Errorf("OCR context missing from prompt: %q", user)
+	}
+	if _, err := trSvc.TranslateLiveLines(context.Background(), []string{"Hello"}, "en", "es"); err != nil {
+		t.Fatal(err)
+	}
+	_, _, body = h.last()
+	if _, user := messagesOf(t, body); strings.Contains(user, "Project Phoenix") {
+		t.Errorf("OCR context leaked into a request without context: %q", user)
+	}
+	// Local catalog is now Qwen LLMs, not dedicated translation models.
+	offers := trSvc.LocalModels()
+	if len(offers) != 2 || offers[0].ID != "qwen3-4b-q4_k_m" || offers[1].ID != "qwen3-8b-q4_k_m" {
+		t.Fatalf("local offers = %+v", offers)
+	}
+}

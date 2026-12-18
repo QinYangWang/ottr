@@ -202,6 +202,7 @@ func (s *Service) loadSettingsLocked() {
 		s.settings.Prompt = prompt
 	}
 	s.settings.CorrectSource = get("trans_correct_source") == "1"
+	s.settings.ScreenOCR = get("trans_screen_ocr") == "1"
 	s.settings.GoogleKey = get("trans_google_key")
 	s.settings.BingKey = get("trans_bing_key")
 	s.settings.BingRegion = get("trans_bing_region")
@@ -243,15 +244,19 @@ func (s *Service) saveLocked(cfg Settings) error {
 	}
 	defer tx.Rollback()
 
-	correct := "0"
+	correct, screenOCR := "0", "0"
 	if cfg.CorrectSource {
 		correct = "1"
+	}
+	if cfg.ScreenOCR {
+		screenOCR = "1"
 	}
 	upsert := `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`
 	for _, kv := range [][2]string{
 		{"trans_provider", cfg.Provider},
 		{"trans_prompt", cfg.Prompt},
 		{"trans_correct_source", correct},
+		{"trans_screen_ocr", screenOCR},
 		{"trans_google_key", cfg.GoogleKey},
 		{"trans_bing_key", cfg.BingKey},
 		{"trans_bing_region", cfg.BingRegion},
@@ -427,7 +432,7 @@ func (s *Service) Translate(ctx context.Context, mediaID int64, targetLang strin
 		srcLang = "auto"
 	}
 
-	lines, err := s.translateLines(ctx, texts, srcLang, targetLang, false)
+	lines, err := s.translateLines(ctx, texts, srcLang, targetLang, false, "")
 	if err != nil {
 		return Translation{}, fmt.Errorf("translation failed: %w", err)
 	}
@@ -530,7 +535,7 @@ func (s *Service) saveSubtitles(db *sql.DB, mediaID int64, tr Translation) {
 // TranslateTexts translates plain strings with the provider configured in
 // Settings, without storing anything. Live subtitles use it one line at a time.
 func (s *Service) TranslateTexts(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
-	lines, err := s.translateLines(ctx, texts, sourceLang, targetLang, false)
+	lines, err := s.translateLines(ctx, texts, sourceLang, targetLang, false, "")
 	if err != nil || len(lines) == 0 {
 		return nil, err
 	}
@@ -561,7 +566,13 @@ func (s *Service) TranslateLive(ctx context.Context, texts []string, sourceLang,
 // corrected source (empty when correction is off or not supplied) and its
 // translation, so the UI can replace the previous line when it arrives.
 func (s *Service) TranslateLiveLines(ctx context.Context, texts []string, sourceLang, targetLang string) ([]TranslatedLine, error) {
-	return s.translateLines(ctx, texts, sourceLang, targetLang, true)
+	return s.translateLines(ctx, texts, sourceLang, targetLang, true, "")
+}
+
+// TranslateLiveLinesWithContext is TranslateLiveLines with optional local OCR
+// text passed to AI providers and local Qwen models as context.
+func (s *Service) TranslateLiveLinesWithContext(ctx context.Context, texts []string, sourceLang, targetLang, screenText string) ([]TranslatedLine, error) {
+	return s.translateLines(ctx, texts, sourceLang, targetLang, true, screenText)
 }
 
 // PrepareLocal starts the local llama-server for the selected local translation
@@ -594,7 +605,7 @@ func (s *Service) PrepareLocal() {
 	}()
 }
 
-func (s *Service) translateLines(ctx context.Context, texts []string, sourceLang, targetLang string, live bool) ([]TranslatedLine, error) {
+func (s *Service) translateLines(ctx context.Context, texts []string, sourceLang, targetLang string, live bool, screenText string) ([]TranslatedLine, error) {
 	targetLang = strings.ToLower(strings.TrimSpace(targetLang))
 	if targetLang == "" {
 		return nil, errors.New("target language is required")
@@ -637,8 +648,10 @@ func (s *Service) translateLines(ctx context.Context, texts []string, sourceLang
 		if err != nil {
 			return nil, err
 		}
-		localTr := NewOpenAICompatibleTranslator(baseURL, "", offer.ID, DefaultPrompt)
-		localTr.local, localTr.capped, localTr.thinking = true, live, providers.ThinkingOff
+		localTr := NewOpenAICompatibleTranslator(baseURL, "", offer.ID, cfg.Prompt)
+		localTr.local, localTr.capped = true, live
+		localTr.thinking, localTr.correct = providers.ThinkingOff, cfg.CorrectSource
+		localTr.contextText = screenText
 		translator = localTr
 	case ProviderGoogle:
 		translator = NewGoogleTranslator(cfg.GoogleKey)
@@ -658,6 +671,7 @@ func (s *Service) translateLines(ctx context.Context, texts []string, sourceLang
 		ai.thinking = aiProvider.Thinking
 		ai.headers = aiProvider.Headers
 		ai.correct = cfg.CorrectSource
+		ai.contextText = screenText
 		if live {
 			ai.thinking, ai.capped = providers.ThinkingOff, true
 		}
@@ -746,6 +760,14 @@ func (s *Service) SetPrompt(prompt string) (Settings, error) {
 func (s *Service) SetCorrectSource(on bool) (Settings, error) {
 	return s.change(func(cfg *Settings) error {
 		cfg.CorrectSource = on
+		return nil
+	})
+}
+
+// SetScreenOCR turns local on-screen OCR context on or off.
+func (s *Service) SetScreenOCR(on bool) (Settings, error) {
+	return s.change(func(cfg *Settings) error {
+		cfg.ScreenOCR = on
 		return nil
 	})
 }

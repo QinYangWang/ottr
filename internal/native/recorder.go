@@ -490,10 +490,10 @@ type liveTransItem struct {
 	text      string
 }
 
-func (a *App) liveSendFunc() func(ctx context.Context, texts []string, sourceLang, targetLang string) ([]translate.TranslatedLine, error) {
+func (a *App) liveSendFunc() func(ctx context.Context, texts []string, sourceLang, targetLang, screenText string) ([]translate.TranslatedLine, error) {
 	if a.liveTranslator != nil {
 		old := a.liveTranslator
-		return func(ctx context.Context, texts []string, sourceLang, targetLang string) ([]translate.TranslatedLine, error) {
+		return func(ctx context.Context, texts []string, sourceLang, targetLang, _ string) ([]translate.TranslatedLine, error) {
 			out, err := old(ctx, texts, sourceLang, targetLang)
 			if err != nil {
 				return nil, err
@@ -506,7 +506,7 @@ func (a *App) liveSendFunc() func(ctx context.Context, texts []string, sourceLan
 		}
 	}
 	if a.Trans != nil {
-		return a.Trans.TranslateLiveLines
+		return a.Trans.TranslateLiveLinesWithContext
 	}
 	return nil
 }
@@ -617,7 +617,7 @@ func (a *App) pumpLiveTranslation() {
 }
 
 func (a *App) dispatchLiveBatch(
-	send func(ctx context.Context, texts []string, sourceLang, targetLang string) ([]translate.TranslatedLine, error),
+	send func(ctx context.Context, texts []string, sourceLang, targetLang, screenText string) ([]translate.TranslatedLine, error),
 	batch []liveTransItem,
 ) {
 	if a.liveTransBusy == nil {
@@ -637,11 +637,11 @@ func (a *App) dispatchLiveBatch(
 		texts[i] = item.text
 	}
 	a.liveTransInFlight++
-	gen, lang, source, parentCtx := a.liveTransGen, a.trLang, a.lang, a.liveTransCtx
+	gen, lang, source, parentCtx, screenText := a.liveTransGen, a.trLang, a.lang, a.liveTransCtx, a.liveOCR
 	go func() {
 		ctx, cancel := context.WithTimeout(parentCtx, liveLineDeadline)
 		defer cancel()
-		out, err := send(ctx, texts, source, lang)
+		out, err := send(ctx, texts, source, lang, screenText)
 		a.update(func() {
 			for _, item := range batch {
 				delete(a.liveTransBusy, item.utterance)

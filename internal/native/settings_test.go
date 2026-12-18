@@ -156,7 +156,7 @@ func TestTranslateSettingsPage(t *testing.T) {
 		}
 	}
 	waitUntil(t, tt, "the page did not load", func() bool { return tt.HasText("Prompt templates") })
-	for _, text := range []string{"Index-Translate", "Local translation models (llama-server)", "HY-MT3 1.8B (Q4_K_M)", "Index-Translate 2B (Q4_K_M)", "AI providers", "Summarize with", "Add an AI provider first", "Custom provider"} {
+	for _, text := range []string{"Index-Translate", "Local Qwen models (llama-server)", "Qwen3 4B (Q4_K_M)", "Qwen3 8B (Q4_K_M)", "AI providers", "Summarize with", "Add an AI provider first", "Custom provider"} {
 		if !tt.HasText(text) {
 			t.Errorf("the page does not show %q", text)
 		}
@@ -179,7 +179,7 @@ func TestTranslateSettingsPage(t *testing.T) {
 	// Translators come first, then local translation models, AI provider cards,
 	// summaries and prompts; and there is no Save.
 	index, _ := tt.Find("Index-Translate")
-	localMT, _ := tt.Find("Local translation models (llama-server)")
+	localMT, _ := tt.Find("Local Qwen models (llama-server)")
 	cards, _ := tt.Find("Connect OpenAI")
 	summarize, _ := tt.Find("Summarize with")
 	prompts, _ := tt.Find("Prompt templates")

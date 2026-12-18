@@ -47,7 +47,7 @@ func (a *App) virtualMicTranslator() practice.TextTranslator {
 		return nil
 	}
 	return func(ctx context.Context, text, sourceLang, targetLang string) (string, error) {
-		out, err := send(ctx, []string{text}, sourceLang, targetLang)
+		out, err := send(ctx, []string{text}, sourceLang, targetLang, "")
 		if err != nil {
 			return "", err
 		}

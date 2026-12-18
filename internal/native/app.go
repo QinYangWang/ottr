@@ -59,6 +59,9 @@ type App struct {
 
 	win        *mygo.Window
 	nowFn      func() time.Time // fixed clock for deterministic previews and tests; nil is time.Now
+	ocrCancel  context.CancelFunc
+	ocrWarn    bool
+	liveOCR    string
 	voiceMode  voiceMode
 	practice   practicePageState
 	virtualMic virtualMicState
@@ -1167,6 +1170,25 @@ func (a *App) dialogs(t *ui.Theme) {
 
 					a.confirmOrphans = false
 					a.deleteOrphans()
+				})
+			})
+		})
+	}
+	if a.ocrWarn {
+		a.modal(t, &a.ocrWarn, 480, func() {
+			dialogHead(t, iconAlertTriangle, true, a.tr("Enable on-screen OCR?"),
+				a.tr("Ottr will read text visible on screen locally and send the recognized text as context to the selected translation model. No screenshot is uploaded, but with a cloud AI provider that screen text leaves this computer."), &a.ocrWarn)
+			a.dialogFooter(t, nil, func() {
+				kit.Button(t, kit.Secondary, nil, a.tr("Cancel"), false).OnClick(func() {
+					defer kit.Changed()
+
+					a.ocrWarn = false
+				})
+				kit.Button(t, kit.Primary, nil, a.tr("Enable OCR"), false).OnClick(func() {
+					defer kit.Changed()
+
+					a.ocrWarn = false
+					a.setScreenOCR(true)
 				})
 			})
 		})

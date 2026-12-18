@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,11 +29,11 @@ func TestLiveTranslationCorrectionOverwritesLineInUI(t *testing.T) {
 	const corrected = "我们明天上午十点在三楼会议室开会。"
 	const translated = "We will meet in the third-floor meeting room at 10 a.m. tomorrow."
 
-	request := make(chan struct{}, 1)
+	request := make(chan string, 1)
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-		request <- struct{}{}
+		body, _ := io.ReadAll(r.Body)
+		request <- string(body)
 		<-release
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, correctionChat(`[{"id":1,"corrected":"`+corrected+`","translation":"`+translated+`"}]`))
@@ -52,15 +53,17 @@ func TestLiveTranslationCorrectionOverwritesLineInUI(t *testing.T) {
 	}
 	a.modelLoaded, a.loadedTrans, a.localTransLoaded = true, true, true
 	a.liveTranslate, a.trLang = true, "en"
+	a.liveOCR = "Project Phoenix · launch checklist"
 	a.showSubtitles()
 	tt := ui.NewTester(a.view, WideWidth, WideHeight)
 	a.reviseLive(asr.LiveSubtitle{Utterance: 1, Text: raw, Final: true})
 
 	deadline := time.Now().Add(3 * time.Second)
+	var body string
 	for {
 		tt.Frame()
 		select {
-		case <-request:
+		case body = <-request:
 		case <-time.After(5 * time.Millisecond):
 			if time.Now().Before(deadline) {
 				continue
@@ -68,6 +71,9 @@ func TestLiveTranslationCorrectionOverwritesLineInUI(t *testing.T) {
 			t.Fatal("the translation request was never sent")
 		}
 		break
+	}
+	if !strings.Contains(body, "Project Phoenix") {
+		t.Fatalf("OCR context was not sent with the subtitle request: %s", body)
 	}
 	tt.Frame()
 	if !tt.HasText(raw) {
@@ -164,4 +170,47 @@ func TestSettingsCorrectSourceSwitchPersists(t *testing.T) {
 	tt.ClickAt(ui.Point{X: sw.Bounds.X + sw.Bounds.W/2, Y: sw.Bounds.Y + sw.Bounds.H/2})
 	tt.Frame()
 	waitUntil(t, tt, "correction switch did not save off", func() bool { return !a.Trans.GetSettings().CorrectSource })
+}
+
+func TestSettingsOCRWarnsAndPersists(t *testing.T) {
+	a, _, _ := newTestAppDB(t)
+	tt := settingsTester(a, tabTranslate, WideWidth, 1500)
+	tt.Frame()
+	waitUntil(t, tt, "translation settings did not load", func() bool {
+		_, ok := tt.Find("Prompt templates")
+		return ok
+	})
+	sw, ok := tt.AccessByRole(ui.RoleSwitch, "Use on-screen OCR context")
+	if !ok {
+		t.Fatalf("missing OCR switch: %q", tt.Texts())
+	}
+	clickAt := func(n ui.AccessInfo) {
+		tt.ClickAt(ui.Point{X: n.Bounds.X + n.Bounds.W/2, Y: n.Bounds.Y + n.Bounds.H/2})
+		tt.Frame()
+	}
+	clickAt(sw)
+	if !tt.HasText("Enable on-screen OCR?") || !tt.HasText("No screenshot is uploaded") {
+		t.Fatalf("OCR warning dialog did not open: %q", tt.Texts())
+	}
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatalf("no Cancel in OCR warning: %v %q", err, tt.Texts())
+	}
+	tt.Frame()
+	if a.Trans.GetSettings().ScreenOCR {
+		t.Fatal("Cancel enabled OCR")
+	}
+	sw, ok = tt.AccessByRole(ui.RoleSwitch, "Use on-screen OCR context")
+	if !ok || sw.Checked {
+		t.Fatalf("OCR switch is still on after Cancel: %+v", sw)
+	}
+	clickAt(sw)
+	if err := tt.Click("Enable OCR"); err != nil {
+		t.Fatalf("no Enable OCR button: %v %q", err, tt.Texts())
+	}
+	tt.Frame()
+	waitUntil(t, tt, "OCR did not enable", func() bool { return a.Trans.GetSettings().ScreenOCR })
+	sw, ok = tt.AccessByRole(ui.RoleSwitch, "Use on-screen OCR context")
+	if !ok || !sw.Checked {
+		t.Fatalf("OCR switch is not on after enabling: %+v", sw)
+	}
 }

@@ -243,6 +243,7 @@ type fixture struct {
 	skip        map[string]string
 	disabled    map[string]string
 	quiet       map[string]string
+	confirm     map[string]string // switches that open a confirmation dialog
 	afterSelect func(t *testing.T, a *App, key, picked string) bool
 }
 
@@ -574,6 +575,9 @@ func sweepFixtures() []fixture {
 		},
 		{
 			name: "prompt-editor", setup: promptEditorFixture,
+			confirm: map[string]string{
+				"switch|Use on-screen OCR context": "opens the privacy warning dialog",
+			},
 			skip: map[string]string{
 				"button|Download":           "starts a model download",
 				"button|Remove Local tutor": "removes the configured provider",
@@ -764,6 +768,9 @@ func sweepFixtures() []fixture {
 		},
 		{
 			name: "settings-translation", setup: settingsFixture(tabTranslate),
+			confirm: map[string]string{
+				"switch|Use on-screen OCR context": "opens the privacy warning dialog",
+			},
 			skip: map[string]string{
 				"button|Download": "starts a model download",
 			},
@@ -812,6 +819,9 @@ func sweepFixtures() []fixture {
 		},
 		{
 			name: "settings-translation-configured", setup: configuredProviderFixture,
+			confirm: map[string]string{
+				"switch|Use on-screen OCR context": "opens the privacy warning dialog",
+			},
 			skip: map[string]string{
 				"button|Download":           "starts a model download",
 				"button|Remove Local tutor": "removes the configured provider",
@@ -955,6 +965,19 @@ func TestEveryVisibleControlResponds(t *testing.T) {
 						}
 						t.Logf("picked %q from %q", picked, items)
 					case ui.RoleSwitch:
+						if why, ok := fx.confirm[key]; ok {
+							clickCenter(tt, n)
+							if !tt.HasText("Enable on-screen OCR?") {
+								t.Fatalf("switch %s did not open its confirmation: %q", key, tt.Texts())
+							}
+							tt.Key(0, ui.KeyEscape)
+							tt.Frame()
+							if _, still := tt.Find("Enable on-screen OCR?"); still {
+								t.Fatalf("switch %s confirmation did not close on Escape", key)
+							}
+							t.Logf("confirmed by dialog: %s", why)
+							return
+						}
 						before := n.Checked
 						clickCenter(tt, n)
 						after, ok := findControl(tt, ref)
@@ -1016,7 +1039,7 @@ func TestEveryVisibleControlResponds(t *testing.T) {
 			for _, m := range []struct {
 				what string
 				keys map[string]string
-			}{{"skip", fx.skip}, {"disabled", fx.disabled}, {"quiet", fx.quiet}} {
+			}{{"skip", fx.skip}, {"disabled", fx.disabled}, {"quiet", fx.quiet}, {"confirm", fx.confirm}} {
 				for key := range m.keys {
 					found := false
 					for _, ref := range refs {

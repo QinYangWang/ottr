@@ -603,7 +603,7 @@ func (a *App) providerSettings(t *ui.Theme) {
 		})
 	}
 	section("Translation", func() { a.translatorList(t) })
-	section("Local translation models (llama-server)", func() { a.localTranslationModels(t) })
+	section("Local Qwen models (llama-server)", func() { a.localTranslationModels(t) })
 	section("AI providers", func() { a.aiProviderCards(t) })
 	section("Summaries", func() {
 		kit.Group(t, func() {
@@ -620,11 +620,24 @@ func (a *App) providerSettings(t *ui.Theme) {
 		kit.Group(t, func() {
 			correct := a.transCfg.CorrectSource
 			kit.GroupRow(t, true, a.tr("Correct speech recognition errors"),
-				a.tr("AI providers fix obvious transcription mistakes before translating, and the corrected line replaces the original in live captions. Index-Translate and local translation models are unaffected."), func() {
+				a.tr("AI and local Qwen providers fix obvious transcription mistakes before translating, and the corrected line replaces the original in live captions. Index-Translate and dedicated translation models are unaffected."), func() {
 					kit.Switch(t, &correct, a.tr("Correct speech recognition errors"))
 				})
 			if correct != a.transCfg.CorrectSource {
 				a.setCorrectSource(correct)
+			}
+			kit.GroupDivider(t, 0)
+			screenOCR := a.transCfg.ScreenOCR || a.ocrWarn
+			kit.GroupRow(t, false, a.tr("Use on-screen OCR context"),
+				a.tr("Recognize text visible on screen locally and send it to AI providers and local Qwen as context. A warning asks before OCR starts; with a cloud AI provider that text leaves this computer."), func() {
+					kit.Switch(t, &screenOCR, a.tr("Use on-screen OCR context"))
+				})
+			if screenOCR != a.transCfg.ScreenOCR {
+				if screenOCR {
+					a.ocrWarn = true
+				} else {
+					a.setScreenOCR(false)
+				}
 			}
 		})
 	})
@@ -763,6 +776,32 @@ func (a *App) setCorrectSource(on bool) {
 	}()
 }
 
+// setScreenOCR turns local on-screen OCR context on or off and saves it.
+func (a *App) setScreenOCR(on bool) {
+	a.transCfg.ScreenOCR = on
+	if a.Trans == nil {
+		return
+	}
+	go func() {
+		cfg, err := a.Trans.SetScreenOCR(on)
+		a.update(func() {
+			if err != nil {
+				a.setError(err)
+				a.loadedTrans = false
+				return
+			}
+			a.transCfg = cfg
+			if on {
+				if a.recording && !a.audioRecording {
+					a.startLiveOCR()
+				}
+			} else {
+				a.stopLiveOCR()
+			}
+		})
+	}()
+}
+
 // saveProvider stores the two prompts.
 func (a *App) saveProvider() {
 	p := a.provider
@@ -850,7 +889,7 @@ func (a *App) localTranslationModels(t *ui.Theme) {
 				mono(ui.Text(displayPath(dir))).Style(s.FontSize(12), s.TextColor(p.Label2), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).
 					Tooltip(dir)
 				kit.Button(t, kit.Ghost, nil, a.tr("Open folder"), false).
-					Tooltip(a.tr("Open the folder local translation models are stored in")).OnClick(func() {
+					Tooltip(a.tr("Open the folder local Qwen models are stored in")).OnClick(func() {
 					defer kit.Changed()
 
 					mygo.Shell.OpenPath(dir)

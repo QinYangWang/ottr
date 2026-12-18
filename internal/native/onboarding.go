@@ -605,7 +605,7 @@ func (a *App) onboardTranslateStep(t *ui.Theme) {
 
 	if a.onboardTransMode == "offline" {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-			ui.Text(a.tr("Local translation models (llama-server)")).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.Label2))
+			ui.Text(a.tr("Local Qwen models (llama-server)")).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.Label2))
 			if a.Trans != nil && len(a.localTransModels) > 0 {
 				active, hasActive := a.activeLocalTransModel()
 				kit.Group(t, func() {
@@ -617,7 +617,7 @@ func (a *App) onboardTranslateStep(t *ui.Theme) {
 			} else {
 				kit.Group(t, func() {
 					ui.Row().Style(s.Padding(14, 16)).Children(func() {
-						ui.Text(a.tr("No local translation models available in this build.")).Style(s.FontSize(13), s.TextColor(p.Label2))
+						ui.Text(a.tr("No local Qwen models available in this build.")).Style(s.FontSize(13), s.TextColor(p.Label2))
 					})
 				})
 			}

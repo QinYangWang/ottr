@@ -1067,6 +1067,7 @@ func (a *App) pickSource() {
 func (a *App) startRecording() {
 	a.leaveVoiceMode()
 	a.stopAudioMonitors()
+	a.stopLiveOCR()
 	a.stopSubtitles() // one listener at a time: the recording takes the sound
 	a.subtitlesOpen = false
 	a.audioNotesOpen = false
@@ -1105,6 +1106,7 @@ func (a *App) startRecording() {
 			a.liveFollowDetached = false
 			a.liveScroll().ScrollTo(0, 0)
 			a.resetLiveTranslation()
+			a.startLiveOCR()
 			a.err = ""
 		})
 	}()
@@ -1115,6 +1117,7 @@ func (a *App) stopRecording(discard bool) {
 	if a.busy {
 		return
 	}
+	a.stopLiveOCR()
 	a.busy = true
 	go func() {
 		m, err := a.Rec.Stop()
