@@ -212,8 +212,12 @@ func (a *App) transcriptTab(t *ui.Theme, m library.Media) {
 	}
 	hits := a.searchHits()
 	translated := map[int64]string{}
-	if a.showTranslation {
-		for _, seg := range a.trans.Segments {
+	corrected := map[int64]string{}
+	for _, seg := range a.trans.Segments {
+		if seg.OriginalText != "" {
+			corrected[seg.SegmentID] = seg.OriginalText
+		}
+		if a.showTranslation {
 			translated[seg.SegmentID] = seg.TranslatedText
 		}
 	}
@@ -225,7 +229,11 @@ func (a *App) transcriptTab(t *ui.Theme, m library.Media) {
 	kit.ScrollView("session/1").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 		ui.Column().Style(style.Padding(10, 10, 16, 10), style.Gap(2)).Children(func() {
 			for _, seg := range a.segs {
-				a.transcriptRow(t, m, seg, translated[seg.ID], seg.ID == active, seg.ID == current)
+				text := seg.Text
+				if c := corrected[seg.ID]; c != "" {
+					text = c
+				}
+				a.transcriptRow(t, m, seg, text, translated[seg.ID], seg.ID == active, seg.ID == current)
 			}
 		})
 	})
@@ -264,7 +272,7 @@ func (a *App) activeSegment(m library.Media) int64 {
 // transcriptRow is one line: the speaker's avatar, name and time, the text,
 // and the translation under it. The line playing gets the highlighter: an
 // amber-soft fill and a 3px amber bar.
-func (a *App) transcriptRow(t *ui.Theme, m library.Media, seg asr.Segment, translation string, active, currentHit bool) {
+func (a *App) transcriptRow(t *ui.Theme, m library.Media, seg asr.Segment, text, translation string, active, currentHit bool) {
 	p := pal(t)
 	at := fmtDuration(seg.StartMs)
 	row := ui.ButtonBase().Label(a.tr("Seek to ")+at).Tooltip(a.tr("Seek to ")+at).Style(style.Width(style.Fill), style.Padding(9, 10, 9, 10), style.Radius(kit.RadiusCard), style.Cursor(style.CursorPointer))
@@ -284,7 +292,7 @@ func (a *App) transcriptRow(t *ui.Theme, m library.Media, seg asr.Segment, trans
 		a.seekPlayback(m, time.Duration(seg.StartMs)*time.Millisecond)
 	}
 	row.Children(func() {
-		a.lineContent(t, at, seg.Text, translation, active, currentHit, seek)
+		a.lineContent(t, at, text, translation, active, currentHit, seek)
 	})
 	row.OnClick(seek)
 }

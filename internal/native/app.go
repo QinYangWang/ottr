@@ -421,6 +421,7 @@ type liveLine struct {
 // that a revised final line is translated again instead of kept stale.
 type liveTranslation struct {
 	text       string
+	corrected  string // AI proofread source, empty when correction is off
 	translated string
 }
 

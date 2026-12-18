@@ -21,6 +21,13 @@ type Translation struct {
 	Segments   []TranslationSegment `json:"segments"`
 }
 
+// TranslatedLine is one translated subtitle line, with the corrected source
+// that an AI provider proofread before translating it when correction was on.
+type TranslatedLine struct {
+	Corrected  string
+	Translated string
+}
+
 // Settings stores how subtitles are translated.
 type Settings struct {
 	// Provider is the translator in use: ProviderIndex (the default),
@@ -38,6 +45,10 @@ type Settings struct {
 	// {target} are filled in. Empty means DefaultPrompt. The other
 	// translators take no prompt.
 	Prompt string `json:"prompt"`
+	// CorrectSource asks AI providers to proofread obvious speech-recognition
+	// errors in the source before translating. Index-Translate and local
+	// translation models ignore it.
+	CorrectSource bool `json:"correctSource,omitempty"`
 	// LocalModel is the ID of the installed local GGUF translation model used
 	// when Provider is ProviderLocal (empty picks the first installed model).
 	LocalModel string `json:"localModel,omitempty"`

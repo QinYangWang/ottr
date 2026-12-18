@@ -54,7 +54,7 @@ func (a *App) virtualMicTranslator() practice.TextTranslator {
 		if len(out) == 0 {
 			return "", nil
 		}
-		return out[0], nil
+		return out[0].Translated, nil
 	}
 }
 
