@@ -91,6 +91,7 @@ type Endpoint struct {
 	Language                       string            // target language code, "" to follow transcript
 	Thinking                       string            // the provider's level (providers.Thinking*), "" for its default
 	Headers                        map[string]string // optional custom HTTP headers
+	release                        func()            // local llama-server pin, if any
 }
 
 // DefaultPrompt is the summary instruction Ottr ships with.

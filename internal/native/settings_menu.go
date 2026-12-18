@@ -9,6 +9,8 @@ import (
 	"ottr/internal/native/kit"
 	"ottr/internal/settings"
 	"ottr/internal/translate"
+
+	"ottr/internal/summary"
 )
 
 // asrModelSubmenu lists the installed speech recognition models under a Model
@@ -144,6 +146,17 @@ func (a *App) summaryModelMenu(t *ui.Theme) {
 	}
 	btn := kit.IconButton(t, iconSparkles, a.tr("Model"), nil)
 	kit.MenuButton(btn, t, func(mn *ui.Menu) {
+		if local, ok := a.activeLocalLLM(); ok {
+			kit.MenuChoice(mn, t, a.trf("Local Qwen · %s", local.Name), a.sumCfg.Provider == summary.ProviderLocal).OnClick(func() {
+				defer kit.Changed()
+				if a.sumCfg.Provider != summary.ProviderLocal {
+					a.useSummaryProvider(summary.ProviderLocal)
+				}
+			})
+			if len(a.aiList) > 0 {
+				mn.Separator()
+			}
+		}
 		for _, p := range a.aiList {
 			kit.MenuChoice(mn, t, p.Name, p.ID == a.sumCfg.Provider).OnClick(func() {
 				defer kit.Changed()
@@ -153,7 +166,9 @@ func (a *App) summaryModelMenu(t *ui.Theme) {
 			})
 		}
 		if len(a.aiList) == 0 {
-			mn.Item(a.tr("Add an AI provider first")).Disabled(true)
+			if _, ok := a.activeLocalLLM(); !ok {
+				mn.Item(a.tr("Add an AI provider first")).Disabled(true)
+			}
 		}
 		mn.Separator()
 		mn.Item(a.tr("Add AI provider…")).OnClick(func() {

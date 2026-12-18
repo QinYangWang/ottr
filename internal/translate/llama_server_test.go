@@ -137,3 +137,27 @@ func TestPrepareLocalOnlyForLocalProvider(t *testing.T) {
 		t.Fatalf("PrepareLocal started a process for provider %q: pids %v", s.GetSettings().Provider, pids)
 	}
 }
+
+// Acquire pins llama-server for a long request (a local summary): the idle
+// timer does not stop it until release, then the usual idle timeout resumes.
+func TestLlamaRuntimeAcquirePinsUntilRelease(t *testing.T) {
+	var starts atomic.Int32
+	r := fakeLlamaRuntime(t, &starts, nil)
+	r.idleTimeout = 40 * time.Millisecond
+	_, release, err := r.Acquire(context.Background(), "/bin/llama-server", "/models/qwen.gguf")
+	if err != nil {
+		t.Fatalf("Acquire: %v", err)
+	}
+	time.Sleep(120 * time.Millisecond)
+	if pids := r.WorkerPIDs(); len(pids) != 1 {
+		t.Fatalf("llama-server stopped while pinned: pids %v", pids)
+	}
+	release()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && len(r.WorkerPIDs()) > 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if pids := r.WorkerPIDs(); len(pids) != 0 {
+		t.Fatalf("llama-server outlived release + idle timeout: pids %v", pids)
+	}
+}

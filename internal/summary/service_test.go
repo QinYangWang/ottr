@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -217,4 +218,83 @@ func TestSummaryLifecycle(t *testing.T) {
 		t.Fatalf("fetched summary mismatch: %+v", fetched)
 	}
 	_ = asrSvc
+}
+
+// The local Qwen model can write summaries: ProviderLocal reaches the
+// configured local endpoint without any API key, and its model name is kept.
+func TestLocalSummaryProvider(t *testing.T) {
+	sumSvc, _, lib := setupTestSummary(t)
+	db, _ := sumSvc.store()
+	now := time.Now().UTC().Format(time.RFC3339)
+	res, err := db.Exec(`INSERT INTO media (name, source, path, created_at, has_audio, transcript_status)
+		VALUES ('local demo', 'import', '/tmp/local-demo.mp4', ?, 1, 'done')`, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := res.LastInsertId()
+	tr, err := db.Exec(`INSERT INTO transcript (media_id, language, created_at) VALUES (?, 'zh', ?)`, id, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trID, _ := tr.LastInsertId()
+	if _, err := db.Exec(`INSERT INTO segment (transcript_id, idx, start_ms, end_ms, text) VALUES (?, 1, 0, 1000, '今天开会讨论发布计划')`, trID); err != nil {
+		t.Fatal(err)
+	}
+
+	var calls int
+	var modelSeen string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var body struct {
+			Model string `json:"model"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		modelSeen = body.Model
+		if r.Header.Get("Authorization") != "" {
+			t.Errorf("a local summary sent Authorization: %q", r.Header.Get("Authorization"))
+		}
+		content, _ := json.Marshal(llmSummaryResponse{
+			Overview:  "本地摘要",
+			KeyPoints: []string{"发布计划"},
+		})
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": string(content)}}},
+		})
+	}))
+	defer server.Close()
+
+	sumSvc.SetLocalEndpoint(func(context.Context) (string, string, func(), error) {
+		return server.URL + "/v1", "Qwen3.5 2B (Q4_K_M)", nil, nil
+	})
+	if _, err := sumSvc.UseProvider(ProviderLocal); err != nil {
+		t.Fatalf("use local summary: %v", err)
+	}
+	if _, ok := sumSvc.InUse(); ok {
+		t.Fatal("local provider was treated as a cloud AI provider")
+	}
+	sum, err := sumSvc.Generate(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || modelSeen != "Qwen3.5 2B (Q4_K_M)" || sum.Model != "Qwen3.5 2B (Q4_K_M)" {
+		t.Fatalf("calls=%d modelSeen=%q summary model=%q", calls, modelSeen, sum.Model)
+	}
+	if sum.Overview != "本地摘要" || !strings.Contains(sum.ContentMarkdown, "发布计划") {
+		t.Fatalf("summary = %+v", sum)
+	}
+	if m, _ := lib.Get(id); m.SummaryStatus != "done" {
+		t.Fatalf("media status = %q", m.SummaryStatus)
+	}
+
+	if _, err := sumSvc.UseProvider(""); err != nil {
+		t.Fatal(err)
+	}
+	sumSvc.SetLocalEndpoint(nil)
+	if _, err := sumSvc.UseProvider(ProviderLocal); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sumSvc.Generate(context.Background(), id); !errors.Is(err, ErrNoLocal) {
+		t.Errorf("local summary with no endpoint: %v", err)
+	}
 }

@@ -15,6 +15,8 @@ import (
 	"ottr/internal/jobs"
 	"ottr/internal/library"
 	"ottr/internal/native/kit"
+
+	"ottr/internal/summary"
 )
 
 // Tabs of an item page, in their indices; the bar shows Transcript then
@@ -542,9 +544,25 @@ func (a *App) summaryTab(t *ui.Theme, m library.Media) {
 		if !a.loadedTrans {
 			a.loadTransSettings()
 		}
-		// An AI provider writes the summary: without one, the way to choose
-		// it takes Generate's place.
-		if _, ok := a.summaryProvider(); !ok {
+		// An AI provider or local Qwen model writes the summary: without a
+		// usable one, choosing it takes Generate's place.
+		if !a.summaryReady() {
+			if a.sumCfg.Provider == summary.ProviderLocal {
+				a.emptyTab(t, "No summary yet",
+					"Download a local Qwen model in Settings › Translation & summary, or choose another provider.",
+					[]action{{"Choose a summary model", true, func() {
+						a.settingsTab = tabTranslate
+						a.openSettings()
+					}}})
+				return
+			}
+			if _, ok := a.activeLocalLLM(); ok {
+				a.emptyTab(t, "No summary yet", "",
+					[]action{{"Use local Qwen for summaries", true, func() {
+						a.useSummaryProvider(summary.ProviderLocal)
+					}}})
+				return
+			}
 			a.emptyTab(t, "No summary yet", "",
 				[]action{{"Choose an AI provider", true, func() {
 					a.settingsTab = tabTranslate

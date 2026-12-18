@@ -376,6 +376,7 @@ func previewApp(t *testing.T) (*App, map[string]int64, *sql.DB) {
 	js.Open(db)
 	asrSvc := asr.NewService(lib, mm, js)
 	trSvc, sumSvc := translate.NewService(lib, asrSvc, js), summary.NewService(lib, asrSvc, js)
+	sumSvc.SetLocalEndpoint(trSvc.LocalSummaryEndpoint)
 	asrSvc.Open(db)
 	trSvc.Open(db)
 	sumSvc.Open(db)

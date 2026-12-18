@@ -60,6 +60,7 @@ func main() {
 	trSvc := translate.NewService(lib, asrSvc, js)
 	defer trSvc.Close()
 	sumSvc := summary.NewService(lib, asrSvc, js)
+	sumSvc.SetLocalEndpoint(trSvc.LocalSummaryEndpoint)
 	// One capture backend serves the three products: recording, the idle
 	// preview and screenshots.
 	backend := capture.NewBackend()

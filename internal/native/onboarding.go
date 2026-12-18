@@ -604,24 +604,38 @@ func (a *App) onboardTranslateStep(t *ui.Theme) {
 	})
 
 	if a.onboardTransMode == "offline" {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-			ui.Text(a.tr("Local Qwen models (llama-server)")).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.Label2))
-			if a.Trans != nil && len(a.localTransModels) > 0 {
-				active, hasActive := a.activeLocalTransModel()
-				kit.Group(t, func() {
-					for i, offer := range a.localTransModels {
-						a.localTransModelRow(t, offer, i == 0,
-							hasActive && active.ID == offer.ID && a.translatorInUse() == translate.ProviderLocal)
+		if a.Trans != nil && len(a.localTransModels) > 0 {
+			active, hasActive := a.activeLocalTransModel()
+			for _, group := range []struct {
+				title string
+				llm   bool
+			}{{"Local AI models (Qwen)", true}, {"Pure translation models (local)", false}} {
+				var offers []translate.LocalModelOffer
+				for _, offer := range a.localTransModels {
+					if offer.LLM == group.llm {
+						offers = append(offers, offer)
 					}
-				})
-			} else {
-				kit.Group(t, func() {
-					ui.Row().Style(s.Padding(14, 16)).Children(func() {
-						ui.Text(a.tr("No local Qwen models available in this build.")).Style(s.FontSize(13), s.TextColor(p.Label2))
+				}
+				if len(offers) == 0 {
+					continue
+				}
+				ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+					ui.Text(a.tr(group.title)).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.Label2))
+					kit.Group(t, func() {
+						for i, offer := range offers {
+							a.localTransModelRow(t, offer, i == 0,
+								hasActive && active.ID == offer.ID && a.translatorInUse() == translate.ProviderLocal)
+						}
 					})
 				})
 			}
-		})
+		} else {
+			kit.Group(t, func() {
+				ui.Row().Style(s.Padding(14, 16)).Children(func() {
+					ui.Text(a.tr("No local Qwen models available in this build.")).Style(s.FontSize(13), s.TextColor(p.Label2))
+				})
+			})
+		}
 		return
 	}
 
