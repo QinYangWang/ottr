@@ -31,7 +31,7 @@ type Service struct {
 	jobs     *jobs.Service
 	settings Settings
 	ai       *providers.Store // the AI providers, opened with the database
-	local    func(context.Context) (baseURL, model string, release func(), err error)
+	local    func(context.Context, string) (baseURL, model string, release func(), err error)
 }
 
 // ProviderLocal is the Provider value that writes summaries with the local
@@ -43,7 +43,7 @@ var ErrNoLocal = errors.New("no local Qwen model installed; download one in Sett
 
 // SetLocalEndpoint tells summaries how to reach the local Qwen llama-server.
 // The function returns the OpenAI-compatible base URL and model name.
-func (s *Service) SetLocalEndpoint(fn func(context.Context) (baseURL, model string, release func(), err error)) {
+func (s *Service) SetLocalEndpoint(fn func(context.Context, string) (baseURL, model string, release func(), err error)) {
 	s.mu.Lock()
 	s.local = fn
 	s.mu.Unlock()
@@ -90,6 +90,9 @@ func (s *Service) loadSettingsLocked() {
 	}
 	if lang, ok := get("llm_language"); ok {
 		s.settings.Language = asr.NormalizeLanguage(lang)
+	}
+	if localModel, ok := get("llm_local_model"); ok {
+		s.settings.LocalModel = localModel
 	}
 	if provider, ok := get("llm_provider"); ok {
 		s.settings.Provider = provider
@@ -151,6 +154,9 @@ func (s *Service) SaveSettings(cfg Settings) error {
 	if _, err := tx.Exec(upsert, "llm_language", cfg.Language); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(upsert, "llm_local_model", cfg.LocalModel); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
@@ -173,6 +179,24 @@ func (s *Service) UseProvider(id string) (Settings, error) {
 	}
 	cfg := s.GetSettings()
 	cfg.Provider = id
+	return cfg, s.SaveSettings(cfg)
+}
+
+// UseLocalModel writes summaries with the local Qwen LLM modelID from now on.
+// An empty modelID lets the local endpoint pick the active/first installed Qwen
+// LLM.
+func (s *Service) UseLocalModel(modelID string) (Settings, error) {
+	cfg := s.GetSettings()
+	cfg.Provider = ProviderLocal
+	cfg.LocalModel = modelID
+	return cfg, s.SaveSettings(cfg)
+}
+
+// SetLocalModel keeps the summary provider and changes only its local Qwen
+// model.
+func (s *Service) SetLocalModel(modelID string) (Settings, error) {
+	cfg := s.GetSettings()
+	cfg.LocalModel = modelID
 	return cfg, s.SaveSettings(cfg)
 }
 
@@ -208,7 +232,7 @@ func (s *Service) endpoint(ctx context.Context) (Endpoint, error) {
 		if local == nil {
 			return Endpoint{}, ErrNoLocal
 		}
-		baseURL, model, release, err := local(ctx)
+		baseURL, model, release, err := local(ctx, cfg.LocalModel)
 		if err != nil {
 			return Endpoint{}, err
 		}

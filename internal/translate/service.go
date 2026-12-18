@@ -142,11 +142,22 @@ func (s *Service) ActiveLocalLLM() (LocalModelOffer, bool) {
 // LocalSummaryEndpoint ensures llama-server is running with the active local
 // Qwen LLM and returns its OpenAI-compatible base URL and model name. Summaries
 // call this only when their provider is summary.ProviderLocal.
-func (s *Service) LocalSummaryEndpoint(ctx context.Context) (string, string, func(), error) {
+func (s *Service) LocalSummaryEndpoint(ctx context.Context, modelID string) (string, string, func(), error) {
 	if s.llama == nil {
 		return "", "", nil, errors.New("local llama-server is unavailable")
 	}
-	offer, ok := s.ActiveLocalLLM()
+	var offer LocalModelOffer
+	var ok bool
+	if modelID != "" {
+		for _, o := range s.LocalModels() {
+			if o.Installed && o.LLM && o.ID == modelID {
+				offer, ok = o, true
+				break
+			}
+		}
+	} else {
+		offer, ok = s.ActiveLocalLLM()
+	}
 	if !ok {
 		return "", "", nil, errors.New("no local Qwen model installed; download one in Settings › Translation & summary")
 	}

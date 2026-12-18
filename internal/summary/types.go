@@ -82,6 +82,9 @@ type Settings struct {
 	// Language is the target language code for summaries, or "" to follow the
 	// transcript's language.
 	Language string `json:"language"`
+	// LocalModel is the local Qwen LLM used when Provider is ProviderLocal;
+	// empty picks the active/first installed local Qwen LLM.
+	LocalModel string `json:"localModel,omitempty"`
 }
 
 // Endpoint is an AI provider as a summary's requests need it, with the

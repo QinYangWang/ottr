@@ -841,14 +841,14 @@ type translator struct {
 }
 
 // translators are the translators to choose from, in the order the page and
-// the Translation dropdown list them: Local (llama-server) when a local model
-// is installed, Index-Translate, then the AI providers.
+// the Translation dropdown list them: Local when a local model is installed,
+// Index-Translate, then the AI providers.
 func (a *App) translators() []translator {
 	var list []translator
 	if offer, ok := a.activeLocalTransModel(); ok {
 		list = append(list, translator{
 			id:     translate.ProviderLocal,
-			name:   a.tr("Local (llama-server)"),
+			name:   a.tr("Local"),
 			detail: a.trf("On-device · %s", offer.Name),
 		})
 	}
@@ -906,6 +906,23 @@ func (a *App) activeLocalLLM() (translate.LocalModelOffer, bool) {
 		}
 	}
 	return translate.LocalModelOffer{}, false
+}
+
+// summaryLocalLLM is the installed local Qwen LLM a local summary would use:
+// the summary's chosen local model, or the active/first installed Qwen LLM.
+func (a *App) summaryLocalLLM() (translate.LocalModelOffer, bool) {
+	if !a.localTransLoaded && a.Trans != nil {
+		a.loadLocalTransModels()
+	}
+	if a.sumCfg.LocalModel != "" {
+		for _, o := range a.localTransModels {
+			if o.Installed && o.LLM && o.ID == a.sumCfg.LocalModel {
+				return o, true
+			}
+		}
+		return translate.LocalModelOffer{}, false
+	}
+	return a.activeLocalLLM()
 }
 
 func (a *App) localAIModels(t *ui.Theme) {
@@ -1093,7 +1110,7 @@ func (a *App) maybeUseLocalSummary(offer translate.LocalModelOffer) {
 	if a.sumCfg.Provider != "" {
 		return
 	}
-	if cfg, err := a.Sum.UseProvider(summary.ProviderLocal); err == nil {
+	if cfg, err := a.Sum.UseLocalModel(offer.ID); err == nil {
 		a.sumCfg = cfg
 	}
 }
@@ -1114,8 +1131,14 @@ func (a *App) deleteLocalTransModel(offer translate.LocalModelOffer) {
 			a.transCfg = cfg
 			a.localTransLoaded = false
 			a.loadLocalTransModels()
-			if offer.LLM && a.sumCfg.Provider == summary.ProviderLocal {
-				if _, ok := a.activeLocalLLM(); !ok {
+			if offer.LLM && (a.sumCfg.Provider == summary.ProviderLocal || a.sumCfg.LocalModel == offer.ID) {
+				if fallback, ok := a.activeLocalLLM(); ok {
+					if a.sumCfg.Provider == summary.ProviderLocal && a.sumCfg.LocalModel == offer.ID {
+						if scfg, err := a.Sum.SetLocalModel(fallback.ID); err == nil {
+							a.sumCfg = scfg
+						}
+					}
+				} else if a.sumCfg.Provider == summary.ProviderLocal {
 					if scfg, err := a.Sum.UseProvider(""); err == nil {
 						a.sumCfg = scfg
 					}
@@ -1341,7 +1364,7 @@ func (a *App) providerCard(t *ui.Theme, id, name, detail, warning string, connec
 // are written with.
 func (a *App) summaryProviderSelect(t *ui.Theme) {
 	selected := ""
-	localLLM, hasLocal := a.activeLocalLLM()
+	localLLM, hasLocal := a.summaryLocalLLM()
 	options := []kit.SelectOption[string]{{Value: "", Label: a.tr("None")}}
 	localLabel := a.tr("Local Qwen model")
 	if hasLocal {
@@ -1398,7 +1421,7 @@ func (a *App) summaryReady() bool {
 		return false
 	}
 	if a.sumCfg.Provider == summary.ProviderLocal {
-		_, ok := a.activeLocalLLM()
+		_, ok := a.summaryLocalLLM()
 		return ok
 	}
 	_, ok := a.summaryProvider()
@@ -1729,12 +1752,49 @@ func (a *App) useTranslator(id string) {
 	}()
 }
 
-// useSummaryProvider writes summaries with an AI provider from now on, or,
-// for "", with none.
+// useSummaryProvider writes summaries with an AI provider or the local Qwen
+// model from now on, or, for "", with none.
 func (a *App) useSummaryProvider(id string) {
 	a.sumCfg.Provider = id
+	localID := ""
+	if id == summary.ProviderLocal {
+		localID = a.sumCfg.LocalModel
+		if localID == "" {
+			if local, ok := a.activeLocalLLM(); ok {
+				localID = local.ID
+			}
+		}
+		a.sumCfg.LocalModel = localID
+	}
 	go func() {
-		cfg, err := a.Sum.UseProvider(id)
+		var cfg summary.Settings
+		var err error
+		if id == summary.ProviderLocal {
+			cfg, err = a.Sum.UseLocalModel(localID)
+		} else {
+			cfg, err = a.Sum.UseProvider(id)
+		}
+		a.update(func() {
+			if err != nil {
+				a.setError(err)
+				a.loadedTrans = false
+				return
+			}
+			a.sumCfg = cfg
+		})
+	}()
+}
+
+// useSummaryLocalModel writes summaries with the chosen installed local Qwen
+// LLM.
+func (a *App) useSummaryLocalModel(offer translate.LocalModelOffer) {
+	if a.Sum == nil {
+		return
+	}
+	a.sumCfg.Provider = summary.ProviderLocal
+	a.sumCfg.LocalModel = offer.ID
+	go func() {
+		cfg, err := a.Sum.UseLocalModel(offer.ID)
 		a.update(func() {
 			if err != nil {
 				a.setError(err)

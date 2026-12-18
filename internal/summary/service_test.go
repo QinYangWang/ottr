@@ -264,7 +264,7 @@ func TestLocalSummaryProvider(t *testing.T) {
 	}))
 	defer server.Close()
 
-	sumSvc.SetLocalEndpoint(func(context.Context) (string, string, func(), error) {
+	sumSvc.SetLocalEndpoint(func(context.Context, string) (string, string, func(), error) {
 		return server.URL + "/v1", "Qwen3.5 2B (Q4_K_M)", nil, nil
 	})
 	if _, err := sumSvc.UseProvider(ProviderLocal); err != nil {
