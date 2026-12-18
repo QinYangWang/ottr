@@ -55,9 +55,14 @@ func TestSettingsSwitchesDoNotBurstRemakes(t *testing.T) {
 		tt.Frame()
 	}
 	clickSwitch("Correct speech recognition errors")
+	waitUntil(t, tt, "correct-source switch did not save on", func() bool {
+		return a.Trans.GetSettings().CorrectSource
+	})
 	clickSwitch("Translate and summarize imports")
 	clickSwitch("Correct speech recognition errors")
-	if got := a.Trans.GetSettings().CorrectSource; got {
-		t.Errorf("correct-source switch did not toggle back off: %v", got)
-	}
+	// Advancing the Tester's animation clock does not wait for the async
+	// SQLite save. Windows CI can need real scheduler time here.
+	waitUntil(t, tt, "correct-source switch did not save off", func() bool {
+		return !a.Trans.GetSettings().CorrectSource
+	})
 }

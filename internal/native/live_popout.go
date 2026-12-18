@@ -1,6 +1,8 @@
 package native
 
 import (
+	"math"
+
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -23,6 +25,7 @@ func (a *App) openLivePopout() {
 		return
 	}
 	a.livePoppedOut = true
+	a.resetLivePopoutFollow()
 	if a.win == nil {
 		return // headless unit tests have no OS window
 	}
@@ -65,6 +68,7 @@ func (a *App) openLivePopout() {
 func (a *App) closeLivePopout(restoreMain bool) {
 	wasOpen := a.livePoppedOut || a.livePopout != nil
 	a.livePoppedOut = false
+	a.resetLivePopoutFollow()
 	if a.livePopout != nil {
 		w := a.livePopout
 		a.livePopout = nil
@@ -75,6 +79,15 @@ func (a *App) closeLivePopout(restoreMain bool) {
 		a.win.Show()
 		a.win.Focus()
 	}
+}
+
+// resetLivePopoutFollow makes the next pop-out open at the newest line,
+// rather than carrying over an earlier reading position or pending wheel.
+func (a *App) resetLivePopoutFollow() {
+	a.livePopoutFollowDetached = false
+	live := a.livePopoutScroll()
+	delete(a.liveFollowWheel, live)
+	live.ScrollTo(0, math.MaxFloat32)
 }
 
 // livePopoutView is the standalone pop-out window's root view callback.
@@ -146,6 +159,6 @@ func (a *App) livePopoutFrame(t *ui.Theme) {
 			ui.Text(a.tr("Hidden from recording")).Style(s.FontSize(11), s.TextColor(p.Label3), s.SingleLine(true))
 		})
 
-		a.liveTranscriptLines(t)
+		a.liveTranscriptLinesFor(t, a.livePopoutScroll(), &a.livePopoutFollowDetached)
 	})
 }

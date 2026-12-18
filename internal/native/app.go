@@ -200,17 +200,19 @@ type App struct {
 	discard     bool
 
 	// The recording in progress, mirrored from the recorder each frame.
-	recording          bool
-	recordingPaused    bool
-	recName            string // the file being written, while it is being written
-	startedAt          time.Time
-	pauseStarted       time.Time
-	pausedTotal        time.Duration
-	liveWarn           string // why live text is behind, when it is
-	late               []liveLine
-	liveFollowDetached bool
-	liveFollowSigAt    map[*ui.ScrollState]string // per captions view: content last pinned to the end
-	playerStageW       float32                    // the player's width as last laid out
+	recording                bool
+	recordingPaused          bool
+	recName                  string // the file being written, while it is being written
+	startedAt                time.Time
+	pauseStarted             time.Time
+	pausedTotal              time.Duration
+	liveWarn                 string // why live text is behind, when it is
+	late                     []liveLine
+	liveFollowDetached       bool
+	livePopoutFollowDetached bool
+	liveFollowWheel          map[*ui.ScrollState]bool   // per captions view: an upward wheel awaiting its presented position
+	liveFollowSigAt          map[*ui.ScrollState]string // per captions view: content last pinned to the end
+	playerStageW             float32                    // the player's width as last laid out
 	// provisional keeps the live lines of the recording that just stopped,
 	// shown dimmed while its full pass runs.
 	provisional   []liveLine

@@ -159,7 +159,7 @@ func (a *App) audioNotesLeft(t *ui.Theme) {
 
 	// Scrolling live transcription feed.
 	live := a.liveScroll()
-	a.liveFollow(live)
+	a.liveFollow(live, &a.liveFollowDetached)
 	ui.ScrollView().TrackScroll(live).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(8, 24, 16, 24), s.Gap(16)).Children(func() {
 			if len(a.late) == 0 {

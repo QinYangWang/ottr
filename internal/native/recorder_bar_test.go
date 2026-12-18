@@ -514,6 +514,64 @@ func TestLiveSubtitlePopoutWindow(t *testing.T) {
 	}
 }
 
+// The recorder and its floating window can both be laid out while the main
+// window minimizes/restores. Their different heights must not write competing
+// scroll positions into one shared state, and reading back in one must not
+// detach the other's follow-latest behavior.
+func TestLiveSubtitlePopoutScrollIsIndependent(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.recording = true
+	a.startedAt = time.Now()
+	for i := 1; i <= 25; i++ {
+		a.late = append(a.late, liveLine{at: int64(i * 1000), utterance: int64(i), text: "line of live captions to fill the scroll view", final: true})
+	}
+	a.late = append(a.late, liveLine{at: 26000, utterance: 26, text: "partial"})
+
+	main := ui.NewTester(rooted(func() { a.liveTranscript(a.applyTheme()) }), 340, 320)
+	pop := ui.NewTester(rooted(func() { a.livePopoutFrame(a.applyTheme()) }), livePopoutWidth, livePopoutHeight)
+	main.Frame()
+	pop.Frame()
+	mainScroll, popScroll := a.liveScroll(), a.livePopoutScroll()
+	if mainScroll == popScroll {
+		t.Fatal("the recorder and pop-out share one scroll state")
+	}
+	atBottom := func(name string, scroll *ui.ScrollState) {
+		t.Helper()
+		if scroll.MaxY() <= 0 || scroll.Y() < scroll.MaxY()-1 {
+			t.Fatalf("%s is not pinned to its own bottom: Y=%v MaxY=%v", name, scroll.Y(), scroll.MaxY())
+		}
+	}
+	for i := 0; i < 8; i++ {
+		a.late[len(a.late)-1].text += " growing"
+		main.Frame()
+		atBottom("recorder", mainScroll)
+		pop.Frame()
+		atBottom("pop-out", popScroll)
+	}
+
+	scrollAt := ui.Point{X: livePopoutWidth / 2, Y: livePopoutHeight / 2}
+	if !pop.SurfaceScrollsAt(scrollAt, -120) {
+		t.Fatalf("pop-out surface does not scroll at %+v: %q", scrollAt, pop.Texts())
+	}
+	pop.MoveTo(scrollAt)
+	pop.Scroll(scrollAt, 0, -120)
+	pop.Frame()
+	if !a.livePopoutFollowDetached {
+		t.Fatalf("scrolling up in the pop-out did not detach its follow-latest behavior: Y=%v MaxY=%v", popScroll.Y(), popScroll.MaxY())
+	}
+	main.Frame()
+	if a.liveFollowDetached {
+		t.Fatal("scrolling in the pop-out detached the recorder")
+	}
+	a.late = append(a.late, liveLine{at: 27000, utterance: 27, text: "newest line", final: true})
+	main.Frame()
+	atBottom("recorder after a new line", mainScroll)
+	pop.Frame()
+	if popScroll.Y() >= popScroll.MaxY()-liveBottomEpsilon {
+		t.Fatalf("the recorder's new line pulled the detached pop-out back to the bottom: Y=%v MaxY=%v", popScroll.Y(), popScroll.MaxY())
+	}
+}
+
 func TestAudioNotesPageRendersSplitTranscriptAndNotes(t *testing.T) {
 	a, _ := newTestApp(t)
 	a.showAudioNotes()
