@@ -1124,7 +1124,8 @@ func TestSettingsSectionList(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.settingsTab != tabTranslate || !tt.HasText("AI providers") {
+	waitUntil(t, tt, "Translation & summary did not load", func() bool { return tt.HasText("AI providers") })
+	if a.settingsTab != tabTranslate {
 		t.Fatalf("the section list did not open Translation & summary: %q", tt.Texts())
 	}
 	_ = trans
