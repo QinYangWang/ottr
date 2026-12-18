@@ -87,9 +87,23 @@ else
   not_run "window layouts (set OTTR_PREVIEW=<dir> to render them; a human opens the app for capture and ASR)"
 fi
 
+# --- real desktop automation -------------------------------------------------
+section "real desktop automation"
+if [ "${OTTR_E2E:-}" = "1" ]; then
+  e2e_args=()
+  if [ "${OTTR_E2E_KEEP:-}" = "1" ]; then e2e_args+=(--keep); fi
+  bash scripts/e2e-macos.sh "${e2e_args[@]}"
+else
+  not_run "mygo-automation desktop drive (set OTTR_E2E=1 on macOS with a window server and Screen Recording permission)"
+fi
+
 # --- not run -----------------------------------------------------------------
 section "not run by this script"
-not_run "recording and ASR on real hardware (needs a Windows desktop, a device and a model; run the app)"
+if [ "${OTTR_E2E:-}" = "1" ]; then
+  not_run "Windows recording and real ASR/GGUF model output (the macOS E2E records without live captions)"
+else
+  not_run "recording and ASR on real hardware (needs a desktop, a device and a model; set OTTR_E2E=1 for the macOS drive)"
+fi
 not_run "CI (runs go test ./... on windows-latest at the pushed head)"
 
 section "summary"

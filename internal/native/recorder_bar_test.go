@@ -763,6 +763,46 @@ func TestLiveTextRevealsItsNewTail(t *testing.T) {
 	}
 }
 
+// Motion is checked at every rendered frame, not inferred from the first and
+// last screenshots: a live reveal never reverses or flashes back to empty,
+// and it finishes within the designed animation window.
+func TestLiveTextRevealIsMonotonicFrameByFrame(t *testing.T) {
+	a := recorderBarApp(t)
+	const target = "どうして何かあった? 私たちには言えない。"
+	a.late = []liveLine{{utterance: 1, text: target}}
+	var shown string
+	tt := ui.NewTester(rooted(func() {
+		shown = a.liveShownText(a.late[0])
+		ui.Text(shown)
+	}), 340, 320)
+	tt.Frame()
+
+	previous := 0
+	completed, sawIntermediate := false, false
+	for frame := 0; frame < 60; frame++ {
+		got := len([]rune(shown))
+		if got < previous {
+			t.Fatalf("frame %d reversed the reveal from %d to %d runes: %q", frame, previous, got, shown)
+		}
+		if got > len([]rune(target)) {
+			t.Fatalf("frame %d rendered beyond the target: %q", frame, shown)
+		}
+		sawIntermediate = sawIntermediate || got > 0 && got < len([]rune(target))
+		previous = got
+		if shown == target {
+			completed = true
+			break
+		}
+		tt.Advance(16 * time.Millisecond)
+	}
+	if !completed {
+		t.Fatalf("reveal did not complete inside 60 frames: %q", shown)
+	}
+	if !sawIntermediate {
+		t.Fatal("reveal had no intermediate frame")
+	}
+}
+
 // Level samples from both endpoints and the recording are applied together
 // in one frame, at most once per audioMeterFrame: the meters used to rebuild
 // the window for every sample (forty frames a second on the record page).
