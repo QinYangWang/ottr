@@ -26,8 +26,9 @@ in the PR instead of implying they passed.
 go vet ./... && CGO_ENABLED=1 go test ./...
 bash scripts/verify.sh
 
-# Native layouts, including motion and input, in Go tests.
+# Native layouts, including motion, input and exhaustive 53-page UI control contracts, in Go tests.
 CGO_ENABLED=1 go test ./internal/native
+CGO_ENABLED=1 go test ./internal/native -run 'TestAllPageControlContracts|TestAllPagesRenderInChineseAndDarkTheme' -count=1
 
 # Render human-reviewable layouts without opening the app.
 OTTR_PREVIEW="$(mktemp -d)" go test ./internal/native -run TestPreview

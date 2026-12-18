@@ -116,7 +116,7 @@ func TestTranscribingPanel(t *testing.T) {
 	a.reload()
 	a.openDetail(id)
 	tt := ui.NewTester(a.view, 1280, 800)
-	waitFor(t, tt, "Transcription progress")
+	waitFor(t, tt, "Transcribing")
 	// The step it is in, the share done in all on the right, and the bar.
 	percent := fmt.Sprintf("%d%%", int(half*100))
 	for _, want := range []string{"Transcribing", percent} {

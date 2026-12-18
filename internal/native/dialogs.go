@@ -197,7 +197,14 @@ func (a *App) exportDialog(t *ui.Theme) {
 		return
 	}
 	m, ok := a.current()
-	if !ok || len(a.segs) == 0 {
+	if !ok {
+		a.exportOpen = false
+		return
+	}
+	if !a.trLoaded && m.TranscriptStatus == "done" {
+		return
+	}
+	if len(a.segs) == 0 {
 		a.exportOpen = false
 		return
 	}
