@@ -366,6 +366,16 @@ type App struct {
 	localTransDLErr      string
 	localTransDelete     string
 
+	// Recent UI/update activity, included in MyGo inspector warnings in logs.
+	uiMu          sync.Mutex
+	uiView        string
+	uiLastControl string
+	uiActions     []string
+	visualMu      sync.Mutex
+	visualFns     []func()
+	visualTimer   *time.Timer
+	visualLast    time.Time
+
 	// Advanced speech recognition (VAD gating & decoder tuning).
 	asrTuning          asr.Tuning
 	asrTuningPresets   []asr.TuningPreset
@@ -440,6 +450,7 @@ type liveTranslation struct {
 // is when the thinking levels' letters can be rasterized.
 func View(a *App) *ui.Content {
 	effort.Prepare(thinkingWords()...)
+	kit.SetInputLogger(func(label string) { a.noteUI("control", label) })
 	return ui.View(a.view)
 }
 
@@ -639,11 +650,14 @@ var remakeEveryFrame bool
 func (a *App) view() { kit.Root(a, remakeEveryFrame, a.build) }
 
 func (a *App) build() {
+	kit.SetInputLogger(func(label string) { a.noteUI("control", label) })
+	kit.SetChangeLogger(func(site string) { a.noteUI("changed", site) })
 	t := a.applyTheme()
 	a.drain()
 	a.mirror()
 	a.poll()
 	a.frame(t)
+	a.setUIView(a.currentViewName())
 }
 
 // after makes the app's windows anew once d has passed, as the earlier
@@ -787,6 +801,7 @@ func fmtClock(ms int64) string {
 // minimized window does not draw, and the subtitles over a video stopped while
 // Ottr was minimized, then jumped to a whole sentence.
 func (a *App) update(fn func()) {
+	a.noteUI("update", callerSite())
 	if a.win != nil {
 		a.win.Update(func() {
 			fn()
@@ -803,6 +818,7 @@ func (a *App) update(fn func()) {
 // result that was already applied optimistically in the handler, so saving it
 // does not add a second whole-window remake right after the click.
 func (a *App) updateQuiet(fn func()) {
+	a.noteUI("quiet", callerSite())
 	if a.win != nil {
 		a.win.Update(fn)
 		return

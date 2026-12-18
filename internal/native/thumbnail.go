@@ -76,7 +76,7 @@ func (a *App) ensureThumbnails() {
 				scaled = scaleToWidth(img, thumbnailWidth)
 			}
 			<-thumbSem
-			a.update(func() {
+			a.queueVisualUpdate(func() {
 				delete(a.thumbLoading, m.ID)
 				if scaled != nil {
 					a.thumbs[m.ID] = ui.NewBitmap(scaled)

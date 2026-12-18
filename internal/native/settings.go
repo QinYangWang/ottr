@@ -455,7 +455,7 @@ func (a *App) guideToModels() {
 		if mdl, _ := a.MM.FindASRModel(); mdl != nil {
 			return
 		}
-		a.update(func() {
+		a.queueVisualUpdate(func() {
 			if !a.onboardLater {
 				a.onboarding = true
 			}

@@ -39,6 +39,10 @@ func TestRecordingPosterBecomesTheCard(t *testing.T) {
 	}
 	a.reload()
 	tt := ui.NewTester(a.view, WideWidth, WideHeight)
+	for i := 0; i < 100 && a.thumbLoading[id]; i++ {
+		time.Sleep(5 * time.Millisecond)
+		tt.Frame()
+	}
 	delete(a.thumbs, id) // the reload tried the old path and remembered the miss
 	a.ensureThumbnails()
 	deadline := time.Now().Add(5 * time.Second)

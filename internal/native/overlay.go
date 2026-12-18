@@ -153,6 +153,7 @@ func (a *App) setSubtitlesLocked(locked bool) {
 // redrawMain draws the main window again after the overlay changed what it
 // shows; the overlay is redrawn with every frame of the main window.
 func (a *App) redrawMain() {
+	a.noteUI("redraw", callerSite())
 	if a.win != nil {
 		a.win.Update(func() { kit.ChangedIn(a) })
 	}

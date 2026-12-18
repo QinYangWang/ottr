@@ -45,7 +45,7 @@ func (a *App) ensureRowFacts(m library.Media) {
 			}
 			f.speakers = len(seen)
 		}
-		a.update(func() {
+		a.queueVisualUpdate(func() {
 			delete(a.rowFactsBusy, id)
 			if a.rowFacts == nil {
 				a.rowFacts = map[int64]rowFacts{}

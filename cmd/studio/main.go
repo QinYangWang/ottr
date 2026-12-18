@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"io"
@@ -28,7 +29,7 @@ import (
 )
 
 func main() {
-	log.SetOutput(io.MultiWriter(os.Stderr, native.DefaultLogs.Writer("app")))
+	log.SetOutput(contextLogWriter{dst: io.MultiWriter(os.Stderr, native.DefaultLogs.Writer("app"))})
 	defer native.DefaultLogs.Close()
 	if os.Getenv("GOGC") == "" {
 		debug.SetGCPercent(50)
@@ -124,6 +125,7 @@ func main() {
 		Logs:         native.DefaultLogs,
 		CheckUpdates: updater.CheckForUpdates,
 	}
+	native.SetLogContext(app.LogContext)
 
 	mygo.App.WhenReady(func() {
 		dir, err := mygo.App.Path(mygo.PathUserData)
@@ -204,6 +206,24 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// contextLogWriter appends the app's current view, last clicked control and
+// recent update call sites to MyGo inspector warnings, so the log says what
+// screen and control caused them.
+type contextLogWriter struct{ dst io.Writer }
+
+func (w contextLogWriter) Write(p []byte) (int, error) {
+	out := p
+	if bytes.Contains(p, []byte("mygo: A Dynamic")) || bytes.Contains(p, []byte("mygo: A DynamicOn")) || bytes.Contains(p, []byte("made its elements anew")) {
+		if ctx := native.LogContext(); ctx != "" {
+			out = append(bytes.TrimRight(p, "\n"), []byte(" | ottr: "+ctx+"\n")...)
+		}
+	}
+	if _, err := w.dst.Write(out); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
 
 func configureUpdater(version string) {

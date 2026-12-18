@@ -375,7 +375,7 @@ func (a *App) currentViewName() string {
 // observeInput records pointer click events with the current view and resource
 // snapshot while performance monitoring is active.
 func (a *App) observeInput(ev ui.InputEvent) {
-	if !a.perfMonitor || ev.Kind != ui.InputPointerDown {
+	if ev.Kind != ui.InputPointerDown {
 		return
 	}
 	btn := "left"
@@ -384,6 +384,10 @@ func (a *App) observeInput(ev ui.InputEvent) {
 		btn = "right"
 	case 3:
 		btn = "middle"
+	}
+	a.noteUI("pointer", fmt.Sprintf("%s (%.0f,%.0f)", btn, ev.X, ev.Y))
+	if !a.perfMonitor {
+		return
 	}
 	a.logEvent("click", fmt.Sprintf("%s (%.0f,%.0f) view=%s %s",
 		btn, ev.X, ev.Y, a.currentViewName(), a.perfSummary()))
