@@ -201,6 +201,7 @@ func (s *Service) loadSettingsLocked() {
 	if prompt := get("trans_prompt"); prompt != "" {
 		s.settings.Prompt = prompt
 	}
+	s.settings.CorrectSource = get("trans_correct_source") == "1"
 	s.settings.GoogleKey = get("trans_google_key")
 	s.settings.BingKey = get("trans_bing_key")
 	s.settings.BingRegion = get("trans_bing_region")
@@ -242,10 +243,15 @@ func (s *Service) saveLocked(cfg Settings) error {
 	}
 	defer tx.Rollback()
 
+	correct := "0"
+	if cfg.CorrectSource {
+		correct = "1"
+	}
 	upsert := `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`
 	for _, kv := range [][2]string{
 		{"trans_provider", cfg.Provider},
 		{"trans_prompt", cfg.Prompt},
+		{"trans_correct_source", correct},
 		{"trans_google_key", cfg.GoogleKey},
 		{"trans_bing_key", cfg.BingKey},
 		{"trans_bing_region", cfg.BingRegion},
@@ -421,7 +427,7 @@ func (s *Service) Translate(ctx context.Context, mediaID int64, targetLang strin
 		srcLang = "auto"
 	}
 
-	translatedTexts, err := s.TranslateTexts(ctx, texts, srcLang, targetLang)
+	lines, err := s.translateLines(ctx, texts, srcLang, targetLang, false)
 	if err != nil {
 		return Translation{}, fmt.Errorf("translation failed: %w", err)
 	}
@@ -460,14 +466,18 @@ func (s *Service) Translate(ctx context.Context, mediaID int64, targetLang strin
 
 	var segments []TranslationSegment
 	for i, origSeg := range orig.Segments {
+		original := origSeg.Text
+		if i < len(lines) && lines[i].Corrected != "" {
+			original = lines[i].Corrected
+		}
 		transText := ""
-		if i < len(translatedTexts) {
-			transText = translatedTexts[i]
+		if i < len(lines) {
+			transText = lines[i].Translated
 		}
 		if transText == "" {
-			transText = origSeg.Text // fallback to original if untranslated
+			transText = original // fallback to source if untranslated
 		}
-		res, err := stmt.Exec(trID, origSeg.ID, origSeg.Idx, origSeg.StartMs, origSeg.EndMs, origSeg.Text, transText)
+		res, err := stmt.Exec(trID, origSeg.ID, origSeg.Idx, origSeg.StartMs, origSeg.EndMs, original, transText)
 		if err != nil {
 			return Translation{}, err
 		}
@@ -478,7 +488,7 @@ func (s *Service) Translate(ctx context.Context, mediaID int64, targetLang strin
 			Idx:            origSeg.Idx,
 			StartMs:        origSeg.StartMs,
 			EndMs:          origSeg.EndMs,
-			OriginalText:   origSeg.Text,
+			OriginalText:   original,
 			TranslatedText: transText,
 		})
 	}
@@ -520,7 +530,15 @@ func (s *Service) saveSubtitles(db *sql.DB, mediaID int64, tr Translation) {
 // TranslateTexts translates plain strings with the provider configured in
 // Settings, without storing anything. Live subtitles use it one line at a time.
 func (s *Service) TranslateTexts(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
-	return s.translateTexts(ctx, texts, sourceLang, targetLang, false)
+	lines, err := s.translateLines(ctx, texts, sourceLang, targetLang, false)
+	if err != nil || len(lines) == 0 {
+		return nil, err
+	}
+	out := make([]string, len(lines))
+	for i := range lines {
+		out[i] = lines[i].Translated
+	}
+	return out, nil
 }
 
 // TranslateLive translates live subtitle lines as TranslateTexts does, but
@@ -528,7 +546,22 @@ func (s *Service) TranslateTexts(ctx context.Context, texts []string, sourceLang
 // line would wait for the thinking and be no better for it — and bounds the
 // reply by the lines, so that a model repeating itself stops.
 func (s *Service) TranslateLive(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
-	return s.translateTexts(ctx, texts, sourceLang, targetLang, true)
+	lines, err := s.TranslateLiveLines(ctx, texts, sourceLang, targetLang)
+	if err != nil || len(lines) == 0 {
+		return nil, err
+	}
+	out := make([]string, len(lines))
+	for i := range lines {
+		out[i] = lines[i].Translated
+	}
+	return out, nil
+}
+
+// TranslateLiveLines is TranslateLive returning both the AI provider's
+// corrected source (empty when correction is off or not supplied) and its
+// translation, so the UI can replace the previous line when it arrives.
+func (s *Service) TranslateLiveLines(ctx context.Context, texts []string, sourceLang, targetLang string) ([]TranslatedLine, error) {
+	return s.translateLines(ctx, texts, sourceLang, targetLang, true)
 }
 
 // PrepareLocal starts the local llama-server for the selected local translation
@@ -561,7 +594,7 @@ func (s *Service) PrepareLocal() {
 	}()
 }
 
-func (s *Service) translateTexts(ctx context.Context, texts []string, sourceLang, targetLang string, live bool) ([]string, error) {
+func (s *Service) translateLines(ctx context.Context, texts []string, sourceLang, targetLang string, live bool) ([]TranslatedLine, error) {
 	targetLang = strings.ToLower(strings.TrimSpace(targetLang))
 	if targetLang == "" {
 		return nil, errors.New("target language is required")
@@ -624,6 +657,7 @@ func (s *Service) translateTexts(ctx context.Context, texts []string, sourceLang
 		ai := NewOpenAICompatibleTranslator(aiProvider.BaseURL, aiProvider.APIKey, aiProvider.Model, cfg.Prompt)
 		ai.thinking = aiProvider.Thinking
 		ai.headers = aiProvider.Headers
+		ai.correct = cfg.CorrectSource
 		if live {
 			ai.thinking, ai.capped = providers.ThinkingOff, true
 		}
@@ -634,7 +668,20 @@ func (s *Service) translateTexts(ctx context.Context, texts []string, sourceLang
 	if sourceLang == "" || sourceLang == asr.DefaultLanguage {
 		sourceLang = "auto"
 	}
-	return translator.Translate(ctx, texts, sourceLang, targetLang)
+	if lt, ok := translator.(interface {
+		TranslateLines(context.Context, []string, string, string) ([]TranslatedLine, error)
+	}); ok {
+		return lt.TranslateLines(ctx, texts, sourceLang, targetLang)
+	}
+	out, err := translator.Translate(ctx, texts, sourceLang, targetLang)
+	if err != nil {
+		return nil, err
+	}
+	lines := make([]TranslatedLine, len(out))
+	for i := range out {
+		lines[i].Translated = out[i]
+	}
+	return lines, nil
 }
 
 // Export saves the translated subtitles to an SRT, VTT, TXT or bilingual SRT file.
@@ -691,6 +738,14 @@ func (s *Service) Export(ctx context.Context, mediaID int64, targetLang, format 
 func (s *Service) SetPrompt(prompt string) (Settings, error) {
 	return s.change(func(cfg *Settings) error {
 		cfg.Prompt = prompt
+		return nil
+	})
+}
+
+// SetCorrectSource turns AI source proofreading on or off.
+func (s *Service) SetCorrectSource(on bool) (Settings, error) {
+	return s.change(func(cfg *Settings) error {
+		cfg.CorrectSource = on
 		return nil
 	})
 }

@@ -619,7 +619,10 @@ var zhCN = map[string]string{
 	"Add an AI provider first":                           "请先添加 AI 服务",
 	"None":                                               "无",
 	"AI prompts":                                         "AI 提示词",
-	"Choose an AI provider":                              "选择 AI 服务",
+	"AI translation":                                     "AI 翻译",
+	"Correct speech recognition errors":                  "纠正语音识别错误",
+	"AI providers fix obvious transcription mistakes before translating, and the corrected line replaces the original in live captions. Index-Translate and local translation models are unaffected.": "AI 服务翻译前先修正明显的转写错误，并用纠正后的原句替换实时字幕中的原文。Index-Translate 和本地翻译模型不受影响。",
+	"Choose an AI provider": "选择 AI 服务",
 
 	// A vendor's stations, chosen in its dialog.
 	"Region": "地区",

@@ -1120,7 +1120,7 @@ func (a *App) stopRecording(discard bool) {
 		m, err := a.Rec.Stop()
 		a.update(func() {
 			a.busy = false
-			lines := a.late
+			lines := a.correctedLiveLines(a.late)
 			a.recording, a.audioRecording, a.late, a.preview = false, false, nil, nil
 			a.clearLiveReveals()
 			a.previewImg, a.previewW, a.previewH = nil, 0, 0

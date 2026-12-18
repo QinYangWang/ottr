@@ -138,6 +138,11 @@ func (a *App) revealText(m map[int64]*liveReveal, utterance int64, target string
 // liveShownText is the text of a live line as the view shows it now: final
 // lines whole, the open line as far as it has revealed.
 func (a *App) liveShownText(line liveLine) string {
+	// The AI proofreader's corrected source replaces the ASR line once the
+	// translation arrives, as long as it belongs to this exact revision.
+	if tr, ok := a.liveTrans[line.utterance]; ok && tr.corrected != "" && tr.text == line.text {
+		return tr.corrected
+	}
 	if line.final || line.text == "" {
 		return line.text
 	}
@@ -158,6 +163,19 @@ func (a *App) liveShownTranslated(line liveLine) string {
 		a.liveTransReveals = map[int64]*liveReveal{}
 	}
 	return a.revealText(a.liveTransReveals, line.utterance, tr)
+}
+
+// correctedLiveLines copies lines with AI-corrected source text applied where
+// a translation for the same revision supplied it.
+func (a *App) correctedLiveLines(lines []liveLine) []liveLine {
+	out := make([]liveLine, len(lines))
+	for i, line := range lines {
+		if tr, ok := a.liveTrans[line.utterance]; ok && tr.corrected != "" && tr.text == line.text {
+			line.text = tr.corrected
+		}
+		out[i] = line
+	}
+	return out
 }
 
 // clearLiveReveals drops the reveal state of the previous session's lines.
@@ -472,12 +490,23 @@ type liveTransItem struct {
 	text      string
 }
 
-func (a *App) liveSendFunc() func(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
+func (a *App) liveSendFunc() func(ctx context.Context, texts []string, sourceLang, targetLang string) ([]translate.TranslatedLine, error) {
 	if a.liveTranslator != nil {
-		return a.liveTranslator
+		old := a.liveTranslator
+		return func(ctx context.Context, texts []string, sourceLang, targetLang string) ([]translate.TranslatedLine, error) {
+			out, err := old(ctx, texts, sourceLang, targetLang)
+			if err != nil {
+				return nil, err
+			}
+			lines := make([]translate.TranslatedLine, len(out))
+			for i := range out {
+				lines[i].Translated = out[i]
+			}
+			return lines, nil
+		}
 	}
 	if a.Trans != nil {
-		return a.Trans.TranslateLive
+		return a.Trans.TranslateLiveLines
 	}
 	return nil
 }
@@ -588,7 +617,7 @@ func (a *App) pumpLiveTranslation() {
 }
 
 func (a *App) dispatchLiveBatch(
-	send func(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error),
+	send func(ctx context.Context, texts []string, sourceLang, targetLang string) ([]translate.TranslatedLine, error),
 	batch []liveTransItem,
 ) {
 	if a.liveTransBusy == nil {
@@ -668,7 +697,7 @@ func (a *App) dispatchLiveBatch(
 			}
 			saved := 0
 			for i, item := range batch {
-				if i >= len(out) || strings.TrimSpace(out[i]) == "" {
+				if i >= len(out) || strings.TrimSpace(out[i].Translated) == "" {
 					continue
 				}
 				// A draft that a newer revision of the line has overtaken is
@@ -676,7 +705,11 @@ func (a *App) dispatchLiveBatch(
 				if cur, ok := a.liveLineText(item.utterance); !ok || cur != item.text {
 					continue
 				}
-				a.liveTrans[item.utterance] = liveTranslation{text: item.text, translated: out[i]}
+				a.liveTrans[item.utterance] = liveTranslation{
+					text:       item.text,
+					corrected:  strings.TrimSpace(out[i].Corrected),
+					translated: out[i].Translated,
+				}
 				delete(a.liveTransFailed, item.utterance)
 				delete(a.liveTransDraftAt, item.utterance)
 				saved++

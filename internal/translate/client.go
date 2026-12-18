@@ -57,6 +57,9 @@ type OpenAICompatibleTranslator struct {
 	// a model repeating itself stops; only where it does not think, whose
 	// thinking would count against the bound.
 	capped bool
+	// correct asks an AI provider to proofread obvious transcription errors
+	// in the source and return both the corrected source and the translation.
+	correct bool
 }
 
 // ErrEmpty is a reply with no text: an error, not an empty translation,
@@ -73,6 +76,16 @@ func maxTokens(texts []string) int {
 	n := 0
 	for _, t := range texts {
 		n += 128 + len([]rune(t))
+	}
+	return n
+}
+
+// maxCorrectedTokens is maxTokens with room for the corrected source and the
+// JSON object around each translated line when proofreading is on.
+func maxCorrectedTokens(texts []string) int {
+	n := 0
+	for _, t := range texts {
+		n += 384 + 4*len([]rune(t))
 	}
 	return n
 }
@@ -140,7 +153,24 @@ const (
 	llmBatchConcurrency   = 4
 )
 
+// Translate translates texts into targetLang for callers that only need the
+// translated strings. It keeps the original Translator interface.
 func (o *OpenAICompatibleTranslator) Translate(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
+	lines, err := o.TranslateLines(ctx, texts, sourceLang, targetLang)
+	if err != nil || len(lines) == 0 {
+		return nil, err
+	}
+	out := make([]string, len(lines))
+	for i := range lines {
+		out[i] = lines[i].Translated
+	}
+	return out, nil
+}
+
+// TranslateLines translates texts into targetLang. When o.correct is set (an
+// AI provider with source proofreading enabled), each result also carries the
+// corrected source text returned by the model.
+func (o *OpenAICompatibleTranslator) TranslateLines(ctx context.Context, texts []string, sourceLang, targetLang string) ([]TranslatedLine, error) {
 	if len(texts) == 0 {
 		return nil, nil
 	}
@@ -155,7 +185,7 @@ func (o *OpenAICompatibleTranslator) Translate(ctx context.Context, texts []stri
 	if len(chunks) == 1 {
 		return o.translateBatch(ctx, chunks[0], sourceLang, targetLang)
 	}
-	results := make([][]string, len(chunks))
+	results := make([][]TranslatedLine, len(chunks))
 	batchCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	sem := make(chan struct{}, min(workers, len(chunks)))
@@ -192,7 +222,7 @@ func (o *OpenAICompatibleTranslator) Translate(ctx context.Context, texts []stri
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	out := make([]string, 0, len(texts))
+	out := make([]TranslatedLine, 0, len(texts))
 	for _, part := range results {
 		out = append(out, part...)
 	}
@@ -216,7 +246,7 @@ func chunkTexts(texts []string, maxLines, maxChars int) [][]string {
 	return chunks
 }
 
-func (o *OpenAICompatibleTranslator) translateBatch(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
+func (o *OpenAICompatibleTranslator) translateBatch(ctx context.Context, texts []string, sourceLang, targetLang string) ([]TranslatedLine, error) {
 	out, err := o.translateOnce(ctx, texts, sourceLang, targetLang)
 	if err != nil && len(texts) > 1 && ctx.Err() == nil && isSplittableError(err) {
 		mid := len(texts) / 2
@@ -293,11 +323,14 @@ func translateLangName(code string) string {
 	}
 }
 
-func (o *OpenAICompatibleTranslator) translateOnce(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
+func (o *OpenAICompatibleTranslator) translateOnce(ctx context.Context, texts []string, sourceLang, targetLang string) ([]TranslatedLine, error) {
 	from := translateLangName(sourceLang)
 	to := translateLangName(targetLang)
 	prompt := strings.ReplaceAll(o.prompt, "{source}", from)
 	prompt = strings.ReplaceAll(prompt, "{target}", to)
+	if o.correct {
+		prompt += "\nCorrect obvious speech-recognition errors in each source line before translating, preserving names, numbers, and meaning; then translate the corrected line. Follow the JSON format required by the system prompt."
+	}
 	prompt += "\n\n"
 
 	for i, t := range texts {
@@ -309,6 +342,14 @@ func (o *OpenAICompatibleTranslator) translateOnce(ctx context.Context, texts []
 			"Keep the exact line numbers and output ONLY the translated lines in %s, with no explanations or source text.",
 		to, to,
 	)
+	if o.correct {
+		systemPrompt = fmt.Sprintf("You are a professional subtitle translator and proofreader. For every numbered source line:\n"+
+			"1. Correct only obvious speech-recognition errors in the source language (homophones, misheard words, missing punctuation, duplicated fragments). Preserve the speaker's meaning, names, numbers, and proper nouns; do not rewrite, summarize, add, or omit content. If a line is already correct, keep it unchanged.\n"+
+			"2. Translate the corrected line faithfully into %s.\n"+
+			"Return ONLY a JSON array with exactly one object per input line, in the same order:\n"+
+			`[{"id":1,"corrected":"...","translation":"..."}]`+"\n"+
+			"The JSON format is required even if the user instruction mentions another output format. Do not use Markdown fences or add explanations.", to)
+	}
 	req := chatRequest{
 		Model: o.model,
 		Messages: []chatMessage{
@@ -329,7 +370,11 @@ func (o *OpenAICompatibleTranslator) translateOnce(ctx context.Context, texts []
 		req.ChatTemplateKwargs = map[string]any{"enable_thinking": false}
 	}
 	if o.capped {
-		req.MaxTokens = maxTokens(texts)
+		if o.correct {
+			req.MaxTokens = maxCorrectedTokens(texts)
+		} else {
+			req.MaxTokens = maxTokens(texts)
+		}
 	}
 	chat.Body = req
 	body, err := providers.Post(ctx, chat)
@@ -345,7 +390,15 @@ func (o *OpenAICompatibleTranslator) translateOnce(ctx context.Context, texts []
 	if strings.TrimSpace(raw) == "" {
 		return nil, ErrEmpty
 	}
-	return parseNumberedTranslations(raw, len(texts)), nil
+	if o.correct {
+		return parseCorrectedTranslations(raw, len(texts)), nil
+	}
+	translations := parseNumberedTranslations(raw, len(texts))
+	lines := make([]TranslatedLine, len(translations))
+	for i, t := range translations {
+		lines[i].Translated = t
+	}
+	return lines, nil
 }
 
 // decodeChatCompletion extracts assistant text from OpenAI-compatible chat
@@ -500,6 +553,87 @@ func stripThinkTags(s string) string {
 		}
 		s = s[:start] + s[start+end+len("</think>"):]
 	}
+}
+
+type correctedLine struct {
+	ID          int    `json:"id"`
+	Corrected   string `json:"corrected"`
+	Translation string `json:"translation"`
+}
+
+// parseCorrectedTranslations parses the JSON array the AI proofreading prompt
+// asks for, tolerating Markdown fences and an object wrapper. If the reply is
+// not usable JSON, it falls back to plain numbered translations (with no
+// correction) so a translation still appears instead of failing outright.
+func parseCorrectedTranslations(output string, count int) []TranslatedLine {
+	lines := make([]TranslatedLine, count)
+	text := strings.TrimSpace(stripCodeFence(output))
+	parseJSON := func(data []byte) bool {
+		var entries []correctedLine
+		if err := json.Unmarshal(data, &entries); err != nil {
+			var wrapped struct {
+				Lines        []correctedLine `json:"lines"`
+				Translations []correctedLine `json:"translations"`
+				Results      []correctedLine `json:"results"`
+			}
+			if json.Unmarshal(data, &wrapped) != nil {
+				return false
+			}
+			entries = wrapped.Lines
+			if len(entries) == 0 {
+				entries = wrapped.Translations
+			}
+			if len(entries) == 0 {
+				entries = wrapped.Results
+			}
+		}
+		filled := 0
+		for i, e := range entries {
+			idx := i
+			if e.ID >= 1 && e.ID <= count {
+				idx = e.ID - 1
+			}
+			if idx < 0 || idx >= count {
+				continue
+			}
+			translated := strings.TrimSpace(e.Translation)
+			if translated == "" {
+				continue
+			}
+			lines[idx].Corrected = strings.TrimSpace(e.Corrected)
+			lines[idx].Translated = translated
+			filled++
+		}
+		return filled > 0
+	}
+	if start := strings.IndexByte(text, '['); start >= 0 {
+		if end := strings.LastIndexByte(text, ']'); end > start && parseJSON([]byte(text[start:end+1])) {
+			return lines
+		}
+	}
+	if start := strings.IndexByte(text, '{'); start >= 0 {
+		if end := strings.LastIndexByte(text, '}'); end > start && parseJSON([]byte(text[start:end+1])) {
+			return lines
+		}
+	}
+	for i, t := range parseNumberedTranslations(output, count) {
+		lines[i].Translated = t
+	}
+	return lines
+}
+
+func stripCodeFence(s string) string {
+	s = strings.TrimSpace(s)
+	if !strings.HasPrefix(s, "```") {
+		return s
+	}
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[i+1:]
+	}
+	if i := strings.LastIndex(s, "```"); i >= 0 {
+		s = s[:i]
+	}
+	return strings.TrimSpace(s)
 }
 
 func parseNumberedTranslations(output string, count int) []string {

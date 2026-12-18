@@ -375,12 +375,15 @@ func (a *App) fullScreenSubtitleOverlay(m library.Media, controlsVisible bool) {
 	if text == "" {
 		return
 	}
-	if a.showTranslation {
-		for _, seg := range a.trans.Segments {
-			if seg.SegmentID == activeID {
-				translated = seg.TranslatedText
-				break
+	for _, seg := range a.trans.Segments {
+		if seg.SegmentID == activeID {
+			if seg.OriginalText != "" {
+				text = seg.OriginalText
 			}
+			if a.showTranslation {
+				translated = seg.TranslatedText
+			}
+			break
 		}
 	}
 	bottom := float32(28)

@@ -616,6 +616,18 @@ func (a *App) providerSettings(t *ui.Theme) {
 				func() { kit.Switch(t, &a.importChain, a.tr("Translate and summarize imports")) })
 		})
 	})
+	section("AI translation", func() {
+		kit.Group(t, func() {
+			correct := a.transCfg.CorrectSource
+			kit.GroupRow(t, true, a.tr("Correct speech recognition errors"),
+				a.tr("AI providers fix obvious transcription mistakes before translating, and the corrected line replaces the original in live captions. Index-Translate and local translation models are unaffected."), func() {
+					kit.Switch(t, &correct, a.tr("Correct speech recognition errors"))
+				})
+			if correct != a.transCfg.CorrectSource {
+				a.setCorrectSource(correct)
+			}
+		})
+	})
 	editing := false // a prompt's box has the focus
 	section("AI prompts", func() {
 		kit.Group(t, func() {
@@ -727,6 +739,28 @@ func (a *App) flushPrompts() {
 	if a.loadedProvider && a.Trans != nil && a.Sum != nil && a.provider != a.providerSaved {
 		a.saveProvider()
 	}
+}
+
+// setCorrectSource turns AI source proofreading on or off and saves it.
+func (a *App) setCorrectSource(on bool) {
+	a.transCfg.CorrectSource = on
+	if a.Trans == nil {
+		return
+	}
+	go func() {
+		cfg, err := a.Trans.SetCorrectSource(on)
+		a.update(func() {
+			if err != nil {
+				a.setError(err)
+				a.loadedTrans = false
+				return
+			}
+			a.transCfg = cfg
+			if a.liveTranslate && (a.recording || a.subtitling) {
+				a.restartLiveTranslation()
+			}
+		})
+	}()
 }
 
 // saveProvider stores the two prompts.
