@@ -4,7 +4,6 @@ import (
 	"embed"
 	"strings"
 	"sync"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -142,12 +141,15 @@ func mono(e ui.Element) ui.Element { return kit.Mono(e) }
 // in both looks, because the ground under it always is dark.
 func onMedia() s.Color { return s.Hex("#FFFFFF") }
 
-// spinner is the one loading mark: Vadivam's refresh-cw turning once a
-// second, named for what is loading. It is drawn in the meta colour; over
-// media, set its colour to onMedia.
+// spinner is MyGo's own spinner, the one loading mark across the app: spokes
+// turning on a fixed clock, named for what is loading. It paints without
+// laying out, so a remade view or a progress update cannot reset or jitter it.
+// Draw it in the meta colour; over media, set its colour to onMedia.
 func spinner(t *ui.Theme, label string, size float32) ui.Element {
-	spin := ui.Icon(iconRefresh).Style(s.FontSize(size), s.TextColor(pal(t).Label3), s.NoShrink(true)).Label(label).Role(ui.RoleProgress)
-
-	turn := ui.Loop(time.Second, ui.Linear)
-	return spin.Style(s.Rotate(func() float32 { return turn.Get() * 360 }))
+	return ui.Spinner().Label(label).Style(
+		s.FontSize(size),
+		s.Width(size*1.25),
+		s.Height(size*1.25),
+		s.TextColor(pal(t).Label3),
+	)
 }

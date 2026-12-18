@@ -135,7 +135,7 @@ var (
 	// alert-circle: work that failed.
 	iconAlert = outline("alert-circle")
 	// copy-01 and refresh: copying a summary, and generating it again; the
-	// turning refresh is also every loading state (spinner).
+	// turning refresh: the action icon; loading states use ui.Spinner.
 	iconCopy    = outline("copy-01")
 	iconRefresh = outline("refresh")
 
