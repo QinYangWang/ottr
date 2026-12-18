@@ -14,6 +14,8 @@ import (
 	"ottr/internal/native/kit"
 	"ottr/internal/settings"
 	"ottr/internal/sysres"
+
+	"ottr/internal/translate"
 )
 
 // Live Subtitles is the second mode: bilingual subtitles over anything the
@@ -580,13 +582,47 @@ func (a *App) liveTranslatorSelect(t *ui.Theme) {
 	if a.Trans == nil {
 		return
 	}
-	list := a.translators()
-	options := make([]kit.SelectOption[string], 0, len(list))
-	for _, tr := range list {
-		options = append(options, kit.SelectOption[string]{Value: tr.id, Label: tr.name})
+	if !a.localTransLoaded {
+		a.loadLocalTransModels()
+	}
+	options := make([]kit.SelectOption[string], 0, len(a.localTransModels)+len(a.aiList)+1)
+	if active, ok := a.activeLocalTransModel(); ok && a.translatorInUse() == translate.ProviderLocal {
+		options = append(options, kit.SelectOption[string]{Value: "local:" + active.ID, Label: active.Name})
+	}
+	for _, offer := range a.localTransModels {
+		if offer.Installed {
+			options = append(options, kit.SelectOption[string]{Value: "local:" + offer.ID, Label: offer.Name})
+		}
+	}
+	options = append(options, kit.SelectOption[string]{Value: translate.ProviderIndex, Label: "Index-Translate"})
+	for _, p := range a.aiList {
+		options = append(options, kit.SelectOption[string]{Value: p.ID, Label: p.Name})
 	}
 	selected := a.translatorInUse()
+	if selected == translate.ProviderLocal {
+		if active, ok := a.activeLocalTransModel(); ok {
+			selected = "local:" + active.ID
+		}
+	}
 	kit.Select(t, &selected, options, kit.SelectStyle{Name: a.tr("Translation model"), Width: 360, Bare: true, Shrink: true}, func(id string) {
+		if id == selected {
+			return
+		}
+		if offerID, ok := strings.CutPrefix(id, "local:"); ok {
+			if active, found := a.activeLocalTransModel(); found && active.ID == offerID {
+				return
+			}
+			for _, offer := range a.localTransModels {
+				if offer.ID == offerID && offer.Installed {
+					a.useLocalTransModel(offer)
+					if a.liveTranslate {
+						a.restartLiveTranslation()
+					}
+					return
+				}
+			}
+			return
+		}
 		if id == a.translatorInUse() {
 			return
 		}

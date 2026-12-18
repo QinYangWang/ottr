@@ -727,6 +727,13 @@ func (a *App) loadTransSettings() {
 		if a.Sum != nil {
 			sum = a.Sum.GetSettings()
 		}
+		// Warm the model lists for the Translation menu in the background so
+		// its provider submenus have real model names when opened.
+		for _, p := range list {
+			if strings.TrimSpace(p.BaseURL) != "" {
+				a.providerMenuModelList(p)
+			}
+		}
 		a.update(func() {
 			if err != nil {
 				a.setError(err)
@@ -1493,6 +1500,7 @@ func (a *App) fetchProviderModels() {
 				return
 			}
 			a.providerModels, a.providerModelsErr = ids, ""
+			a.rememberProviderModels(base, key, ids)
 			if a.providerForm.Model == "" && len(ids) > 0 {
 				a.providerForm.Model = ids[0] // the list's first stands until picked
 			}

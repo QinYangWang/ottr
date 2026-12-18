@@ -15,6 +15,7 @@ import (
 
 	"ottr/internal/providers"
 	"ottr/internal/summary"
+	"ottr/internal/translate"
 )
 
 func installLocalModel(t *testing.T, a *App, id, file string) {
@@ -83,6 +84,39 @@ func TestLocalSummarySettingsAndProvider(t *testing.T) {
 	a.useLocalTransModel(offer)
 	waitUntil(t, tt, "local Qwen did not become the summary provider", func() bool {
 		return a.Trans.GetSettings().LocalModel == offer.ID && a.Sum.GetSettings().Provider == summary.ProviderLocal
+	})
+}
+
+// The Translation Model menu expands Local to the installed model names and
+// picks one directly.
+func TestTranslationMenuListsLocalModels(t *testing.T) {
+	a, id := newTestApp(t)
+	installLocalModel(t, a, "qwen3.5-2b-q4_k_m", "Qwen3.5-2B-Q4_K_M.gguf")
+	installLocalModel(t, a, "hy-mt3-1.8b-q4_k_m", "Hy-MT3-1.8B-Q4_K_M.gguf")
+	a.openDetail(id)
+	tt := ui.NewTester(a.view, WideWidth, 720)
+	tt.Frame()
+	if err := tt.Click("Translation"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := chooseMenu(tt, "Model", "Local (llama-server)", "Qwen3.5 2B (Q4_K_M)"); err != nil {
+		t.Fatalf("the Local model submenu does not list the installed models: %v (%q)", err, shownMenu(tt))
+	}
+	waitUntil(t, tt, "the menu did not choose the local model", func() bool {
+		cfg := a.Trans.GetSettings()
+		return cfg.Provider == translate.ProviderLocal && cfg.LocalModel == "qwen3.5-2b-q4_k_m"
+	})
+	if err := tt.Click("Translation"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := chooseMenu(tt, "Model", "Local (llama-server)", "HY-MT3 1.8B (Q4_K_M)"); err != nil {
+		t.Fatalf("the pure translation model is not in the Local submenu: %v (%q)", err, shownMenu(tt))
+	}
+	waitUntil(t, tt, "the menu did not choose the pure translation model", func() bool {
+		cfg := a.Trans.GetSettings()
+		return cfg.Provider == translate.ProviderLocal && cfg.LocalModel == "hy-mt3-1.8b-q4_k_m"
 	})
 }
 

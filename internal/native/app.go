@@ -349,6 +349,14 @@ type App struct {
 	providerModelsBusy bool
 	thinking           effort.Slider // providerForm's thinking level
 
+	// Provider model lists fetched for the Translation menu, keyed by endpoint
+	// and key, and the state of their fetch. A provider's Model submenu shows
+	// these names so the menu chooses real models, not only the provider.
+	providerMenuMu     sync.Mutex
+	providerMenuModels map[string][]string
+	providerMenuBusy   map[string]bool
+	providerMenuErr    map[string]string
+
 	// Local translation models (llama-server GGUF).
 	localTransModels     []translate.LocalModelOffer
 	localTransLoaded     bool
