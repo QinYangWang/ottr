@@ -1564,6 +1564,34 @@ func TestLogStoreDailyRotationErrorsAndGitHubIssue(t *testing.T) {
 	}
 }
 
+// The performance badge stops asking for frames once the window has been idle
+// for a few seconds (unless recording or sidecars are active), so the renderer
+// can trim its drawables and idle memory stays low.
+func TestPerformanceMonitorPausesWhenIdle(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.perfMonitor = true
+	if a.perfActive() {
+		t.Fatal("fresh idle app should not keep perf ticks alive")
+	}
+	a.lastInput = time.Now()
+	if !a.perfActive() {
+		t.Fatal("recent input should keep perf ticks alive")
+	}
+	a.lastInput = time.Now().Add(-perfIdleAfter - time.Second)
+	if a.perfActive() {
+		t.Fatal("old input should let perf ticks stop")
+	}
+	a.recording = true
+	if !a.perfActive() {
+		t.Fatal("recording should keep perf ticks alive")
+	}
+	a.recording = false
+	a.busy = true
+	if !a.perfActive() {
+		t.Fatal("busy should keep perf ticks alive")
+	}
+}
+
 func TestPerformanceMonitorIncludesCrispASR(t *testing.T) {
 	a, _ := newTestApp(t)
 	a.setPerfMonitor(true)

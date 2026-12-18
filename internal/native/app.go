@@ -371,10 +371,16 @@ type App struct {
 	uiView        string
 	uiLastControl string
 	uiActions     []string
-	visualMu      sync.Mutex
-	visualFns     []func()
-	visualTimer   *time.Timer
-	visualLast    time.Time
+	// lastInput is the last pointer/key input on the main window; ambient and
+	// performance-monitor redraws pause after a few idle seconds so MyGo can
+	// trim its Metal drawables and return memory to the OS.
+	lastInput       time.Time
+	perfTicking     bool
+	perfIdleSampled bool
+	visualMu        sync.Mutex
+	visualFns       []func()
+	visualTimer     *time.Timer
+	visualLast      time.Time
 
 	// Advanced speech recognition (VAD gating & decoder tuning).
 	asrTuning          asr.Tuning
@@ -503,6 +509,9 @@ func (a *App) Begin(win *mygo.Window) {
 		}
 	}
 	a.lang = langCode(a.defaultLanguage)
+	// Return one-shot startup allocations (fonts, SVG, view trees) after the
+	// first idle moment, without scheduling a UI frame.
+	sysres.ScheduleReclaim(3 * time.Second)
 	a.loadTTSSettings()
 	a.loadSubtitleStyle()
 	a.libraryGridView = true // the library opens as the thumbnail grid
