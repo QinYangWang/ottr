@@ -251,4 +251,17 @@ if command -v sqlite3 >/dev/null 2>&1; then
 	[ "$N" -ge 1 ] || fail "the library has no media row for the rejected recording in $DB"
 fi
 
+section "check app log for UI/rebuild errors"
+# MyGo's inspector warns when the root Dynamic is remade repeatedly. Treat any
+# such warning and any app/runtime error as a test failure. The macOS
+# InputMethodKit line about IMKCFRunLoopWakeUpReliable is a harmless system log
+# emitted for unbundled apps, so it is the one filtered line.
+if grep -nE 'mygo: A (Dynamic|DynamicOn)|made its elements anew|panic:|fatal error:|runtime error:' "$WORK/app.log" >&2; then
+	fail "the app log contains MyGo rebuild warnings or runtime errors"
+fi
+if grep -nE '(^|[^[:alnum:]])error[ :]' "$WORK/app.log" | grep -vF 'error messaging the mach port for IMKCFRunLoopWakeUpReliable' >&2; then
+	fail "the app log contains an unexpected error"
+fi
+printf 'app log clean (ignored macOS IMK mach-port informational line)\n'
+
 printf '\nPASS: recording stopped %ds after the recorded window closed; saved %s\n' "$STOP_SECS" "$(basename "$MP4")"

@@ -614,7 +614,11 @@ func (a *App) providerSettings(t *ui.Theme) {
 				func() { a.summaryLanguageSelect(t) })
 			kit.GroupRow(t, false, a.tr("Translate + summarize imports"),
 				a.tr("Imported files are translated into the tab's language and summarized too, as one job. Off by default: it spends the provider's quota."),
-				func() { kit.Switch(t, &a.importChain, a.tr("Translate and summarize imports")) })
+				func() {
+					kit.ToggleSwitch(t, a.importChain, a.tr("Translate and summarize imports"), func(on bool) {
+						a.importChain = on
+					})
+				})
 		})
 	})
 	section("AI translation", func() {
@@ -622,11 +626,8 @@ func (a *App) providerSettings(t *ui.Theme) {
 			correct := a.transCfg.CorrectSource
 			kit.GroupRow(t, true, a.tr("Correct speech recognition errors"),
 				a.tr("AI and local Qwen providers fix obvious transcription mistakes before translating, and the corrected line replaces the original in live captions. Index-Translate and dedicated translation models are unaffected."), func() {
-					kit.Switch(t, &correct, a.tr("Correct speech recognition errors"))
+					kit.ToggleSwitch(t, correct, a.tr("Correct speech recognition errors"), a.setCorrectSource)
 				})
-			if correct != a.transCfg.CorrectSource {
-				a.setCorrectSource(correct)
-			}
 			kit.GroupDivider(t, 0)
 			screenOCR := a.transCfg.ScreenOCR || a.ocrWarn
 			kit.GroupRow(t, false, a.tr("Use on-screen OCR context"),
@@ -775,12 +776,14 @@ func (a *App) setCorrectSource(on bool) {
 	}
 	go func() {
 		cfg, err := a.Trans.SetCorrectSource(on)
-		a.update(func() {
-			if err != nil {
+		if err != nil {
+			a.update(func() {
 				a.setError(err)
 				a.loadedTrans = false
-				return
-			}
+			})
+			return
+		}
+		a.updateQuiet(func() {
 			a.transCfg = cfg
 			if a.liveTranslate && (a.recording || a.subtitling) {
 				a.restartLiveTranslation()
@@ -797,12 +800,14 @@ func (a *App) setScreenOCR(on bool) {
 	}
 	go func() {
 		cfg, err := a.Trans.SetScreenOCR(on)
-		a.update(func() {
-			if err != nil {
+		if err != nil {
+			a.update(func() {
 				a.setError(err)
 				a.loadedTrans = false
-				return
-			}
+			})
+			return
+		}
+		a.updateQuiet(func() {
 			a.transCfg = cfg
 			if on {
 				if a.recording && !a.audioRecording {
@@ -1084,16 +1089,18 @@ func (a *App) useLocalTransModel(offer translate.LocalModelOffer) {
 	}
 	a.transCfg.Provider = translate.ProviderLocal
 	a.transCfg.LocalModel = offer.ID
+	a.maybeUseLocalSummary(offer)
 	go func() {
 		cfg, err := a.Trans.UseLocalModel(offer.ID)
-		a.update(func() {
-			if err != nil {
+		if err != nil {
+			a.update(func() {
 				a.setError(err)
 				a.loadedTrans = false
-				return
-			}
+			})
+			return
+		}
+		a.updateQuiet(func() {
 			a.transCfg = cfg
-			a.maybeUseLocalSummary(offer)
 			if a.liveTranslate {
 				a.restartLiveTranslation()
 			}
@@ -1741,14 +1748,14 @@ func (a *App) useTranslator(id string) {
 	a.transCfg.Provider = id
 	go func() {
 		cfg, err := a.Trans.UseProvider(id)
-		a.update(func() {
-			if err != nil {
+		if err != nil {
+			a.update(func() {
 				a.setError(err)
 				a.loadedTrans = false
-				return
-			}
-			a.transCfg = cfg
-		})
+			})
+			return
+		}
+		a.updateQuiet(func() { a.transCfg = cfg })
 	}()
 }
 
@@ -1774,14 +1781,14 @@ func (a *App) useSummaryProvider(id string) {
 		} else {
 			cfg, err = a.Sum.UseProvider(id)
 		}
-		a.update(func() {
-			if err != nil {
+		if err != nil {
+			a.update(func() {
 				a.setError(err)
 				a.loadedTrans = false
-				return
-			}
-			a.sumCfg = cfg
-		})
+			})
+			return
+		}
+		a.updateQuiet(func() { a.sumCfg = cfg })
 	}()
 }
 
@@ -1795,14 +1802,14 @@ func (a *App) useSummaryLocalModel(offer translate.LocalModelOffer) {
 	a.sumCfg.LocalModel = offer.ID
 	go func() {
 		cfg, err := a.Sum.UseLocalModel(offer.ID)
-		a.update(func() {
-			if err != nil {
+		if err != nil {
+			a.update(func() {
 				a.setError(err)
 				a.loadedTrans = false
-				return
-			}
-			a.sumCfg = cfg
-		})
+			})
+			return
+		}
+		a.updateQuiet(func() { a.sumCfg = cfg })
 	}()
 }
 
@@ -1815,14 +1822,14 @@ func (a *App) setSummaryLanguage(code string) {
 	}
 	go func() {
 		cfg, err := a.Sum.SetLanguage(code)
-		a.update(func() {
-			if err != nil {
+		if err != nil {
+			a.update(func() {
 				a.setError(err)
 				a.loadedTrans = false
-				return
-			}
-			a.sumCfg = cfg
-		})
+			})
+			return
+		}
+		a.updateQuiet(func() { a.sumCfg = cfg })
 	}()
 }
 
@@ -1922,17 +1929,14 @@ func (a *App) overlayGroup(t *ui.Theme) {
 	kit.Group(t, func() {
 		show := !a.subHideOriginal
 		kit.GroupRow(t, true, a.tr("Show original line"), "", func() {
-			kit.Switch(t, &show, a.tr("Show original line"))
+			kit.ToggleSwitch(t, show, a.tr("Show original line"), func(on bool) {
+				a.subHideOriginal = !on
+			})
 		})
-		a.subHideOriginal = !show
-		locked := a.subLocked
 		kit.GroupRow(t, false, a.tr("Lock in place"),
 			a.tr("The subtitles never take the mouse. Rest the pointer on them to show Unlock."), func() {
-				kit.Switch(t, &locked, a.tr("Lock in place"))
+				kit.ToggleSwitch(t, a.subLocked, a.tr("Lock in place"), a.setSubtitlesLocked)
 			})
-		if locked != a.subLocked {
-			a.setSubtitlesLocked(locked)
-		}
 		kit.GroupRow(t, false, a.tr("Position"),
 			a.tr("Rest the pointer on the subtitles, then drag them to move them, or drag an edge to resize them."), func() {
 				reset := kit.Button(t, kit.Secondary, nil, a.tr("Reset"), false).Label(a.tr("Reset the subtitles' position"))

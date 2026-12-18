@@ -338,12 +338,14 @@ func (a *App) activateProviderConfig(p providers.AI, forSummary bool) {
 				cfg, err = a.Trans.UseProvider(saved.ID)
 			}
 		}
-		a.update(func() {
-			if err != nil {
+		if err != nil {
+			a.update(func() {
 				a.setError(err)
 				a.loadedTrans = false
-				return
-			}
+			})
+			return
+		}
+		a.updateQuiet(func() {
 			if forSummary {
 				a.sumCfg = scfg
 			} else {

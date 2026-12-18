@@ -290,28 +290,24 @@ func (a *App) asrAdvancedSettings(t *ui.Theme) {
 				})
 
 			// Suppress non-speech tokens
-			suppress := cur.SuppressNST
 			kit.GroupRow(t, false, a.tr("Suppress non-speech tokens"),
 				a.tr("Ask CrispASR to suppress music, applause and non-speech tokens (-sns)."), func() {
-					kit.Switch(t, &suppress, a.tr("Suppress non-speech tokens"))
+					kit.ToggleSwitch(t, cur.SuppressNST, a.tr("Suppress non-speech tokens"), func(on bool) {
+						next := cur
+						next.SuppressNST = on
+						a.applyASRTuning(next)
+					})
 				})
-			if suppress != cur.SuppressNST {
-				next := cur
-				next.SuppressNST = suppress
-				a.applyASRTuning(next)
-			}
 
 			// Filter music hallucinations
-			filterBGM := cur.FilterHallucinated
 			kit.GroupRow(t, false, a.tr("Filter music hallucinations"),
 				a.tr("Drop bracketed music tags, repetitive loops and common BGM artifacts."), func() {
-					kit.Switch(t, &filterBGM, a.tr("Filter music hallucinations"))
+					kit.ToggleSwitch(t, cur.FilterHallucinated, a.tr("Filter music hallucinations"), func(on bool) {
+						next := cur
+						next.FilterHallucinated = on
+						a.applyASRTuning(next)
+					})
 				})
-			if filterBGM != cur.FilterHallucinated {
-				next := cur
-				next.FilterHallucinated = filterBGM
-				a.applyASRTuning(next)
-			}
 
 			// Save current values as a reusable custom preset or reset to defaults.
 			kit.GroupDivider(t, 14)
