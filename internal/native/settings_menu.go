@@ -1,16 +1,21 @@
 package native
 
 import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/jobs"
 	"ottr/internal/library"
 	"ottr/internal/native/kit"
+	"ottr/internal/providers"
 	"ottr/internal/settings"
-	"ottr/internal/translate"
-
 	"ottr/internal/summary"
+	"ottr/internal/translate"
 )
 
 // asrModelSubmenu lists the installed speech recognition models under a Model
@@ -44,21 +49,69 @@ func (a *App) asrModelSubmenu(mn *ui.Menu, t *ui.Theme) {
 
 // translatorModelSubmenu lists the translators under a Model submenu, shared
 // by playback's translation menu and the recorder's live translation menu.
+// Local models expand to the installed model names, and each AI provider
+// expands to its use action, model list and thinking level, so the menu picks
+// the real model rather than only the provider.
 func (a *App) translatorModelSubmenu(mn *ui.Menu, t *ui.Theme, onChange func()) {
 	mn.Submenu(a.tr("Model"), func(sub *ui.Menu) {
 		inUse := a.translatorInUse()
-		for i, tr := range a.translators() {
-			if i > 0 && tr.ai && !a.translators()[i-1].ai {
-				sub.Separator()
+		if a.Trans != nil {
+			if !a.localTransLoaded {
+				a.loadLocalTransModels()
 			}
-			kit.MenuChoice(sub, t, tr.name, tr.id == inUse).OnClick(func() {
-				defer kit.Changed()
-				if tr.id != inUse {
-					a.useTranslator(tr.id)
-					if onChange != nil {
-						onChange()
+			installed := 0
+			for _, o := range a.localTransModels {
+				if o.Installed {
+					installed++
+				}
+			}
+			sub.Submenu(a.tr("Local (llama-server)"), func(local *ui.Menu) {
+				if installed == 0 {
+					local.Item(a.tr("No local models installed")).Disabled(true)
+				} else {
+					active, hasActive := a.activeLocalTransModel()
+					for _, offer := range a.localTransModels {
+						if !offer.Installed {
+							continue
+						}
+						on := inUse == translate.ProviderLocal && hasActive && active.ID == offer.ID
+						offer := offer
+						kit.MenuChoice(local, t, offer.Name, on).OnClick(func() {
+							defer kit.Changed()
+							if inUse != translate.ProviderLocal || !hasActive || active.ID != offer.ID {
+								a.useLocalTransModel(offer)
+								if onChange != nil {
+									onChange()
+								}
+							}
+						})
 					}
 				}
+				local.Separator()
+				local.Item(a.tr("Manage local models…")).OnClick(func() {
+					defer kit.Changed()
+
+					a.settingsTab = tabTranslate
+					a.openSettings()
+				})
+			})
+		}
+		kit.MenuChoice(sub, t, "Index-Translate", inUse == translate.ProviderIndex).OnClick(func() {
+			defer kit.Changed()
+			if inUse != translate.ProviderIndex {
+				a.useTranslator(translate.ProviderIndex)
+				if onChange != nil {
+					onChange()
+				}
+			}
+		})
+		if len(a.aiList) > 0 {
+			sub.Separator()
+		}
+		for _, p := range a.aiList {
+			p := p
+			sub.Submenu(p.Name, func(pm *ui.Menu) {
+				a.providerTranslatorSubmenu(pm, t, p, inUse, onChange)
 			})
 		}
 		sub.Separator()
@@ -69,6 +122,221 @@ func (a *App) translatorModelSubmenu(mn *ui.Menu, t *ui.Theme, onChange func()) 
 			a.openSettings()
 		})
 	})
+}
+
+// providerTranslatorSubmenu is one AI provider's submenu in the translation
+// Model menu: use it, pick one of its models, pick its thinking level, or
+// open its settings.
+func (a *App) providerTranslatorSubmenu(pm *ui.Menu, t *ui.Theme, p providers.AI, inUse string, onChange func()) {
+	active := inUse == p.ID
+	kit.MenuChoice(pm, t, a.trf("Use %s", p.Name), active).OnClick(func() {
+		defer kit.Changed()
+		if !active {
+			a.useTranslator(p.ID)
+			if onChange != nil {
+				onChange()
+			}
+		}
+	})
+	pm.Separator()
+	models, busy, errText := a.providerMenuModelList(p)
+	pm.Submenu(a.tr("Model"), func(mm *ui.Menu) {
+		seen := map[string]bool{}
+		add := func(name string) {
+			if strings.TrimSpace(name) == "" || seen[name] {
+				return
+			}
+			seen[name] = true
+			chosen := p.Model == name
+			kit.MenuChoice(mm, t, name, chosen).OnClick(func() {
+				defer kit.Changed()
+				if p.Model == name && active {
+					return
+				}
+				a.chooseProviderModel(p, name)
+				if onChange != nil {
+					onChange()
+				}
+			})
+		}
+		// The saved model is always available, even before the endpoint's
+		// list arrives or when it cannot be fetched.
+		add(p.Model)
+		for _, m := range models {
+			add(m)
+		}
+		if busy {
+			mm.Separator()
+			mm.Item(a.tr("Fetching models…")).Disabled(true)
+		} else if errText != "" {
+			mm.Separator()
+			mm.Item(a.tr("Could not fetch models")).Disabled(true)
+		} else if len(models) == 0 {
+			mm.Separator()
+			mm.Item(a.tr("Fetch models")).OnClick(func() {
+				defer kit.Changed()
+				a.clearProviderMenuModels(p)
+				a.providerMenuModelList(p)
+			})
+		}
+		mm.Separator()
+		mm.Item(a.trf("Configure %s", p.Name)).OnClick(func() {
+			defer kit.Changed()
+			a.settingsTab = tabTranslate
+			a.openSettings()
+		})
+	})
+	stops := providers.ThinkingStops(p.BaseURL)
+	if len(stops) > 1 {
+		pm.Submenu(a.tr("Thinking"), func(tm *ui.Menu) {
+			for _, level := range stops {
+				level := level
+				name := a.tr(thinkingNames[level])
+				kit.MenuChoice(tm, t, name, p.Thinking == level).OnClick(func() {
+					defer kit.Changed()
+					if p.Thinking == level && active {
+						return
+					}
+					a.chooseProviderThinking(p, level)
+					if onChange != nil {
+						onChange()
+					}
+				})
+			}
+		})
+	}
+	pm.Separator()
+	pm.Item(a.trf("Configure %s", p.Name)).OnClick(func() {
+		defer kit.Changed()
+		a.settingsTab = tabTranslate
+		a.openSettings()
+	})
+}
+
+// providerMenuKey identifies a provider's endpoint and key, so model lists
+// fetched for one are shared with the same provider in the menu.
+func providerMenuKey(base, key string) string {
+	return strings.TrimRight(strings.TrimSpace(base), "/") + "\x00" + strings.TrimSpace(key)
+}
+
+// providerMenuModelList returns the provider's fetched model list, starting a
+// fetch in the background when none is cached yet.
+func (a *App) providerMenuModelList(p providers.AI) (models []string, busy bool, errText string) {
+	key := providerMenuKey(p.BaseURL, p.APIKey)
+	a.providerMenuMu.Lock()
+	if a.providerMenuModels == nil {
+		a.providerMenuModels = map[string][]string{}
+		a.providerMenuBusy = map[string]bool{}
+		a.providerMenuErr = map[string]string{}
+	}
+	if ids, ok := a.providerMenuModels[key]; ok {
+		out := append([]string(nil), ids...)
+		a.providerMenuMu.Unlock()
+		return out, false, ""
+	}
+	if e := a.providerMenuErr[key]; e != "" {
+		a.providerMenuMu.Unlock()
+		return nil, false, e
+	}
+	if a.providerMenuBusy[key] {
+		a.providerMenuMu.Unlock()
+		return nil, true, ""
+	}
+	a.providerMenuBusy[key] = true
+	a.providerMenuMu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		ids, err := providers.ListModelsWithHeaders(ctx, p.BaseURL, p.APIKey, p.Headers)
+		a.providerMenuMu.Lock()
+		defer a.providerMenuMu.Unlock()
+		delete(a.providerMenuBusy, key)
+		if err != nil {
+			a.providerMenuErr[key] = err.Error()
+			return
+		}
+		if ids == nil {
+			ids = []string{}
+		}
+		slices.Sort(ids)
+		a.providerMenuModels[key] = ids
+		delete(a.providerMenuErr, key)
+	}()
+	return nil, true, ""
+}
+
+func (a *App) clearProviderMenuModels(p providers.AI) {
+	key := providerMenuKey(p.BaseURL, p.APIKey)
+	a.providerMenuMu.Lock()
+	delete(a.providerMenuModels, key)
+	delete(a.providerMenuErr, key)
+	a.providerMenuMu.Unlock()
+}
+
+// rememberProviderModels keeps the model list the provider dialog fetched, so
+// the Translation menu already has it.
+func (a *App) rememberProviderModels(base, key string, ids []string) {
+	cacheKey := providerMenuKey(base, key)
+	cp := append([]string(nil), ids...)
+	slices.Sort(cp)
+	a.providerMenuMu.Lock()
+	if a.providerMenuModels == nil {
+		a.providerMenuModels = map[string][]string{}
+		a.providerMenuBusy = map[string]bool{}
+		a.providerMenuErr = map[string]string{}
+	}
+	a.providerMenuModels[cacheKey] = cp
+	delete(a.providerMenuErr, cacheKey)
+	a.providerMenuMu.Unlock()
+}
+
+// chooseProviderModel saves a provider with model and makes that provider the
+// translator, so choosing a model in the menu takes effect at once.
+func (a *App) chooseProviderModel(p providers.AI, model string) {
+	if a.Trans == nil {
+		return
+	}
+	p.Model = model
+	a.activateProviderConfig(p)
+}
+
+// chooseProviderThinking saves a provider with a thinking level and makes it
+// the translator, so a chosen level applies at once.
+func (a *App) chooseProviderThinking(p providers.AI, level string) {
+	if a.Trans == nil {
+		return
+	}
+	p.Thinking = level
+	a.activateProviderConfig(p)
+}
+
+func (a *App) activateProviderConfig(p providers.AI) {
+	a.transCfg.Provider = p.ID
+	for i := range a.aiList {
+		if a.aiList[i].ID == p.ID {
+			a.aiList[i] = p
+		}
+	}
+	go func() {
+		saved, err := a.Trans.AI().Save(p)
+		var cfg translate.Settings
+		if err == nil {
+			cfg, err = a.Trans.UseProvider(saved.ID)
+		}
+		a.update(func() {
+			if err != nil {
+				a.setError(err)
+				a.loadedTrans = false
+				return
+			}
+			a.transCfg = cfg
+			for i := range a.aiList {
+				if a.aiList[i].ID == saved.ID {
+					a.aiList[i] = saved
+				}
+			}
+		})
+	}()
 }
 
 // transcriptionMenu is the transcript's dropdown: the speech recognition

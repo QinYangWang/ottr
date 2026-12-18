@@ -412,10 +412,24 @@ func TestTranslateSettingsAIProviders(t *testing.T) {
 		t.Fatalf("%v: %q", err, shownMenu(tt))
 	}
 	waitUntil(t, tt, "the menu did not choose Index-Translate", func() bool { return a.Trans.InUse() == translate.ProviderIndex })
-	if err := choose("Model", "Mine"); err != nil {
+	if err := choose("Model", "Mine", "Use Mine"); err != nil {
 		t.Fatalf("the menu does not list the AI provider: %v", err)
 	}
 	waitUntil(t, tt, "the menu did not choose Mine", func() bool { return a.Trans.InUse() == added[0].ID })
+	if err := choose("Model", "Mine", "Model", "my-model"); err != nil {
+		t.Fatalf("the provider's models are not in the menu: %v (%q)", err, shownMenu(tt))
+	}
+	waitUntil(t, tt, "the menu did not choose the provider's model", func() bool {
+		p, _ := a.Trans.AI().Find(added[0].ID)
+		return p.Model == "my-model"
+	})
+	if err := choose("Model", "Mine", "Thinking", "Low"); err != nil {
+		t.Fatalf("the provider's thinking levels are not in the menu: %v (%q)", err, shownMenu(tt))
+	}
+	waitUntil(t, tt, "the menu did not choose the thinking level", func() bool {
+		p, _ := a.Trans.AI().Find(added[0].ID)
+		return p.Thinking == "low"
+	})
 	if err := choose("Model", "Add AI provider…"); err != nil {
 		t.Fatal(err)
 	}

@@ -134,10 +134,12 @@ var (
 	iconSpeakers = outline("users")
 	// alert-circle: work that failed.
 	iconAlert = outline("alert-circle")
-	// copy-01 and refresh: copying a summary, and generating it again; the
-	// turning refresh: the action icon; loading states use ui.Spinner.
-	iconCopy    = outline("copy-01")
-	iconRefresh = outline("refresh")
+	// copy-01, refresh-cw and sparkles: copying a summary, refreshing or
+	// rescanning, and generating again with AI. Loading states use
+	// ui.Spinner, not an icon.
+	iconCopy       = outline("copy-01")
+	iconRefresh    = outline("refresh-cw")
+	iconRegenerate = outline("sparkles")
 
 	iconArrowUp       = outline("arrow-up-02")
 	iconArrowDown     = outline("arrow-down-02")

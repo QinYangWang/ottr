@@ -631,7 +631,7 @@ func (a *App) summaryTab(t *ui.Theme, m library.Media) {
 		})
 	})
 	a.docFooter(t, func() {
-		kit.IconButton(t, iconRefresh, a.tr("Generate again"), func() {
+		kit.IconButton(t, iconRegenerate, a.tr("Generate again"), func() {
 			a.startSummary(m.ID)
 		})
 		ui.Spacer()

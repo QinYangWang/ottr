@@ -51,7 +51,7 @@ Custom providers fall back to the provider's initial letter in `providerTile`.
 | `search-01`, `cancel-01`, `arrow-left-02`, `tick-02` | search, close, back, chosen |
 | `import`, `download-04`, `share-08` | import, download, export |
 | `delete-02`, `pencil-edit-01`, `copy-01` | delete, edit in place, copy |
-| `refresh` | every loading state, turning; generating again |
+| `refresh-cw` | refresh, rescan, fetch models, try again, transcribe again |
 | `cancel-circle` | closing an item page |
 | `checkmark-circle-02` | the chosen option of a select or a dropdown menu, on its right (inlined in `kit/kit.go`) |
 | `layout-grid`, `list-view`, `sidebar-left`, `minus-sign` | the library's grid, list and sidebar toggle; minimize the window |
@@ -59,7 +59,7 @@ Custom providers fall back to the provider's initial letter in `providerTile`.
 | `lock`, `lock-open`, `captions-off` | the Live Subtitles overlay: lock it, unlock it, translation off |
 | `plus-sign` | Add provider, on Settings › Speech & translation |
 | `alert-circle`, `alert-02` | failed, needs attention |
-| `file-text`, `sparkles` | transcribed, summaries |
+| `file-text`, `sparkles` | transcribed, summaries, Generate again |
 | `message-01` | Practice in the sidebar |
 | `audio-waveform`, `film-01`, `image-01`, `folder-open` | transcription / audio-only media, a video, a screenshot, a folder |
 | `arrow-up-02`, `arrow-down-02`, `more-horizontal`, `user-x` | sort, more, remove a speaker |
