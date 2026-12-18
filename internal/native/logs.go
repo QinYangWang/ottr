@@ -375,6 +375,12 @@ func (a *App) currentViewName() string {
 // observeInput records pointer click events with the current view and resource
 // snapshot while performance monitoring is active.
 func (a *App) observeInput(ev ui.InputEvent) {
+	a.lastInput = time.Now()
+	if a.perfMonitor && !a.perfTicking {
+		a.perfTicking = true
+		a.perfIdleSampled = false
+		kit.ChangedIn(a)
+	}
 	if ev.Kind != ui.InputPointerDown {
 		return
 	}

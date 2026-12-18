@@ -92,7 +92,24 @@ func (a *App) appTopBar(t *ui.Theme) {
 	})
 }
 
-const perfInterval = time.Second
+const (
+	perfInterval  = time.Second
+	perfIdleAfter = 3 * time.Second
+)
+
+// perfActive says whether the performance badge should keep ticking: while
+// there is work on screen, or for a few seconds after the user's last input.
+// An idle window stops redrawing, letting MyGo trim the large Metal drawables
+// that otherwise keep macOS's footprint over 100 MB.
+func (a *App) perfActive() bool {
+	if a.win != nil && (a.win.IsMinimized() || !a.win.IsVisible()) {
+		return false
+	}
+	if a.recording || a.busy || a.job.Running() || a.perfASRProcs > 0 || a.perfLlamaProcs > 0 {
+		return true
+	}
+	return !a.lastInput.IsZero() && time.Since(a.lastInput) < perfIdleAfter
+}
 
 func (a *App) perfBadge(t *ui.Theme) {
 	p := pal(t)
@@ -100,7 +117,19 @@ func (a *App) perfBadge(t *ui.Theme) {
 	if a.perfAt.IsZero() || now.Sub(a.perfAt) >= perfInterval {
 		a.samplePerfNow()
 	}
-	a.after(perfInterval)
+	if a.perfActive() {
+		a.perfTicking = true
+		a.perfIdleSampled = false
+		a.after(perfInterval)
+	} else {
+		a.perfTicking = false
+		if !a.perfIdleSampled {
+			// One last sample after the renderer's idle trim, so the badge
+			// shows the low idle footprint and does not freeze at the busy one.
+			a.perfIdleSampled = true
+			a.after(perfIdleAfter)
+		}
+	}
 	ui.Row().Style(s.Height(22), s.Padding(2, 8, 0, 8), s.Margin(1, 0, 0, 0), s.Radius(kit.RadiusSM), s.Align(s.Center), s.Background(p.Hover), s.NoShrink(true)).Tooltip(a.perfTooltip()).Children(func() {
 		mono(ui.Text(a.perfSummary())).Style(s.FontSize(11), s.LineHeight(1), s.TextColor(p.Label2), s.SingleLine(true))
 	})
