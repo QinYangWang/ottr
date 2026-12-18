@@ -474,9 +474,9 @@ func (a *App) Begin(win *mygo.Window) {
 			})
 		}
 		resume := func() {
-			a.update(func() {
+			a.updateQuiet(func() {
 				if !a.recording {
-					a.refreshSources(true)
+					a.refreshSources(false)
 				}
 			})
 		}
@@ -516,6 +516,7 @@ func (a *App) Begin(win *mygo.Window) {
 		a.setError(err)
 	} else {
 		a.sources = srcs
+		a.sourcesRefreshedAt = time.Now()
 		a.pickSource()
 		a.syncPreview()
 	}
