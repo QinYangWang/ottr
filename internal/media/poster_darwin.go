@@ -19,6 +19,8 @@ import (
 	"fmt"
 	"image"
 	"unsafe"
+
+	_ "ottr/internal/media/objclink"
 )
 
 // Poster decodes the first picture of a media file with AVFoundation's

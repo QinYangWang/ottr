@@ -28,6 +28,8 @@ import (
 
 	mygonative "github.com/egoist/mygo/native"
 	"github.com/egoist/mygo/plugins/permissionflow"
+
+	_ "ottr/internal/media/objclink"
 )
 
 type darwinBackend struct{}
