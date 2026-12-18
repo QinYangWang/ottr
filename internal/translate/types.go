@@ -47,8 +47,11 @@ type Settings struct {
 	Prompt string `json:"prompt"`
 	// CorrectSource asks AI providers to proofread obvious speech-recognition
 	// errors in the source before translating. Index-Translate and local
-	// translation models ignore it.
+	// dedicated translation models ignore it.
 	CorrectSource bool `json:"correctSource,omitempty"`
+	// ScreenOCR attaches locally recognized on-screen text as context to AI
+	// provider and local Qwen translation requests. It is opt-in.
+	ScreenOCR bool `json:"screenOCR,omitempty"`
 	// LocalModel is the ID of the installed local GGUF translation model used
 	// when Provider is ProviderLocal (empty picks the first installed model).
 	LocalModel string `json:"localModel,omitempty"`

@@ -11,16 +11,16 @@ import { copy } from "@/copy";
     <p>Ottr is a local-first desktop application for screen recording, offline speech recognition, live subtitles, and transcript organization. We do not operate user accounts, cloud storage, or analytics servers.</p>
     <h2>1. Local data storage</h2>
     <p>All screen recordings, audio files, transcripts, translations, summaries, and SQLite databases are stored exclusively on your device in folders you control.</p>
-    <h2>2. Offline speech recognition and translation</h2>
-    <p>Speech recognition (CrispASR) and local translation models (HY-MT3, Index-Translate) run entirely on your machine. Downloaded model files remain local and audio never leaves your computer during offline processing.</p>
+    <h2>2. Offline speech recognition, translation, and OCR</h2>
+    <p>Speech recognition (CrispASR), local translation and proofreading (Qwen3 via the bundled llama-server), and on-screen OCR (macOS Vision or Windows OCR) run entirely on your machine. Downloaded model files remain local. Audio, screenshots, and OCR-recognized screen text never leave your computer while using local models; images are never uploaded.</p>
     <h2>3. Optional network requests</h2>
     <ul>
-      <li>Downloading speech recognition or translation model files from public repositories.</li>
+      <li>Downloading speech recognition, Qwen translation, and llama-server files from public repositories.</li>
       <li>Checking GitHub Releases for signed application updates.</li>
-      <li>Sending transcript text to a third-party OpenAI-compatible AI provider only if you explicitly enter an API endpoint and key in Settings.</li>
+      <li>Sending transcript text — and, only when you explicitly enable on-screen OCR context, text recognized from your screen — to a third-party or cloud OpenAI-compatible AI provider that you configure in Settings. No screenshots or audio are uploaded by Ottr.</li>
     </ul>
     <h2>4. System permissions</h2>
-    <p>Ottr requests Screen Recording and Microphone permissions solely to capture displays, windows, system audio, and voice input when you start a recording or live subtitles session.</p>
+    <p>Ottr requests Screen Recording and Microphone permissions solely to capture displays, windows, system audio, and voice input when you start a recording or live subtitles session. When on-screen OCR is enabled for a recording, the same screen access is used locally to recognize visible text; Ottr asks for confirmation with a privacy warning before OCR starts.</p>
     <h2>5. Zero telemetry</h2>
     <p>Ottr collects no crash telemetry, usage analytics, advertising identifiers, or personal information.</p>
     <h2>6. Contact</h2>
@@ -33,16 +33,16 @@ import { copy } from "@/copy";
     <p>Ottr 是一款本地优先的桌面应用，提供屏幕录制、离线语音识别、实时双语字幕与本地转录整理功能。我们不提供账号体系、云端存储，也不运行任何统计或遥测服务器。</p>
     <h2>1. 本地数据存储</h2>
     <p>所有录屏视频、音频文件、转录文本、译文、总结以及 SQLite 数据库均仅保存在你本机指定的目录中，由你完全掌控。</p>
-    <h2>2. 离线语音识别与本地翻译</h2>
-    <p>语音识别（CrispASR）与本地翻译模型（HY-MT3、Index-Translate）完全在你的设备本地运行，离线处理过程中音视频数据不会离开本机。</p>
+    <h2>2. 离线语音识别、本地翻译与本地 OCR</h2>
+    <p>语音识别（CrispASR）、本地翻译与纠错（通过内置 llama-server 运行 Qwen3）以及本地屏幕 OCR（macOS Vision 或 Windows OCR）均完全在你的设备本地运行。下载的模型文件保留在本地；使用本地模型时，音视频、截图与 OCR 识别文字均不会离开本机，Ottr 也不会上传任何截图。</p>
     <h2>3. 可选网络请求</h2>
     <ul>
-      <li>你主动点击下载离线语音识别或本地翻译模型文件时。</li>
+      <li>你主动点击下载离线语音识别模型、Qwen 翻译模型与 llama-server 文件时。</li>
       <li>检查 GitHub Releases 的签名应用更新时。</li>
-      <li>仅当你主动在设置中填写第三方 OpenAI 兼容接口地址与 API Key 并发起在线翻译或 AI 总结时，才会向你配置的服务商发送对应文本。</li>
+      <li>仅当你主动在设置中填写第三方或云端 OpenAI 兼容接口地址与 API Key，并使用在线翻译或 AI 总结时，才会向该服务商发送对应文本；仅当你额外明确开启“使用屏幕 OCR 辅助上下文”后，才会同时发送本地 OCR 识别出的屏幕文字。Ottr 不会上传截图或音频文件。</li>
     </ul>
     <h2>4. 系统权限说明</h2>
-    <p>Ottr 仅在你主动开启录屏、语音笔记或实时字幕时使用屏幕录制、系统音频与麦克风权限，不会在后台静默采集。</p>
+    <p>Ottr 仅在你主动开启录屏、语音笔记或实时字幕时使用屏幕录制、系统音频与麦克风权限，不会在后台静默采集。开启录屏 OCR 辅助时，Ottr 会复用该屏幕权限在本机识别可见文字，并在 OCR 启动前弹出隐私警告要求你确认。</p>
     <h2>5. 零遥测声明</h2>
     <p>Ottr 不收集任何使用统计、设备标识、崩溃日志或个人信息。</p>
     <h2>6. 联系方式</h2>

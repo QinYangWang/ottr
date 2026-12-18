@@ -60,6 +60,8 @@ type OpenAICompatibleTranslator struct {
 	// correct asks an AI provider to proofread obvious transcription errors
 	// in the source and return both the corrected source and the translation.
 	correct bool
+	// contextText is optional local OCR text attached for terminology/context.
+	contextText string
 }
 
 // ErrEmpty is a reply with no text: an error, not an empty translation,
@@ -326,10 +328,17 @@ func translateLangName(code string) string {
 func (o *OpenAICompatibleTranslator) translateOnce(ctx context.Context, texts []string, sourceLang, targetLang string) ([]TranslatedLine, error) {
 	from := translateLangName(sourceLang)
 	to := translateLangName(targetLang)
-	prompt := strings.ReplaceAll(o.prompt, "{source}", from)
+	basePrompt := o.prompt
+	if o.correct && basePrompt == DefaultPrompt {
+		basePrompt = "Proofread and translate the following subtitles from {source} to {target}. First fix only obvious speech-recognition errors in the source, then translate the corrected line faithfully."
+	}
+	prompt := strings.ReplaceAll(basePrompt, "{source}", from)
 	prompt = strings.ReplaceAll(prompt, "{target}", to)
 	if o.correct {
 		prompt += "\nCorrect obvious speech-recognition errors in each source line before translating, preserving names, numbers, and meaning; then translate the corrected line. Follow the JSON format required by the system prompt."
+	}
+	if screen := strings.TrimSpace(o.contextText); screen != "" {
+		prompt += "\n\nOptional screen text context from local OCR. It may contain unrelated UI text; use it only to resolve names, terminology, and context in the source lines. Do not translate or quote the screen text unless it clarifies the source:\n" + screen
 	}
 	prompt += "\n\n"
 

@@ -621,8 +621,16 @@ var zhCN = map[string]string{
 	"AI prompts":                                         "AI 提示词",
 	"AI translation":                                     "AI 翻译",
 	"Correct speech recognition errors":                  "纠正语音识别错误",
-	"AI providers fix obvious transcription mistakes before translating, and the corrected line replaces the original in live captions. Index-Translate and local translation models are unaffected.": "AI 服务翻译前先修正明显的转写错误，并用纠正后的原句替换实时字幕中的原文。Index-Translate 和本地翻译模型不受影响。",
-	"Choose an AI provider": "选择 AI 服务",
+	"Use on-screen OCR context":                          "使用屏幕 OCR 辅助上下文",
+	"Recognize text visible on screen locally and send it to AI providers and local Qwen as context. A warning asks before OCR starts; with a cloud AI provider that text leaves this computer.": "在本机识别屏幕上的可见文字，并作为上下文发送给 AI 服务或本地 Qwen。开启 OCR 前会弹出警告；使用云端 AI 服务时，这些屏幕文字会离开本机。",
+	"Enable on-screen OCR?": "开启屏幕 OCR？",
+	"Ottr will read text visible on screen locally and send the recognized text as context to the selected translation model. No screenshot is uploaded, but with a cloud AI provider that screen text leaves this computer.": "Ottr 会在本机读取屏幕上可见的文字，并将识别出的文本作为上下文发送给当前翻译模型。不会上传截图，但如果使用云端 AI 服务，这些屏幕文字会离开本机。",
+	"Enable OCR": "开启 OCR",
+	"AI and local Qwen providers fix obvious transcription mistakes before translating, and the corrected line replaces the original in live captions. Index-Translate and dedicated translation models are unaffected.": "AI 与本地 Qwen 服务翻译前先修正明显的转写错误，并用纠正后的原句替换实时字幕中的原文。Index-Translate 和专用翻译模型不受影响。",
+	"Local Qwen models (llama-server)":                "本地 Qwen 模型（llama-server）",
+	"Open the folder local Qwen models are stored in": "打开本地 Qwen 模型所在文件夹",
+	"No local Qwen models available in this build.":   "当前构建没有可用的本地 Qwen 模型。",
+	"Choose an AI provider":                           "选择 AI 服务",
 
 	// A vendor's stations, chosen in its dialog.
 	"Region": "地区",
