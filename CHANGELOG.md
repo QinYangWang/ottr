@@ -2,6 +2,24 @@
 
 All notable changes to Ottr are documented in this file.
 
+## [0.1.2](https://github.com/QinYangWang/ottr/compare/v0.1.1...v0.1.2) (2026-12-18)
+
+
+### Features
+
+* **capture,native:** present the preview on the GPU via MyGo native.Texture ([32e6290](https://github.com/QinYangWang/ottr/commit/32e62903e5925ad086854542f41e70a3df16969a))
+* **native:** draw the onboarding otter as animated pixel blocks ([cbcdbb2](https://github.com/QinYangWang/ottr/commit/cbcdbb2152eaf8f586fbf30c0b2ec16f5f9c2884))
+
+
+### Bug Fixes
+
+* **native:** select library media on one click and test every control ([f9ee1a5](https://github.com/QinYangWang/ottr/commit/f9ee1a5f24c06db9af9d975e63473099614b29e5))
+
+
+### Performance Improvements
+
+* **native,capture:** stop the record page rebuilding the window for every meter sample and preview poll ([b0d2bbf](https://github.com/QinYangWang/ottr/commit/b0d2bbf8d708333f72370a5791f37766954afae8))
+
 ## [0.1.1](https://github.com/QinYangWang/ottr/compare/v0.1.0...v0.1.1) (2026-12-17)
 
 
