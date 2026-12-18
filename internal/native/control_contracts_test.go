@@ -20,6 +20,7 @@ type controlSpec struct {
 	purpose    string
 	acceptance string
 	platforms  []string // empty means all OSes; otherwise runtime.GOOS values where the control exists
+	optional   bool     // true only for OS-permission-gated controls whose visibility depends on host permissions
 	verify     func(t *testing.T, a *App, tt *ui.Tester, ref controlRef, n ui.AccessInfo)
 }
 
@@ -209,7 +210,7 @@ func TestAllPageControlContracts(t *testing.T) {
 			// contracts when a modal obscures the rail, etc.).
 			var stale []string
 			for key, spec := range pc.contracts {
-				if !spec.appliesHere() {
+				if !spec.appliesHere() || spec.optional {
 					continue
 				}
 				if !presentKeys[key] {

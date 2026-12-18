@@ -705,6 +705,7 @@ func settingsAndDialogContracts() []pageContract {
 				if err := a.Logs.SetDir(t.TempDir()); err != nil {
 					t.Fatal(err)
 				}
+				t.Cleanup(func() { _ = a.Logs.Close() })
 				a.logEvent("app", "diagnostic event")
 				kit.ChangedIn(a)
 				tt.Frame()
@@ -761,6 +762,13 @@ func settingsAndDialogContracts() []pageContract {
 					purpose:    "Choose UI language during onboarding",
 					acceptance: "Dropdown opens language choices",
 					verify:     verifyPopupOpens(),
+				},
+				"button|Open Settings": {
+					purpose:    "Open OS privacy/permission settings for screen & microphone capture",
+					acceptance: "Button is enabled and sized for clicking when OS permissions are not yet granted",
+					platforms:  []string{"darwin", "windows"},
+					optional:   true,
+					verify:     verifyEnabledExternal("Opens OS privacy settings for capture permissions"),
 				},
 				"button|Later": {
 					purpose:    "Skip onboarding and enter the main app immediately",
