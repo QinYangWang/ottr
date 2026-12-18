@@ -45,9 +45,36 @@ type LocalModelOffer struct {
 
 var supportedLocalModels = []LocalModel{
 	{
+		ID:       "qwen3.5-2b-q4_k_m",
+		Name:     "Qwen3.5 2B (Q4_K_M)",
+		Detail:   "Local LLM · proofreading + translation · recommended",
+		Size:     1280835840,
+		URL:      "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf",
+		SHA256:   "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+		FileName: "Qwen3.5-2B-Q4_K_M.gguf",
+	},
+	{
+		ID:       "qwen3.5-0.8b-q4_k_m",
+		Name:     "Qwen3.5 0.8B (Q4_K_M)",
+		Detail:   "Local LLM · ultra light",
+		Size:     532517120,
+		URL:      "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf",
+		SHA256:   "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+		FileName: "Qwen3.5-0.8B-Q4_K_M.gguf",
+	},
+	{
+		ID:       "qwen3.5-4b-q4_k_m",
+		Name:     "Qwen3.5 4B (Q4_K_M)",
+		Detail:   "Local LLM · higher quality",
+		Size:     2740937888,
+		URL:      "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
+		SHA256:   "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+		FileName: "Qwen3.5-4B-Q4_K_M.gguf",
+	},
+	{
 		ID:       "qwen3-4b-q4_k_m",
 		Name:     "Qwen3 4B (Q4_K_M)",
-		Detail:   "Local LLM · proofreading + translation · recommended",
+		Detail:   "Local LLM · proofreading + translation",
 		Size:     2497280256,
 		URL:      "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
 		SHA256:   "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
@@ -62,6 +89,42 @@ var supportedLocalModels = []LocalModel{
 		SHA256:   "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
 		FileName: "Qwen3-8B-Q4_K_M.gguf",
 	},
+	{
+		ID:       "hy-mt3-1.8b-q4_k_m",
+		Name:     "HY-MT3 1.8B (Q4_K_M)",
+		Detail:   "102 langs · fast local · dedicated translation",
+		Size:     1348432160,
+		URL:      "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/main/Hy-MT3-1.8B-Q4_K_M.gguf",
+		SHA256:   "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942",
+		FileName: "Hy-MT3-1.8B-Q4_K_M.gguf",
+	},
+	{
+		ID:       "hy-mt3-1.8b-q8_0",
+		Name:     "HY-MT3 1.8B (Q8_0)",
+		Detail:   "102 langs · higher quality",
+		Size:     1908528448,
+		URL:      "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/main/Hy-MT3-1.8B-Q8_0.gguf",
+		SHA256:   "03e246991a57d31fe01ac203331e032eabd327ffd0098e570411b811f6119af8",
+		FileName: "Hy-MT3-1.8B-Q8_0.gguf",
+	},
+	{
+		ID:       "index-translate-2b-q4_k_m",
+		Name:     "Index-Translate 2B (Q4_K_M)",
+		Detail:   "150 langs · fast local · dedicated translation",
+		Size:     1310000000,
+		URL:      "https://huggingface.co/IndexTeam/Index-Translate-2B-GGUF/resolve/main/Index-Translate-2B.Q4_K_M.gguf",
+		SHA256:   "044b313d29342bd3b2c77cbb64023ca0d209bd9b3247763f9d162767ef2d746a",
+		FileName: "Index-Translate-2B.Q4_K_M.gguf",
+	},
+	{
+		ID:       "index-translate-2b-q8_0",
+		Name:     "Index-Translate 2B (Q8_0)",
+		Detail:   "150 langs · higher quality",
+		Size:     2080000000,
+		URL:      "https://huggingface.co/IndexTeam/Index-Translate-2B-GGUF/resolve/main/Index-Translate-2B.Q8_0.gguf",
+		SHA256:   "a09d287f41d297206947a2e51acc29dd03c8b22356111fdb1e289c0c97c173f3",
+		FileName: "Index-Translate-2B.Q8_0.gguf",
+	},
 }
 
 // SupportedLocalModels returns the pinned GGUF translation models Ottr offers.
@@ -70,6 +133,10 @@ func SupportedLocalModels() []LocalModel {
 	copy(out, supportedLocalModels)
 	return out
 }
+
+// isLocalLLM reports whether the local GGUF is a general Qwen LLM that takes
+// prompts and proofreading, rather than a dedicated translation-only model.
+func isLocalLLM(id string) bool { return strings.HasPrefix(id, "qwen3") }
 
 func localModelByID(id string) (LocalModel, bool) {
 	for _, m := range supportedLocalModels {

@@ -648,10 +648,17 @@ func (s *Service) translateLines(ctx context.Context, texts []string, sourceLang
 		if err != nil {
 			return nil, err
 		}
-		localTr := NewOpenAICompatibleTranslator(baseURL, "", offer.ID, cfg.Prompt)
+		prompt := DefaultPrompt
+		if isLocalLLM(offer.ID) {
+			prompt = cfg.Prompt
+		}
+		localTr := NewOpenAICompatibleTranslator(baseURL, "", offer.ID, prompt)
 		localTr.local, localTr.capped = true, live
-		localTr.thinking, localTr.correct = providers.ThinkingOff, cfg.CorrectSource
-		localTr.contextText = screenText
+		localTr.thinking = providers.ThinkingOff
+		if isLocalLLM(offer.ID) {
+			localTr.correct = cfg.CorrectSource
+			localTr.contextText = screenText
+		}
 		translator = localTr
 	case ProviderGoogle:
 		translator = NewGoogleTranslator(cfg.GoogleKey)
