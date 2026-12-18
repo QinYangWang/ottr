@@ -59,7 +59,11 @@ func main() {
 	crispKokoroTTS := asr.NewCrispTTSServer(asrSvc, "kokoro")
 	defer crispKokoroTTS.Close()
 	trSvc := translate.NewService(lib, asrSvc, js)
-	defer trSvc.Close()
+	shutdown := func() {
+		js.Close()
+		trSvc.Close()
+	}
+	mygo.App.OnQuit(shutdown)
 	sumSvc := summary.NewService(lib, asrSvc, js)
 	sumSvc.SetLocalEndpoint(trSvc.LocalSummaryEndpoint)
 	// One capture backend serves the three products: recording, the idle
@@ -204,6 +208,7 @@ func main() {
 		app.Begin(win)
 	})
 	if err := mygo.App.Run(); err != nil {
+		shutdown()
 		log.Fatal(err)
 	}
 }

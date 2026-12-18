@@ -1,6 +1,7 @@
 package media
 
 import (
+	"encoding/binary"
 	"encoding/hex"
 	"os"
 	"path/filepath"
@@ -9,6 +10,97 @@ import (
 
 	"github.com/Eyevinn/mp4ff/mp4"
 )
+
+func TestMP4FlushesAACWithoutVideoKeyframes(t *testing.T) {
+	sps, pps := paramSets(t)
+	path := filepath.Join(t.TempDir(), "sparse.mp4")
+	w, err := NewMP4(path, Config{SPS: sps, PPS: pps, Audio: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Abort()
+	if err := w.Video([]byte{0, 0, 0, 1, 0x65}, time.Second, true); err != nil {
+		t.Fatal(err)
+	}
+	const packets = 3*maxFragmentAudioSamples + 7
+	const frame = time.Second * 1024 / audioTimescale
+	for i := range packets {
+		if i == maxFragmentAudioSamples {
+			if err := w.Video([]byte{0, 0, 0, 1, 0x41}, time.Second, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.Audio(binary.BigEndian.AppendUint32(nil, uint32(i)), frame); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(w.audio); n >= maxFragmentAudioSamples {
+			t.Fatalf("packet %d: %d AAC packets still buffered", i, n)
+		}
+	}
+	if got := len(fragmentsOf(decode(t, path))); got != 3 {
+		t.Fatalf("%d complete fragments before Close, want 3", got)
+	}
+	info, err := w.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (packets*1024*1000 + audioTimescale/2) / audioTimescale; info.DurationMs != int64(want) {
+		t.Fatalf("duration = %d ms, want %d ms", info.DurationMs, want)
+	}
+	f := decode(t, path)
+	audio, _ := f.Init.Moov.Mvex.GetTrex(w.audioID)
+	video, _ := f.Init.Moov.Mvex.GetTrex(w.videoID)
+	var count, pictures int
+	for i, frag := range fragmentsOf(f) {
+		if frag.Moof.Mfhd.SequenceNumber != uint32(i) {
+			t.Fatalf("fragment %d has sequence number %d", i, frag.Moof.Mfhd.SequenceNumber)
+		}
+		samples, err := frag.GetFullSamples(audio)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, sample := range samples {
+			if sample.DecodeTime != uint64(count)*1024 || sample.Dur != 1024 ||
+				len(sample.Data) != 4 || binary.BigEndian.Uint32(sample.Data) != uint32(count) {
+				t.Fatalf("AAC packet %d: %+v", count, sample)
+			}
+			count++
+		}
+		samples, err = frag.GetFullSamples(video)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, sample := range samples {
+			if sample.DecodeTime != uint64(pictures)*videoTimescale || sample.IsSync() != (pictures == 0) {
+				t.Fatalf("video sample %d: %+v", pictures, sample)
+			}
+			pictures++
+		}
+	}
+	if count != packets || pictures != 2 {
+		t.Fatalf("decoded %d AAC packets and %d pictures, want %d and 2", count, pictures, packets)
+	}
+}
+
+func TestMP4AACThresholdReturnsWriteError(t *testing.T) {
+	sps, pps := paramSets(t)
+	w, err := NewMP4(filepath.Join(t.TempDir(), "unwritable.mp4"), Config{SPS: sps, PPS: pps, Audio: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Abort()
+	if err := w.file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for range maxFragmentAudioSamples - 1 {
+		if err := w.Audio([]byte{1}, time.Second*1024/audioTimescale); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Audio([]byte{1}, time.Second*1024/audioTimescale); err == nil {
+		t.Fatal("threshold flush did not report a write error")
+	}
+}
 
 // avcSPS is a 1280x720 H.264 sequence parameter set, as an encoder hands one
 // over; the muxer takes the picture size from it.

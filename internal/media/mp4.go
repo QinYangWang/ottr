@@ -19,7 +19,8 @@ const (
 	videoTimescale = 90000
 	// audioTimescale is AAC's: the encoder is asked for 48 kHz stereo, the
 	// rate the mixer and the live subtitles work in.
-	audioTimescale = 48000
+	audioTimescale          = 48000
+	maxFragmentAudioSamples = 5 * audioTimescale / 1024
 )
 
 // Config describes the tracks of one file. They never change while it is
@@ -32,8 +33,8 @@ type Config struct {
 	Audio bool
 }
 
-// MP4 writes a fragmented file: the init segment first, one fragment per
-// keyframe group as frames come, and the real duration patched into the header
+// MP4 writes a fragmented file: the init segment first, fragments split at
+// keyframes or the audio buffer limit, and the real duration patched into the header
 // at Close. A file whose process dies is playable up to its last complete
 // fragment; a file that closes cleanly also reports its length.
 //
@@ -132,8 +133,8 @@ func (m *MP4) Video(data []byte, dur time.Duration, key bool) error {
 	return nil
 }
 
-// Audio adds one encoded AAC frame. It is held until the fragment closes:
-// interleaving the two tracks would put each sample in a trun of its own.
+// Audio adds one encoded AAC frame. Frames are grouped into one track run
+// rather than interleaved with video, and flush even if no keyframe arrives.
 func (m *MP4) Audio(data []byte, dur time.Duration) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -149,6 +150,9 @@ func (m *MP4) Audio(data []byte, dur time.Duration) error {
 	base := m.decode[m.audioID]
 	m.decode[m.audioID] = base + uint64(sample.Dur)
 	m.audio = append(m.audio, mp4.FullSample{Sample: sample, DecodeTime: base, Data: data})
+	if len(m.audio) >= maxFragmentAudioSamples {
+		return m.flush()
+	}
 	return nil
 }
 
@@ -169,8 +173,12 @@ func (m *MP4) flush() error {
 	if m.frag == nil && len(m.audio) == 0 {
 		return nil
 	}
-	if err := m.newFragment(); err != nil {
-		return err
+	if m.frag == nil {
+		frag, err := mp4.CreateMultiTrackFragment(m.seq, []uint32{m.audioID})
+		if err != nil {
+			return err
+		}
+		m.frag = frag
 	}
 	for _, sample := range m.audio {
 		if err := m.frag.AddFullSampleToTrack(sample, m.audioID); err != nil {

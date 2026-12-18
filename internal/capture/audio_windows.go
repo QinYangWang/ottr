@@ -82,6 +82,7 @@ func startAudioStream(loopback bool, deviceID string, sink *liveFeed,
 			ready <- fmt.Errorf("mix format: %w", err)
 			return
 		}
+		defer ole.CoTaskMemFree(uintptr(unsafe.Pointer(wfx)))
 		var flags uint32
 		if as.loopback {
 			flags = wca.AUDCLNT_STREAMFLAGS_LOOPBACK

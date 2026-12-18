@@ -19,7 +19,72 @@ func setupTestJobs(t *testing.T) (*Service, *sql.DB) {
 	t.Cleanup(func() { db.Close() })
 	js := &Service{}
 	js.Open(db)
+	t.Cleanup(js.Close)
 	return js, db
+}
+
+func TestCloseCancelsAndDrainsJobs(t *testing.T) {
+	js, db := setupTestJobs(t)
+	mediaID := addMedia(t, db, "pending")
+	cancelled := make(chan struct{}, 2)
+	release := make(chan struct{})
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+	var ids []int64
+	for range 2 {
+		id, err := js.Run(mediaID, KindTranscribe, func(ctx context.Context, _ func(float64)) error {
+			<-ctx.Done()
+			cancelled <- struct{}{}
+			<-release
+			return ctx.Err()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	done := make(chan struct{})
+	go func() {
+		js.Close()
+		close(done)
+	}()
+	for range ids {
+		select {
+		case <-cancelled:
+		case <-time.After(5 * time.Second):
+			t.Fatal("Close did not cancel all job contexts")
+		}
+	}
+	select {
+	case <-done:
+		t.Fatal("Close returned before the jobs finished unwinding")
+	default:
+	}
+	if _, err := js.Run(mediaID, KindSummarize, func(context.Context, func(float64)) error {
+		return nil
+	}); err == nil {
+		t.Fatal("Run accepted a job after shutdown began")
+	}
+	close(release)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not finish draining jobs")
+	}
+	for _, id := range ids {
+		if job, ok := js.get(id); !ok || job.State != StateCancelled {
+			t.Fatalf("job %d was not persisted as cancelled: %+v", id, job)
+		}
+	}
+	var count int
+	if err := db.QueryRow("SELECT COUNT(*) FROM job").Scan(&count); err != nil || count != len(ids) {
+		t.Fatalf("job count = %d, err = %v; want %d persisted jobs", count, err, len(ids))
+	}
 }
 
 // addMedia inserts the record a job hangs off, which the foreign key needs.

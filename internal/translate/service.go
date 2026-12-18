@@ -69,10 +69,17 @@ func (s *Service) ModelsDir() string {
 	return s.modelsDir
 }
 
-// Close shuts down any running llama-server sidecar process.
+// Close shuts down llama-server and prevents future launches.
 func (s *Service) Close() {
 	if s.llama != nil {
 		s.llama.Close()
+	}
+}
+
+// StopLocalWorker releases the current llama-server without disabling local translation.
+func (s *Service) StopLocalWorker() {
+	if s.llama != nil {
+		s.llama.Stop()
 	}
 }
 
@@ -199,17 +206,15 @@ func (s *Service) UseLocalModel(modelID string) (Settings, error) {
 		cfg.Provider = ProviderLocal
 		return nil
 	})
-	if err == nil && s.llama != nil {
-		s.llama.Close()
+	if err == nil {
+		s.StopLocalWorker()
 	}
 	return cfg, err
 }
 
 // DeleteLocalModel removes an installed local GGUF translation model from disk.
 func (s *Service) DeleteLocalModel(modelID string) error {
-	if s.llama != nil {
-		s.llama.Close()
-	}
+	s.StopLocalWorker()
 	if err := DeleteLocalModel(s.ModelsDir(), modelID); err != nil {
 		return err
 	}

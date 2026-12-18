@@ -119,8 +119,9 @@ type Recorder struct {
 	// nil keeps live text off.
 	Live LiveStarter
 
-	mu      sync.Mutex
-	current *session
+	mu       sync.Mutex
+	current  *session
+	starting bool
 }
 
 type session struct {
@@ -231,9 +232,23 @@ func (r *Recorder) SetLiveEnabled(on bool) {
 // Start begins a recording. It fails without side effects when a device is
 // unavailable or another recording is active.
 func (r *Recorder) Start(cfg Config) error {
+	return r.start(cfg, func(path string, cfg media.WriterConfig) (screenWriter, error) {
+		return media.NewWriter(path, cfg)
+	}, startAudioStream)
+}
+
+type screenWriter interface {
+	recordingWriter
+	GPUDevice() uintptr
+	WriteVideo([]byte, time.Duration, time.Duration) error
+	WriteVideoTexture(uintptr, int, int, time.Duration, time.Duration) error
+}
+
+func (r *Recorder) start(cfg Config, openWriter func(string, media.WriterConfig) (screenWriter, error),
+	openAudio func(bool, string, *liveFeed, func(string, []float32, int, int)) (*audioStream, error)) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.current != nil {
+	if r.current != nil || r.starting {
 		return errors.New("a recording is already in progress")
 	}
 	if cfg.AudioOnly {
@@ -288,7 +303,7 @@ func (r *Recorder) Start(cfg Config) error {
 	}
 	name := "Recording " + time.Now().Format("2006-01-02 15.04.05") + ".mp4"
 	file := filepath.Join(r.Dir, name)
-	writer, err := media.NewWriter(file, media.WriterConfig{
+	writer, err := openWriter(file, media.WriterConfig{
 		Width: width, Height: height, FPS: recordFPS,
 		Bitrate:      recordBitrate(width, height),
 		Audio:        cfg.SystemAudio || cfg.Mic,
@@ -313,28 +328,33 @@ func (r *Recorder) Start(cfg Config) error {
 		}
 		return writer.WritePCM(pcm, pts)
 	})
+	var audio []*audioStream
 	stopAll := func() {
+		stopAudio(audio)
 		stopCapture()
 		_ = writer.Abort()
+		// Closing ASR can publish one more subtitle via SetLiveText.
+		r.starting = true
+		r.mu.Unlock()
+		sink.close()
+		r.mu.Lock()
+		r.starting = false
 	}
 	write := mix.write
 	if cfg.Levels != nil {
 		write = levelTap(cfg.Levels, time.Now, mix.write)
 	}
-	var audio []*audioStream
 	if cfg.SystemAudio {
-		as, err := startAudioStream(true, cfg.SpeakerID, sink, write)
+		as, err := openAudio(true, cfg.SpeakerID, sink, write)
 		if err != nil {
-			stopAudio(audio)
 			stopAll()
 			return fmt.Errorf("system audio: %w", err)
 		}
 		audio = append(audio, as)
 	}
 	if cfg.Mic {
-		as, err := startAudioStream(false, cfg.MicrophoneID, sink, write)
+		as, err := openAudio(false, cfg.MicrophoneID, sink, write)
 		if err != nil {
-			stopAudio(audio)
 			stopAll()
 			return fmt.Errorf("microphone: %w", err)
 		}
@@ -422,7 +442,6 @@ func (r *Recorder) Start(cfg Config) error {
 		// Software fallback: reopen capture stream now that GPU handoff was unavailable.
 		reopened, rerr := r.Backend.Open(ctx, StreamConfig{SourceID: cfg.SourceID, FPS: recordFPS, Cursor: true})
 		if rerr != nil {
-			stopAudio(audio)
 			stopAll()
 			return rerr
 		}

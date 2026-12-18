@@ -403,7 +403,7 @@ func (a *App) stopSubtitles() {
 	a.resetLiveTranslation()
 	a.closeOverlay()
 	if a.Trans != nil && !a.recording {
-		go a.Trans.Close()
+		go a.Trans.StopLocalWorker()
 	}
 	sysres.ScheduleReclaim(400 * time.Millisecond)
 }

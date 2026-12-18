@@ -1,9 +1,74 @@
 package capture
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
+
+func TestMixerKeepsWritingWithoutSecondSource(t *testing.T) {
+	const chunkFrames, chunks = mixRate / 10, 100
+	pcm := make([]float32, chunkFrames*2)
+	for i := range pcm {
+		pcm[i] = 0.25
+	}
+	for _, tc := range []struct {
+		name string
+		both int
+	}{{"absent at startup", 0}, {"lost mid-session", 5}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var frames int
+			m := newMixer(2, func(out []float32, pts time.Duration) error {
+				if want := time.Duration(frames) * time.Second / mixRate; pts != want {
+					t.Fatalf("PTS = %v, want %v", pts, want)
+				}
+				for _, sample := range out {
+					if sample != 0.25 {
+						t.Fatalf("sample = %v, want healthy input 0.25", sample)
+					}
+				}
+				frames += len(out) / 2
+				return nil
+			})
+			mic := make([]float32, len(pcm))
+			for i := range chunks {
+				m.write("system", pcm, mixRate, 2)
+				if i < tc.both {
+					m.write("mic", mic, mixRate, 2)
+				}
+				for name, src := range m.sources {
+					if len(src.pending) > 2*mixRate || cap(src.pending) > 4*mixRate {
+						t.Fatalf("chunk %d: %s retained %d/%d floats", i, name, len(src.pending), cap(src.pending))
+					}
+				}
+				if i >= tc.both+mixRate/chunkFrames && frames < (i+1)*chunkFrames-mixRate {
+					t.Fatalf("chunk %d: writer has received only %d frames", i, frames)
+				}
+			}
+			m.flush()
+			if frames != chunks*chunkFrames {
+				t.Fatalf("writer received %d frames, want %d", frames, chunks*chunkFrames)
+			}
+		})
+	}
+}
+
+func TestMixerStopsAfterWriterErrorDuringSourceLoss(t *testing.T) {
+	want := errors.New("writer failed")
+	writes := 0
+	m := newMixer(2, func([]float32, time.Duration) error {
+		writes++
+		return want
+	})
+	m.flush()
+	pcm := make([]float32, 4*mixRate)
+	m.write("system", pcm, mixRate, 2)
+	m.write("system", pcm, mixRate, 2)
+	m.flush()
+	if writes != 1 || !errors.Is(m.errLocked(), want) {
+		t.Fatalf("writes = %d, error = %v; want one write and %v", writes, m.errLocked(), want)
+	}
+}
 
 // A 44.1 kHz mono device and a 48 kHz stereo one are brought to the same
 // 48 kHz stereo stream, so the writer sees one clock and one channel count.

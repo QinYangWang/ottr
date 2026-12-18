@@ -10,7 +10,10 @@ import (
 
 // mixRate is what a recording's sound is written at: what the AAC encoder takes
 // and what the live transcriber works in.
-const mixRate = 48000
+const (
+	mixRate             = 48000
+	maxMixPendingFrames = mixRate
+)
 
 // mixSource is one capture device's contribution to the mix. Devices report
 // their own rate and channel count, and both can differ between the speakers
@@ -25,20 +28,17 @@ type mixSource struct {
 }
 
 // pcmMixer sums the sound of several capture devices into the 48 kHz stereo
-// stream the writer takes. It mixes whole frames only: a source that is behind
-// holds the mix back rather than being read past its end, so nothing is
-// invented.
+// stream the writer takes. It waits up to maxMixPendingFrames for a slow source
+// before emitting what is available.
 type pcmMixer struct {
 	mu      sync.Mutex
 	emit    func(pcm []float32, pts time.Duration) error
-	expect  int // sources the recording has, so that no source starts the mix alone
+	expect  int // sources the recording has
 	sources map[string]*mixSource
 	frames  int64 // frames mixed so far, the recording's audio clock
 	err     error
 }
 
-// newMixer mixes expect devices; the mix waits until they have all spoken, so
-// that a device that starts a moment later is not written a moment out of step.
 func newMixer(expect int, emit func(pcm []float32, pts time.Duration) error) *pcmMixer {
 	if expect < 1 {
 		expect = 1
@@ -63,7 +63,7 @@ func (m *pcmMixer) write(name string, pcm []float32, rate, channels int) {
 		m.sources[name] = src
 	}
 	src.resample(pcm, channels)
-	m.mixLocked()
+	m.mixLocked(maxMixPendingFrames)
 }
 
 // resample brings one chunk to 48 kHz stereo. A device that changes its
@@ -94,28 +94,33 @@ func (s *mixSource) drain() {
 	s.rs.Reset()
 }
 
-// mixLocked emits as many whole frames as every source has ready; with a single
-// source that is everything it produced.
-func (m *pcmMixer) mixLocked() {
-	if len(m.sources) < m.expect {
-		return // a device has not sent anything yet
-	}
-	ready := -1
+func (m *pcmMixer) mixLocked(maxPending int) {
+	ready, longest := -1, 0
 	for _, src := range m.sources {
 		n := len(src.pending) / 2
 		if ready < 0 || n < ready {
 			ready = n
 		}
+		longest = max(longest, n)
 	}
+	if len(m.sources) < m.expect {
+		ready = 0
+	}
+	ready = max(ready, longest-maxPending)
 	if ready <= 0 {
 		return
 	}
 	mixed := make([]float32, ready*2)
 	for _, src := range m.sources {
-		for i := 0; i < ready*2; i++ {
-			mixed[i] += src.pending[i]
+		n := min(len(src.pending), len(mixed))
+		for i, sample := range src.pending[:n] {
+			mixed[i] += sample
 		}
-		src.pending = src.pending[ready*2:]
+		if cap(src.pending) > 4*maxMixPendingFrames {
+			src.pending = slices.Clone(src.pending[n:])
+		} else {
+			src.pending = src.pending[n:]
+		}
 	}
 	for i := range mixed {
 		if mixed[i] > 1 {
@@ -141,11 +146,10 @@ func (m *pcmMixer) flush() {
 	if m.err != nil {
 		return
 	}
-	m.expect = len(m.sources)
 	for _, src := range m.sources {
 		src.drain()
 	}
-	m.mixLocked()
+	m.mixLocked(0)
 }
 
 // err reports why mixing stopped, if it did.

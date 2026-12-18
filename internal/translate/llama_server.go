@@ -1,7 +1,6 @@
 package translate
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"ottr/internal/workerstderr"
 )
 
 // defaultLlamaIdleTimeout is how long llama-server stays warm after the last
@@ -21,6 +22,8 @@ import (
 // translation costs (~1.3 GB for a 2B Q4 quant), so it is only kept while lines
 // are actually being translated; a warm restart costs about half a second.
 const defaultLlamaIdleTimeout = 5 * time.Second
+
+var errLlamaClosed = errors.New("llama-server runtime is closed")
 
 // llamaRuntime manages a single on-demand llama-server sidecar process for
 // local GGUF subtitle translation. It starts lazily on the first translation
@@ -30,12 +33,13 @@ const defaultLlamaIdleTimeout = 5 * time.Second
 type llamaRuntime struct {
 	mu          sync.Mutex
 	run         *llamaRun
+	closed      bool
 	idleTimeout time.Duration
 
 	// command and wait are the process launcher and the readiness wait; tests
 	// replace them so no llama-server binary is needed.
 	command func(name string, args ...string) *exec.Cmd
-	wait    func(healthURL string, done <-chan struct{}, stderr *bytes.Buffer) error
+	wait    func(healthURL string, done <-chan struct{}, stderr *workerstderr.Tail) error
 
 	extraPIDsMu sync.Mutex
 	extraPIDs   map[int]struct{}
@@ -99,10 +103,18 @@ func (r *llamaRuntime) Ensure(ctx context.Context, binPath, modelPath string) (s
 	}
 
 	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return "", errLlamaClosed
+	}
+	if err := ctx.Err(); err != nil {
+		r.mu.Unlock()
+		return "", err
+	}
 	if run := r.run; run != nil && run.modelPath == modelPath && run.alive() {
 		r.resetIdleLocked(run)
 		r.mu.Unlock()
-		return awaitLlamaRun(ctx, run)
+		return r.await(ctx, run)
 	}
 	r.stopLocked()
 	run, err := r.startLocked(binPath, modelPath)
@@ -112,7 +124,7 @@ func (r *llamaRuntime) Ensure(ctx context.Context, binPath, modelPath string) (s
 	}
 	r.run = run
 	r.mu.Unlock()
-	return awaitLlamaRun(ctx, run)
+	return r.await(ctx, run)
 }
 
 // Acquire starts or shares llama-server for modelPath and pins it while the
@@ -124,6 +136,10 @@ func (r *llamaRuntime) Acquire(ctx context.Context, binPath, modelPath string) (
 		return "", nil, err
 	}
 	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return "", nil, errLlamaClosed
+	}
 	run := r.run
 	if run == nil || !run.alive() || run.modelPath != modelPath {
 		r.mu.Unlock()
@@ -147,10 +163,14 @@ func (r *llamaRuntime) Acquire(ctx context.Context, binPath, modelPath string) (
 	return baseURL, release, nil
 }
 
-// awaitLlamaRun waits for the run's health check, or for ctx to end.
-func awaitLlamaRun(ctx context.Context, run *llamaRun) (string, error) {
+func (r *llamaRuntime) await(ctx context.Context, run *llamaRun) (string, error) {
 	select {
 	case <-run.ready:
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.closed {
+			return "", errLlamaClosed
+		}
 		if run.startErr != nil {
 			return "", run.startErr
 		}
@@ -184,8 +204,9 @@ func (r *llamaRuntime) startLocked(binPath, modelPath string) (*llamaRun, error)
 	}
 	cmd := command(binPath, args...)
 	configureLlamaCmd(cmd)
-	var stderr bytes.Buffer
+	var stderr workerstderr.Tail
 	cmd.Stderr = &stderr
+	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start llama-server: %w", err)
 	}
@@ -216,7 +237,7 @@ func (r *llamaRuntime) startLocked(binPath, modelPath string) (*llamaRun, error)
 // readyUp waits for llama-server's health endpoint and publishes the result to
 // every caller waiting on run.ready. A failed start kills the process at once;
 // a ready one starts its idle countdown.
-func (r *llamaRuntime) readyUp(run *llamaRun, stderr *bytes.Buffer) {
+func (r *llamaRuntime) readyUp(run *llamaRun, stderr *workerstderr.Tail) {
 	wait := r.wait
 	var err error
 	if wait != nil {
@@ -237,7 +258,7 @@ func (r *llamaRuntime) readyUp(run *llamaRun, stderr *bytes.Buffer) {
 	close(run.ready)
 }
 
-func waitLlamaHealth(ctx context.Context, healthURL string, done <-chan struct{}, stderr *bytes.Buffer) error {
+func waitLlamaHealth(ctx context.Context, healthURL string, done <-chan struct{}, stderr *workerstderr.Tail) error {
 	deadline := time.Now().Add(45 * time.Second)
 	client := &http.Client{Timeout: 2 * time.Second}
 	for time.Now().Before(deadline) {
@@ -306,14 +327,18 @@ func (r *llamaRuntime) stopLocked() {
 	if run.cmd != nil && run.cmd.Process != nil {
 		_ = run.cmd.Process.Kill()
 	}
-	select {
-	case <-run.done:
-	case <-time.After(2 * time.Second):
-	}
+	<-run.done
 }
 
-// Close terminates the running llama-server subprocess immediately.
+// Close terminates the worker and prevents further launches.
 func (r *llamaRuntime) Close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.closed = true
+	r.stopLocked()
+}
+
+func (r *llamaRuntime) Stop() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.stopLocked()
