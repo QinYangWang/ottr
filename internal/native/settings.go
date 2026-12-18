@@ -593,6 +593,8 @@ func (a *App) providerSettings(t *ui.Theme) {
 	}
 	if !a.loadedProvider {
 		a.loadProvider()
+	}
+	if !a.loadedProvider || a.transSettingsLoading {
 		ui.Text(a.tr("Loading…")).Style(s.FontSize(13), s.TextColor(p.Label3))
 		return
 	}
@@ -717,8 +719,9 @@ func (a *App) promptCard(t *ui.Theme, title string, value *string, fallback, var
 // loadTransSettings reads the translator, the AI providers and the one
 // summaries use; loadedTrans set false again reads them anew.
 func (a *App) loadTransSettings() {
-	a.loadedTrans = true
+	a.loadedTrans, a.transSettingsLoading = true, true
 	if a.Trans == nil {
+		a.transSettingsLoading = false
 		return
 	}
 	go func() {
@@ -740,6 +743,7 @@ func (a *App) loadTransSettings() {
 				a.setError(err)
 			}
 			a.transCfg, a.aiList, a.sumCfg = cfg, list, sum
+			a.transSettingsLoading = false
 		})
 	}()
 }

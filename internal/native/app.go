@@ -330,14 +330,15 @@ type App struct {
 	// them: the translator (transCfg), the AI providers and the one summaries
 	// use, which the page and the dropdown both choose from, and the
 	// keys and prompts the page saves (provider).
-	transCfg       translate.Settings
-	aiList         []providers.AI   // the AI providers, read with transCfg
-	sumCfg         summary.Settings // the AI provider summaries use, and their prompt
-	loadedTrans    bool
-	provider       providerSettings
-	providerSaved  providerSettings // the prompts as last read or saved
-	loadedProvider bool
-	promptsOpen    bool // the prompt templates are unfolded
+	transCfg             translate.Settings
+	aiList               []providers.AI   // the AI providers, read with transCfg
+	sumCfg               summary.Settings // the AI provider summaries use, and their prompt
+	loadedTrans          bool
+	transSettingsLoading bool // an async settings read is still on its way to the UI
+	provider             providerSettings
+	providerSaved        providerSettings // the prompts as last read or saved
+	loadedProvider       bool
+	promptsOpen          bool // the prompt templates are unfolded
 	// providerForm is the AI provider being added (no ID) or
 	// edited, while providerFormOpen shows its dialog. providerModels is the
 	// list its endpoint returned, providerModelsErr why it could not be
