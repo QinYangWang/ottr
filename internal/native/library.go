@@ -1003,6 +1003,18 @@ func (a *App) chooseSource(id string) {
 	a.showPreview()
 }
 
+func sameSources(a, b []capture.Source) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].ID != b[i].ID || a[i].Kind != b[i].Kind || a[i].Name != b[i].Name {
+			return false
+		}
+	}
+	return true
+}
+
 func (a *App) hasSource(id string) bool {
 	for _, s := range a.sources {
 		if s.ID == id {
@@ -1030,22 +1042,31 @@ func (a *App) refreshSources(force bool) {
 	a.sourcesRefreshedAt = time.Now()
 	go func() {
 		srcs, err := a.Rec.Sources()
-		a.update(func() {
+		a.updateQuiet(func() {
 			a.sourcesRefreshing = false
+			wasGranted := a.screenGranted
 			if errors.Is(err, capture.ErrPermission) {
 				a.screenGranted = false
 			}
-			if err != nil || len(srcs) == 0 {
-				return
+			changed := wasGranted != a.screenGranted
+			if err == nil && len(srcs) > 0 {
+				if !sameSources(a.sources, srcs) {
+					a.sources = srcs
+					changed = true
+				}
+				if a.sourceID == "" || !a.hasSource(a.sourceID) {
+					a.pickSource()
+					changed = true
+				} else if name := a.sourceName(); name != a.source {
+					a.source = name
+					changed = true
+				}
+				if a.sourcePickerOpen {
+					a.loadSourceThumbs(false)
+				}
 			}
-			a.sources = srcs
-			if a.sourceID == "" || !a.hasSource(a.sourceID) {
-				a.pickSource()
-			} else {
-				a.source = a.sourceName()
-			}
-			if a.sourcePickerOpen {
-				a.loadSourceThumbs(false)
+			if changed {
+				kit.ChangedIn(a)
 			}
 		})
 	}()
