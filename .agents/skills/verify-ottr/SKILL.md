@@ -58,6 +58,26 @@ path and applicable empty, loading, error, disabled, interrupted and restored
 states. Use stable labels/keys and real input, not internal setters presented
 as an end-to-end test.
 
+## Exhaustive UI control contracts (structural gate)
+
+Every page, dialog, onboarding step, banner, overlay and popout window in
+`internal/native` is gated by `TestAllPageControlContracts` and
+`TestAllPagesRenderInChineseAndDarkTheme` (`internal/native/control_contracts*_test.go`).
+
+- **Encode rules in structure, not prose:** adding or renaming a visible control
+  without registering its `controlSpec` (`purpose`, `acceptance`, `verify`) fails
+  `TestAllPageControlContracts` automatically. Stale contracts also fail.
+- **Display health is mandatory:** every registered page must render its required
+  landmarks with non-empty accessibility labels, finite non-zero bounds inside
+  the viewport, and no unintended control overlap (in both English light and
+  `zh-CN` dark theme).
+- **Prove it works (no rubber-stamping):** a green test is only trusted when it
+  would fail if the behavior broke. Never weaken an assertion, skip a broken
+  control, or replace a state assertion with a click-only check to make CI pass.
+- **Blast-radius check before shipping:** review every caller, state transition,
+  and sibling page touched by a change, and keep the feature map under
+  `features/` aligned with the code in the same PR.
+
 ## Motion
 
 With `ui.Tester`, advance the frame clock and inspect the rendered value on

@@ -234,7 +234,7 @@ func TestAudioSourceSelectFitsChineseLabel(t *testing.T) {
 func TestOCRSwitchCancelDoesNotBounceRebuilds(t *testing.T) {
 	a, _, _ := newTestAppDB(t)
 	a.settingsOpen, a.settingsTab = true, tabTranslate
-	tt := productionTester(a, WideWidth, 1500)
+	tt := productionTester(a, WideWidth, 2600)
 	tt.Frame()
 	waitProductionText(t, a, tt, "Prompt templates")
 	for i := 0; i < 3; i++ {

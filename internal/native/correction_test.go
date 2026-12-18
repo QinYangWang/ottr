@@ -174,7 +174,7 @@ func TestSettingsCorrectSourceSwitchPersists(t *testing.T) {
 
 func TestSettingsOCRWarnsAndPersists(t *testing.T) {
 	a, _, _ := newTestAppDB(t)
-	tt := settingsTester(a, tabTranslate, WideWidth, 1500)
+	tt := settingsTester(a, tabTranslate, WideWidth, 2600)
 	tt.Frame()
 	waitUntil(t, tt, "translation settings did not load", func() bool {
 		_, ok := tt.Find("Prompt templates")

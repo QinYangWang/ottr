@@ -2,6 +2,7 @@ package native
 
 import (
 	"fmt"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -512,7 +513,11 @@ func settingsFixture(tab int) func(t *testing.T) (*App, *ui.Tester) {
 			a.modelLoaded, a.modelLoading = true, false
 		}
 		a.settingsOpen, a.settingsTab = true, tab
-		tt := productionTester(a, 1100, 1500)
+		h := float32(1500)
+		if tab == tabTranslate {
+			h = 2600
+		}
+		tt := productionTester(a, 1100, h)
 		tt.Frame()
 		switch tab {
 		case tabTTS:
@@ -888,9 +893,14 @@ func sweepFixtures() []fixture {
 		},
 		{
 			name: "onboarding-0", setup: onboardingFixture(0),
-			skip: map[string]string{
-				"button|Open Settings": "opens macOS System Settings",
-			},
+			skip: func() map[string]string {
+				if runtime.GOOS == "darwin" {
+					return map[string]string{
+						"button|Open Settings": "opens macOS System Settings",
+					}
+				}
+				return nil
+			}(),
 		},
 		{
 			name: "onboarding-1", setup: onboardingFixture(1),
