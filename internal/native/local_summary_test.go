@@ -57,7 +57,9 @@ func TestLocalSummarySettingsAndProvider(t *testing.T) {
 	if err := chooseMenu(tt, "Local Qwen · Qwen3.5 2B (Q4_K_M)"); err != nil {
 		t.Fatalf("local Qwen is not a summary option: %v (%q)", err, shownMenu(tt))
 	}
-	waitUntil(t, tt, "local Qwen was not chosen for summaries", func() bool { return a.Sum.GetSettings().Provider == summary.ProviderLocal })
+	waitUntil(t, tt, "local Qwen was not chosen for summaries", func() bool {
+		return a.Sum.GetSettings().Provider == summary.ProviderLocal && a.summaryReady()
+	})
 	if !a.summaryReady() {
 		t.Fatal("local Qwen summary is installed but not ready")
 	}
