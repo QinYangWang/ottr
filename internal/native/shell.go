@@ -96,7 +96,7 @@ const perfInterval = time.Second
 
 func (a *App) perfBadge(t *ui.Theme) {
 	p := pal(t)
-	now := time.Now()
+	now := a.now()
 	if a.perfAt.IsZero() || now.Sub(a.perfAt) >= perfInterval {
 		a.samplePerfNow()
 	}

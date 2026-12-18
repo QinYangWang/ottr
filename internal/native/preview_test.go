@@ -25,10 +25,15 @@ import (
 	"ottr/internal/translate"
 )
 
+// previewNow fixes every clock and timestamp in the deterministic previews,
+// so rerunning them only changes when the UI changes.
+var previewNow = time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC)
+
 // TestPreview draws the window to PNG files named as docs/design/screens is,
 // so that a change can be compared before and after. It is off unless
 // OTTR_PREVIEW names the folder to write them to.
 func TestPreview(t *testing.T) {
+	time.Local = time.UTC
 	dir := os.Getenv("OTTR_PREVIEW")
 	if dir == "" {
 		t.Skip("set OTTR_PREVIEW=<folder> to write screenshots")
@@ -109,7 +114,7 @@ func TestPreview(t *testing.T) {
 	shoot("03-new-recording-dark", a.view, WideWidth, WideHeight, true)
 
 	// A recording under way, with live text and a translated final line.
-	a.recording, a.startedAt = true, time.Now().Add(-12*time.Minute-48*time.Second)
+	a.recording, a.startedAt = true, previewNow.Add(-12*time.Minute-48*time.Second)
 	a.recName = "Recording 2026-11-11 13.27.04.mp4"
 	a.modelLoaded = true
 	a.modelList = []models.Offer{{ID: "sensevoice", Name: "SenseVoice", Detail: "Fast, four languages", Installed: true, Path: "/models/sensevoice"}}
@@ -248,7 +253,7 @@ func TestPreview(t *testing.T) {
 		a.settingsOpen = true
 		shoot(name, a.view, WideWidth, WideHeight, false)
 	}
-	a.perfMonitor, a.perfCPU, a.perfMem, a.perfAt = true, 2.4, 148<<20, time.Now()
+	a.perfMonitor, a.perfCPU, a.perfMem, a.perfAt = true, 2.4, 148<<20, previewNow
 	a.logEvent("perf", "CPU 2.4% · RAM 148 MB")
 	a.logEvent("click", "left (142,208) view=settings/logs CPU 2.4% · RAM 148 MB")
 	a.logEvent("app", "media: h264 encoder 1920x1080@30fps using hardware D3D11 (async)")
@@ -300,7 +305,7 @@ func TestPreview(t *testing.T) {
 
 	// Popped-out recording subtitle window with top progress & controls.
 	a.recording, a.livePoppedOut = true, true
-	a.startedAt = time.Now().Add(-125 * time.Second)
+	a.startedAt = previewNow.Add(-125 * time.Second)
 	a.late = []liveLine{
 		{at: 2000, utterance: 1, text: "Let's review the onboarding redesign.", final: true},
 		{at: 6000, utterance: 2, text: "And verify Teams window capture.", final: false},
@@ -312,7 +317,7 @@ func TestPreview(t *testing.T) {
 	a.closeDetail()
 	a.audioNotesOpen, a.recording, a.audioRecording = true, true, true
 	a.audioTitle = "Launch notes"
-	a.startedAt = time.Now().Add(-89 * time.Second)
+	a.startedAt = previewNow.Add(-89 * time.Second)
 	a.late = []liveLine{
 		{at: 55000, utterance: 1, text: "Let's record a quick voice note about the launch checklist.", final: true},
 		{at: 74000, utterance: 2, text: "The preview build is ready, and the docs review is tomorrow morning.", final: true},
@@ -390,7 +395,7 @@ func previewApp(t *testing.T) (*App, map[string]int64, *sql.DB) {
 		}
 	}
 
-	now := time.Now().UTC()
+	now := previewNow
 	ids := map[string]int64{}
 	add := func(name, source, status, summaryStatus string, minutes, ago int) int64 {
 		res, err := db.Exec(`INSERT INTO media (name, source, path, duration_ms, width, height, size, has_audio, has_video, created_at, transcript_status, summary_status)
@@ -492,6 +497,8 @@ func previewApp(t *testing.T) (*App, map[string]int64, *sql.DB) {
 			a.thumbs[id] = ui.NewBitmap(deskPicture())
 		}
 	}
+	a.nowFn = func() time.Time { return previewNow }
+	a.logs().nowFn = func() time.Time { return previewNow }
 	a.reload()
 	a.trLang = "zh"
 	return a, ids, db

@@ -58,6 +58,7 @@ type App struct {
 	CheckUpdates func() // opens the MyGo updater check dialog when built with updates
 
 	win        *mygo.Window
+	nowFn      func() time.Time // fixed clock for deterministic previews and tests; nil is time.Now
 	voiceMode  voiceMode
 	practice   practicePageState
 	virtualMic virtualMicState
@@ -863,10 +864,19 @@ func (a *App) mirror() {
 // utterance updates that line in place, a final one freezes it, and the next
 // utterance becomes a new line. Every line is kept, and the next translation
 // request is scheduled when the line it belongs to actually changed.
+// now is the app's clock: the wall clock unless a preview or test fixes it.
+func (a *App) now() time.Time {
+	if a.nowFn != nil {
+		return a.nowFn()
+	}
+	return time.Now()
+}
+
 func (a *App) recordingElapsed() time.Duration {
-	elapsed := time.Since(a.startedAt) - a.pausedTotal
+	now := a.now()
+	elapsed := now.Sub(a.startedAt) - a.pausedTotal
 	if a.recordingPaused {
-		elapsed -= time.Since(a.pauseStarted)
+		elapsed -= now.Sub(a.pauseStarted)
 	}
 	return max(elapsed, 0)
 }

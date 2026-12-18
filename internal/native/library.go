@@ -204,7 +204,7 @@ func (a *App) libraryList(t *ui.Theme, items []library.Media, showInspector, nar
 				ui.Box().Style(style.Height(10))
 			}
 			if !a.libraryGridView {
-				group, now := "", time.Now()
+				group, now := "", a.now()
 				for _, m := range items {
 					if g := a.dayGroup(now, m.CreatedAt); g != group {
 						group = g

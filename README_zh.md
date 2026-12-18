@@ -107,6 +107,9 @@ bash scripts/verify.sh
 
 # 4. 生成确定性浅色模式预览截图
 OTTR_PREVIEW_LIGHT=1 OTTR_PREVIEW=./previews go test ./internal/native -run TestPreview
+
+# 5. 从固定合成样例重新生成 docs/assets 的截图、GIF、头图和演示视频
+bash scripts/docs-assets.sh   # 需要 ffmpeg（libx264）与 cwebp
 ```
 
 `cmd/setup` 从 CrispASR 的固定版本 GitHub Release 下载 `crispasr`（Windows 上为 `crispasr.exe`），从 Hugging Face 下载 `firered-vad.gguf`，并放入 `resources/<os>-<arch>/bin`。此步骤不会安装语音识别模型；请在 Ottr 的 **设置 → 语音转文字** 中下载并选择 GGUF 语音模型。
