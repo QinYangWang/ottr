@@ -55,10 +55,13 @@ const timeLimit = 30 * time.Minute
 
 // Service stores jobs and keeps the way to cancel the ones running.
 type Service struct {
-	mu     sync.Mutex
-	db     *sql.DB
-	cancel map[int64]context.CancelFunc
-	done   map[int64]chan struct{}
+	mu       sync.Mutex
+	db       *sql.DB
+	root     context.Context
+	stopRoot context.CancelFunc
+	closed   bool
+	cancel   map[int64]context.CancelFunc
+	done     map[int64]chan struct{}
 }
 
 // Open connects the service to the database. Work does not outlive the
@@ -67,9 +70,16 @@ type Service struct {
 // on rather than pending forever.
 func (s *Service) Open(db *sql.DB) {
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
 	s.db = db
-	s.cancel = map[int64]context.CancelFunc{}
-	s.done = map[int64]chan struct{}{}
+	if s.root == nil {
+		s.root, s.stopRoot = context.WithCancel(context.Background())
+		s.cancel = map[int64]context.CancelFunc{}
+		s.done = map[int64]chan struct{}{}
+	}
 	s.mu.Unlock()
 
 	if _, err := db.Exec(`UPDATE job SET state = ?, error = 'interrupted', updated_at = ?
@@ -95,26 +105,36 @@ func (s *Service) store() (*sql.DB, error) {
 
 // Run records a job and runs work in the background, reporting its progress
 // through progress, which work calls with 0..1. Work stops when its context
-// is cancelled, either by Cancel or by the time limit.
+// is cancelled by Cancel, Close, or the time limit.
 func (s *Service) Run(mediaID int64, kind string, work func(ctx context.Context, progress func(float64)) error) (int64, error) {
-	id, err := s.start(mediaID, kind)
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return 0, errors.New("jobs are closed")
+	}
+	if s.db == nil {
+		s.mu.Unlock()
+		return 0, errors.New("jobs are not ready")
+	}
+	job, err := start(s.db, mediaID, kind)
 	if err != nil {
+		s.mu.Unlock()
 		return 0, err
 	}
-
-	ctx, stop := context.WithTimeout(context.Background(), timeLimit)
+	id := job.ID
+	ctx, stop := context.WithTimeout(s.root, timeLimit)
 	done := make(chan struct{})
-	s.mu.Lock()
 	s.cancel[id] = stop
 	s.done[id] = done
 	s.mu.Unlock()
+	Changed.Broadcast(job)
 
 	go func() {
 		defer func() {
 			s.mu.Lock()
 			delete(s.done, id)
-			s.mu.Unlock()
 			close(done)
+			s.mu.Unlock()
 		}()
 		defer stop()
 		err := work(ctx, func(p float64) { s.setProgress(id, p) })
@@ -128,23 +148,35 @@ func (s *Service) Run(mediaID int64, kind string, work func(ctx context.Context,
 	return id, nil
 }
 
-func (s *Service) start(mediaID int64, kind string) (int64, error) {
-	db, err := s.store()
-	if err != nil {
-		return 0, err
-	}
+func start(db *sql.DB, mediaID int64, kind string) (Job, error) {
 	at := now()
 	res, err := db.Exec(`INSERT INTO job (media_id, kind, state, progress, error, created_at, updated_at)
 		VALUES (?, ?, ?, 0, '', ?, ?)`, mediaID, kind, StateRunning, at, at)
 	if err != nil {
-		return 0, err
+		return Job{}, err
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
-		return 0, err
+		return Job{}, err
 	}
-	Changed.Broadcast(Job{ID: id, MediaID: mediaID, Kind: kind, State: StateRunning, CreatedAt: at, UpdatedAt: at})
-	return id, nil
+	return Job{ID: id, MediaID: mediaID, Kind: kind, State: StateRunning, CreatedAt: at, UpdatedAt: at}, nil
+}
+
+// Close rejects new work, cancels running jobs, and waits for them to unwind.
+func (s *Service) Close() {
+	s.mu.Lock()
+	s.closed = true
+	if s.stopRoot != nil {
+		s.stopRoot()
+	}
+	pending := make([]chan struct{}, 0, len(s.done))
+	for _, done := range s.done {
+		pending = append(pending, done)
+	}
+	s.mu.Unlock()
+	for _, done := range pending {
+		<-done
+	}
 }
 
 // setProgress records how far a job has come, in steps big enough to be

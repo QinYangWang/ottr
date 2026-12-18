@@ -81,7 +81,7 @@ func (a *App) startAudioOnlyRecording() {
 		SkipLive:     a.liveOff,
 		Levels:       a.recordingLevels(),
 	}
-	go func() {
+	a.runRecordingWork(func() {
 		err := a.Rec.Start(cfg)
 		a.update(func() {
 			a.busy = false
@@ -101,7 +101,7 @@ func (a *App) startAudioOnlyRecording() {
 			a.resetLiveTranslation()
 			a.err = ""
 		})
-	}()
+	})
 }
 
 // audioNotesPage is the split-pane audio-only recording & live transcription

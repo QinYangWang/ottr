@@ -1110,7 +1110,7 @@ func (a *App) startRecording() {
 		SkipLive: !a.captionsOpen || a.liveOff,
 		Levels:   a.recordingLevels(),
 	}
-	go func() {
+	a.runRecordingWork(func() {
 		err := a.Rec.Start(cfg)
 		a.update(func() {
 			a.busy = false
@@ -1130,7 +1130,34 @@ func (a *App) startRecording() {
 			a.startLiveOCR()
 			a.err = ""
 		})
+	})
+}
+
+func (a *App) runRecordingWork(work func()) {
+	done := make(chan struct{})
+	a.recordingWork = done
+	go func() {
+		defer close(done)
+		work()
 	}()
+}
+
+func (a *App) closeMainWindow() {
+	a.leaveVoiceMode()
+	a.stopVoiceTest()
+	a.stopSubtitles()
+	a.stopLiveOCR()
+	a.stopAudioMonitors()
+	if a.recordingWork != nil {
+		<-a.recordingWork
+	}
+	if a.Rec != nil && a.Rec.State().Recording {
+		if _, err := a.Rec.Stop(); err != nil {
+			a.logEvent("error", err.Error())
+		}
+	}
+	a.recording, a.audioRecording = false, false
+	a.takeRecordingLiveLines()
 }
 
 // stopRecording ends the recording; discard deletes the file it made.
@@ -1140,18 +1167,17 @@ func (a *App) stopRecording(discard bool) {
 	}
 	a.stopLiveOCR()
 	a.busy = true
-	go func() {
+	a.runRecordingWork(func() {
 		m, err := a.Rec.Stop()
 		a.update(func() {
 			a.busy = false
-			lines := a.correctedLiveLines(a.late)
-			a.recording, a.audioRecording, a.late, a.preview = false, false, nil, nil
-			a.clearLiveReveals()
+			lines := a.takeRecordingLiveLines()
+			a.recording, a.audioRecording, a.preview = false, false, nil
 			a.previewImg, a.previewW, a.previewH = nil, 0, 0
 			a.closeLivePopout(true)
 			a.stopAudioMonitors() // the monitors take the histories back
 			if a.Trans != nil && !a.subtitling {
-				go a.Trans.Close()
+				go a.Trans.StopLocalWorker()
 			}
 			if err != nil {
 				a.setError(err)
@@ -1172,7 +1198,7 @@ func (a *App) stopRecording(discard bool) {
 			a.loadDetails() // the recording took room on the disk
 			a.showPreview() // back to showing the source, not the recording
 		})
-	}()
+	})
 }
 
 type importConfig struct {

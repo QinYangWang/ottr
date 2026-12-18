@@ -1,17 +1,19 @@
 package translate
 
 import (
-	"bytes"
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"ottr/internal/storage"
+	"ottr/internal/workerstderr"
 )
 
 // fakeLlamaRuntime returns a runtime whose llama-server is a sleeping process
@@ -22,9 +24,11 @@ func fakeLlamaRuntime(t *testing.T, starts *atomic.Int32, ready func(done <-chan
 	r := newLlamaRuntime()
 	r.command = func(string, ...string) *exec.Cmd {
 		starts.Add(1)
-		return exec.Command("sleep", "30")
+		cmd := exec.Command(os.Args[0], "-test.run=^TestLlamaWaitingWorker$")
+		cmd.Env = append(os.Environ(), "OTTR_TEST_LLAMA_WAIT=1")
+		return cmd
 	}
-	r.wait = func(_ string, done <-chan struct{}, _ *bytes.Buffer) error {
+	r.wait = func(_ string, done <-chan struct{}, _ *workerstderr.Tail) error {
 		if ready != nil {
 			return ready(done)
 		}
@@ -36,6 +40,91 @@ func fakeLlamaRuntime(t *testing.T, starts *atomic.Int32, ready func(done <-chan
 		}
 	}
 	return r
+}
+
+func TestLlamaWaitingWorker(t *testing.T) {
+	if os.Getenv("OTTR_TEST_LLAMA_WAIT") == "1" {
+		time.Sleep(30 * time.Second)
+	}
+}
+
+func TestLlamaRuntimeCloseReapsAndRejectsEnsure(t *testing.T) {
+	var starts atomic.Int32
+	waiting := make(chan struct{})
+	r := fakeLlamaRuntime(t, &starts, func(done <-chan struct{}) error {
+		close(waiting)
+		<-done
+		return errors.New("worker exited")
+	})
+	t.Cleanup(r.Close)
+	result := make(chan error, 1)
+	go func() {
+		_, err := r.Ensure(t.Context(), "llama-server", "first.gguf")
+		result <- err
+	}()
+	select {
+	case <-waiting:
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker did not start")
+	}
+	r.mu.Lock()
+	run := r.run
+	r.mu.Unlock()
+	r.Close()
+	select {
+	case <-run.done:
+		if run.cmd.ProcessState == nil {
+			t.Fatal("worker exited without Wait completing")
+		}
+	default:
+		t.Fatal("Close returned before Wait completed")
+	}
+	if err := <-result; !errors.Is(err, errLlamaClosed) {
+		t.Fatalf("in-flight Ensure = %v, want %v", err, errLlamaClosed)
+	}
+	r.Stop()
+	for _, model := range []string{"first.gguf", "another.gguf"} {
+		if _, err := r.Ensure(t.Context(), "llama-server", model); !errors.Is(err, errLlamaClosed) {
+			t.Fatalf("late Ensure = %v, want %v", err, errLlamaClosed)
+		}
+	}
+	if got := starts.Load(); got != 1 {
+		t.Fatalf("launched %d workers, want 1", got)
+	}
+}
+
+func TestLlamaRuntimeStderrTail(t *testing.T) {
+	const marker = "model failed to load"
+	r := newLlamaRuntime()
+	r.command = func(string, ...string) *exec.Cmd {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestLlamaStderrWorker$")
+		cmd.Env = append(os.Environ(), "OTTR_TEST_LLAMA_STDERR=1")
+		return cmd
+	}
+	r.wait = func(url string, done <-chan struct{}, stderr *workerstderr.Tail) error {
+		<-done
+		tail := stderr.String()
+		if len(tail) != workerstderr.Capacity || tail[len(tail)-len(marker)-1:] != marker+"\n" {
+			return errors.New("missing bounded stderr tail")
+		}
+		return waitLlamaHealth(t.Context(), url, done, stderr)
+	}
+	defer r.Close()
+	if _, err := r.Ensure(t.Context(), "llama-server", "model.gguf"); err == nil || !strings.HasSuffix(err.Error(), marker) {
+		t.Fatalf("Ensure error = %v; want trailing worker diagnostic", err)
+	}
+}
+
+func TestLlamaStderrWorker(t *testing.T) {
+	if os.Getenv("OTTR_TEST_LLAMA_STDERR") != "1" {
+		return
+	}
+	chunk := strings.Repeat("x", 32<<10)
+	for range 96 {
+		_, _ = os.Stderr.WriteString(chunk)
+	}
+	_, _ = os.Stderr.WriteString("\nmodel failed to load\n")
+	os.Exit(1)
 }
 
 // The local translation model is only kept warm while lines keep coming: five

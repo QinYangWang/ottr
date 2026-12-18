@@ -183,6 +183,23 @@ func (a *App) clearLiveReveals() {
 	a.liveReveals, a.liveTransReveals = nil, nil
 }
 
+func (a *App) forgetLiveUtterance(id int64) {
+	delete(a.liveReveals, id)
+	delete(a.liveTransReveals, id)
+	delete(a.liveTrans, id)
+	delete(a.liveTransBusy, id)
+	delete(a.liveTransFailed, id)
+	delete(a.liveTransDraftAt, id)
+}
+
+func (a *App) takeRecordingLiveLines() []liveLine {
+	lines := a.correctedLiveLines(a.late)
+	a.late = nil
+	a.clearLiveReveals()
+	a.resetLiveTranslation()
+	return lines
+}
+
 // liveFollowSig is what changes the height of the live captions while no line
 // is added: the revealed text of the open line and its arriving translation.
 func (a *App) liveFollowSig() string {
@@ -671,11 +688,11 @@ func (a *App) dispatchLiveBatch(
 		defer cancel()
 		out, err := send(ctx, texts, source, lang, screenText)
 		a.update(func() {
-			for _, item := range batch {
-				delete(a.liveTransBusy, item.utterance)
-			}
 			if gen != a.liveTransGen {
 				return
+			}
+			for _, item := range batch {
+				delete(a.liveTransBusy, item.utterance)
 			}
 			if a.liveTransInFlight > 0 {
 				a.liveTransInFlight--

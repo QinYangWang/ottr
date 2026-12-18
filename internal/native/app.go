@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -192,6 +193,7 @@ type App struct {
 	speakerWave     audioMonitor
 	micWave         audioMonitor
 	busy            bool
+	recordingWork   <-chan struct{}
 	previewErr      string
 
 	// What importing does beyond probing: transcription always, translation
@@ -493,10 +495,7 @@ func (a *App) Begin(win *mygo.Window) {
 		win.OnHide(pause)
 		win.OnShow(resume)
 		win.OnFocus(resume)
-		win.OnClosed(func() {
-			a.leaveVoiceMode()
-			a.stopVoiceTest()
-		})
+		win.OnClosed(a.closeMainWindow)
 	}
 	a.trLang = "en"
 	if a.Prefs != nil {
@@ -963,6 +962,14 @@ func (a *App) reviseLive(sub asr.LiveSubtitle) {
 		a.late[i].text, a.late[i].at, a.late[i].final = sub.Text, at, sub.Final
 	} else {
 		a.late = append(a.late, liveLine{at: at, utterance: sub.Utterance, text: sub.Text, final: sub.Final})
+		if a.subtitling && !a.recording {
+			if excess := len(a.late) - liveRenderMax; excess > 0 {
+				for _, old := range a.late[:excess] {
+					a.forgetLiveUtterance(old.utterance)
+				}
+				a.late = slices.Delete(a.late, 0, excess)
+			}
+		}
 		changed = true
 	}
 	if changed && a.liveTranslate {

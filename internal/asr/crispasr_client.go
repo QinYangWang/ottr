@@ -24,6 +24,7 @@ import (
 	"unicode"
 
 	"ottr/internal/models"
+	"ottr/internal/workerstderr"
 )
 
 // CrispTTSServer owns a single, lazily started local speech server.
@@ -485,8 +486,9 @@ func transcribeCrispASR(ctx context.Context, binPath, vadPath string, mdl models
 	args = append(args, "-np", "-sp", "-ojf", "-of", outBase, "-f", wavPath)
 
 	cmd := exec.CommandContext(ctx, binPath, args...)
-	var stderr bytes.Buffer
+	var stderr workerstderr.Tail
 	cmd.Stderr = &stderr
+	cmd.WaitDelay = 2 * time.Second
 	configureWorkerCmd(cmd)
 	if err := cmd.Start(); err != nil {
 		if ctx.Err() != nil {
@@ -803,8 +805,10 @@ func startCrispASRStream(binPath, vadPath string, mdl models.ASRModel, lang stri
 	}
 	tuning = tuning.Normalized()
 	args := crispASRStreamArgsWithTuning(mdl, lang, vadPath, tuning)
+	return startCrispASRStreamCommand(exec.Command(binPath, args...), rate, channels, tuning, emit, onPID)
+}
 
-	cmd := exec.Command(binPath, args...)
+func startCrispASRStreamCommand(cmd *exec.Cmd, rate, channels int, tuning Tuning, emit func(LiveSubtitle), onPID func(int) func()) (*crispasrLiveSink, error) {
 	configureWorkerCmd(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -814,8 +818,9 @@ func startCrispASRStream(binPath, vadPath string, mdl models.ASRModel, lang stri
 	if err != nil {
 		return nil, fmt.Errorf("crispasr stream stdout: %w", err)
 	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	stderr := &workerstderr.Tail{}
+	cmd.Stderr = stderr
+	cmd.WaitDelay = 2 * time.Second
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("crispasr stream start: %w", err)
 	}
@@ -833,7 +838,7 @@ func startCrispASRStream(binPath, vadPath string, mdl models.ASRModel, lang stri
 		queue:              make(chan []byte, 64),
 		done:               make(chan struct{}),
 		readEnd:            make(chan struct{}),
-		stderr:             &stderr,
+		stderr:             stderr,
 	}
 	go sink.writeLoop()
 	go sink.readLoop(stdout)
@@ -844,6 +849,7 @@ func startCrispASRStream(binPath, vadPath string, mdl models.ASRModel, lang stri
 			}
 			close(sink.done)
 		}()
+		<-sink.readEnd
 		_ = cmd.Wait()
 	}()
 	return sink, nil
@@ -858,7 +864,7 @@ type crispasrLiveSink struct {
 	queue              chan []byte
 	done               chan struct{}
 	readEnd            chan struct{}
-	stderr             *bytes.Buffer
+	stderr             *workerstderr.Tail
 
 	writeMu sync.Mutex
 	mu      sync.Mutex
@@ -921,7 +927,17 @@ func (s *crispasrLiveSink) push(b []byte) {
 
 func (s *crispasrLiveSink) writeLoop() {
 	defer s.stdin.Close()
-	for b := range s.queue {
+	for {
+		var b []byte
+		select {
+		case <-s.done:
+			return
+		case packet, ok := <-s.queue:
+			if !ok {
+				return
+			}
+			b = packet
+		}
 		s.mu.Lock()
 		s.queued -= int64(len(b)) / 32
 		s.mu.Unlock()
@@ -940,13 +956,17 @@ func (s *crispasrLiveSink) readLoop(stdout io.Reader) {
 			s.emit(sub)
 		}
 	}
+	// Scanner may stop on an oversized line before the child closes stdout.
+	if sc.Err() != nil {
+		_, _ = io.Copy(io.Discard, stdout)
+	}
 }
 
 func (s *crispasrLiveSink) Close() error {
 	s.writeMu.Lock()
 	if s.closed {
 		s.writeMu.Unlock()
-		<-s.readEnd
+		<-s.done
 		return nil
 	}
 	if flush := s.conv.Flush(); len(flush) > 0 {
@@ -966,12 +986,8 @@ func (s *crispasrLiveSink) Close() error {
 		if s.cmd.Process != nil {
 			_ = s.cmd.Process.Kill()
 		}
-		select {
-		case <-s.done:
-		case <-time.After(2 * time.Second):
-		}
 	}
-	<-s.readEnd
+	<-s.done
 	return nil
 }
 
