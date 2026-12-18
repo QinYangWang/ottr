@@ -55,6 +55,7 @@ func newTestAppDB(t testing.TB) (*App, int64, *sql.DB) {
 	mm.Open(db)
 	asrSvc := asr.NewService(lib, mm, js)
 	trSvc, sumSvc := translate.NewService(lib, asrSvc, js), summary.NewService(lib, asrSvc, js)
+	sumSvc.SetLocalEndpoint(trSvc.LocalSummaryEndpoint)
 	asrSvc.Open(db)
 	trSvc.Open(db)
 	sumSvc.Open(db)

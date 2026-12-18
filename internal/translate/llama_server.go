@@ -49,6 +49,7 @@ type llamaRun struct {
 	ready     chan struct{} // closed once the startup result (startErr) is known
 	startErr  error
 	pid       int
+	active    int // summary/translation requests holding the model open
 	modelPath string
 	baseURL   string
 	healthURL string
@@ -114,6 +115,38 @@ func (r *llamaRuntime) Ensure(ctx context.Context, binPath, modelPath string) (s
 	return awaitLlamaRun(ctx, run)
 }
 
+// Acquire starts or shares llama-server for modelPath and pins it while the
+// returned release is not called, so an idle timeout cannot stop a long request
+// (such as a local summary) before it finishes.
+func (r *llamaRuntime) Acquire(ctx context.Context, binPath, modelPath string) (string, func(), error) {
+	baseURL, err := r.Ensure(ctx, binPath, modelPath)
+	if err != nil {
+		return "", nil, err
+	}
+	r.mu.Lock()
+	run := r.run
+	if run == nil || !run.alive() || run.modelPath != modelPath {
+		r.mu.Unlock()
+		return baseURL, func() {}, nil
+	}
+	run.active++
+	r.mu.Unlock()
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			r.mu.Lock()
+			if run.active > 0 {
+				run.active--
+			}
+			if run.active == 0 && r.run == run {
+				r.resetIdleLocked(run)
+			}
+			r.mu.Unlock()
+		})
+	}
+	return baseURL, release, nil
+}
+
 // awaitLlamaRun waits for the run's health check, or for ctx to end.
 func awaitLlamaRun(ctx context.Context, run *llamaRun) (string, error) {
 	select {
@@ -138,7 +171,7 @@ func (r *llamaRuntime) startLocked(binPath, modelPath string) (*llamaRun, error)
 		"-m", modelPath,
 		"--host", "127.0.0.1",
 		"--port", strconv.Itoa(port),
-		"-c", "4096",
+		"-c", "16384",
 		"-np", "2",
 		"-t", strconv.Itoa(llamaThreads()),
 		"-ngl", "auto",
@@ -252,7 +285,7 @@ func (r *llamaRuntime) resetIdleLocked(run *llamaRun) {
 	}
 	run.idleTimer = time.AfterFunc(r.idleTimeout, func() {
 		r.mu.Lock()
-		if r.run == run {
+		if r.run == run && run.active == 0 {
 			r.stopLocked()
 		}
 		r.mu.Unlock()

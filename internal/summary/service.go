@@ -31,6 +31,22 @@ type Service struct {
 	jobs     *jobs.Service
 	settings Settings
 	ai       *providers.Store // the AI providers, opened with the database
+	local    func(context.Context) (baseURL, model string, release func(), err error)
+}
+
+// ProviderLocal is the Provider value that writes summaries with the local
+// Qwen LLM through llama-server. It is not an AI provider ID.
+const ProviderLocal = "local"
+
+// ErrNoLocal is a local summary requested with no local Qwen model installed.
+var ErrNoLocal = errors.New("no local Qwen model installed; download one in Settings › Translation & summary")
+
+// SetLocalEndpoint tells summaries how to reach the local Qwen llama-server.
+// The function returns the OpenAI-compatible base URL and model name.
+func (s *Service) SetLocalEndpoint(fn func(context.Context) (baseURL, model string, release func(), err error)) {
+	s.mu.Lock()
+	s.local = fn
+	s.mu.Unlock()
 }
 
 func NewService(lib *library.Service, asrSvc *asr.Service, js *jobs.Service) *Service {
@@ -147,11 +163,13 @@ func (s *Service) SaveSettings(cfg Settings) error {
 // ErrNoProvider is a summary asked for with no AI provider to write it.
 var ErrNoProvider = errors.New("no AI provider is chosen for summaries; choose one in Settings › Translation")
 
-// UseProvider writes summaries with an AI provider from now on, or, for "",
-// with none.
+// UseProvider writes summaries with an AI provider or the local Qwen model
+// from now on, or, for "", with none.
 func (s *Service) UseProvider(id string) (Settings, error) {
-	if _, ok := s.AI().Find(id); !ok && id != "" {
-		return Settings{}, fmt.Errorf("no AI provider %q", id)
+	if id != "" && id != ProviderLocal {
+		if _, ok := s.AI().Find(id); !ok {
+			return Settings{}, fmt.Errorf("no AI provider %q", id)
+		}
 	}
 	cfg := s.GetSettings()
 	cfg.Provider = id
@@ -179,13 +197,27 @@ func (s *Service) InUse() (providers.AI, bool) {
 	return s.AI().Find(s.GetSettings().Provider)
 }
 
-// endpoint is the AI provider in use, as a summary's requests need it.
-func (s *Service) endpoint() (Endpoint, error) {
+// endpoint is the AI provider or local Qwen model in use, as a summary's
+// requests need it.
+func (s *Service) endpoint(ctx context.Context) (Endpoint, error) {
+	cfg := s.GetSettings()
+	if cfg.Provider == ProviderLocal {
+		s.mu.Lock()
+		local := s.local
+		s.mu.Unlock()
+		if local == nil {
+			return Endpoint{}, ErrNoLocal
+		}
+		baseURL, model, release, err := local(ctx)
+		if err != nil {
+			return Endpoint{}, err
+		}
+		return Endpoint{BaseURL: baseURL, Model: model, Prompt: cfg.Prompt, Language: cfg.Language, Thinking: providers.ThinkingOff, release: release}, nil
+	}
 	p, ok := s.InUse()
 	if !ok {
 		return Endpoint{}, ErrNoProvider
 	}
-	cfg := s.GetSettings()
 	return Endpoint{BaseURL: p.BaseURL, APIKey: p.APIKey, Model: p.Model, Prompt: cfg.Prompt, Language: cfg.Language, Thinking: p.Thinking, Headers: p.Headers}, nil
 }
 
@@ -246,9 +278,12 @@ func (s *Service) generate(ctx context.Context, mediaID int64, progress func(flo
 		return Summary{}, errors.New("no transcript found; please transcribe the media first")
 	}
 
-	cfg, err := s.endpoint()
+	cfg, err := s.endpoint(ctx)
 	if err != nil {
 		return Summary{}, err
+	}
+	if cfg.release != nil {
+		defer cfg.release()
 	}
 
 	db, err := s.store()

@@ -95,8 +95,8 @@ Download the latest installer from [GitHub Releases](https://github.com/QinYangW
 
 ## Privacy
 
-- **Local-first by default**: Recordings, audio files, transcripts, and SQLite databases stay on your machine. Local translation uses Qwen3.5 / Qwen3 via `llama-server`; on-device OCR (macOS Vision / Windows OCR) reads screen text locally and never uploads screenshots.
-- **Offline or cloud, your choice**: Local ASR, local Qwen translation, and OCR keep audio and recognized text on-device. Enabling OCR shows a privacy warning first; only when you configure a cloud AI provider is transcript text (and, if OCR context is enabled, recognized screen text) sent to that service.
+- **Local-first by default**: Recordings, audio files, transcripts, and SQLite databases stay on your machine. Local translation and summaries use Qwen3.5 / Qwen3 via `llama-server`; on-device OCR (macOS Vision / Windows OCR) reads screen text locally and never uploads screenshots.
+- **Offline or cloud, your choice**: Local ASR, local Qwen translation/proofreading/summaries, and OCR keep audio and recognized text on-device. Enabling OCR shows a privacy warning first; only when you configure a cloud AI provider is transcript text (and, if OCR context is enabled, recognized screen text) sent to that service.
 - **No telemetry**: Ottr does not include analytics or tracking SDKs.
 
 ## Development

@@ -9,6 +9,7 @@ import (
 
 	"ottr/internal/capture"
 	"ottr/internal/native/kit"
+	"ottr/internal/summary"
 )
 
 // audioKeyNote is a timestamped key point jotted by the user during an
@@ -113,6 +114,9 @@ func (a *App) audioNotesPage(t *ui.Theme) {
 	}
 	if a.Trans != nil && !a.loadedTrans {
 		a.loadTransSettings()
+	}
+	if a.Trans != nil && !a.localTransLoaded {
+		a.loadLocalTransModels()
 	}
 
 	winW, _ := winSize()
@@ -288,7 +292,7 @@ func (a *App) audioSourceChip(t *ui.Theme, locked bool) {
 	}
 	kit.Select(t, &mode, opts, kit.SelectStyle{
 		Name:   a.tr("Audio source"),
-		Width:  148,
+		Width:  210,
 		Icon:   iconMic,
 		Bare:   true,
 		Shrink: true,
@@ -384,13 +388,37 @@ func (a *App) audioNotesRight(t *ui.Theme) {
 						a.audioBenefitRow(t, a.tr("Audio is saved cleanly to your Library when stopped"))
 						a.audioBenefitRow(t, a.tr("Generate a full AI summary anytime from the saved note"))
 					})
-					if len(a.aiList) == 0 {
+					if !a.summaryReady() {
 						ui.Box().Style(s.Height(4))
-						kit.Button(t, kit.Primary, nil, a.tr("Connect an AI provider"), false).OnClick(func() {
-							defer kit.Changed()
+						switch {
+						case a.sumCfg.Provider == summary.ProviderLocal:
+							kit.Button(t, kit.Primary, nil, a.tr("Download a local Qwen model"), false).OnClick(func() {
+								defer kit.Changed()
 
-							a.openCustomForm()
-						})
+								a.settingsTab = tabTranslate
+								a.openSettings()
+							})
+						case len(a.aiList) == 0:
+							if _, ok := a.activeLocalLLM(); ok {
+								kit.Button(t, kit.Primary, nil, a.tr("Use local Qwen for summaries"), false).OnClick(func() {
+									defer kit.Changed()
+
+									a.useSummaryProvider(summary.ProviderLocal)
+								})
+							} else {
+								kit.Button(t, kit.Primary, nil, a.tr("Connect an AI provider"), false).OnClick(func() {
+									defer kit.Changed()
+
+									a.openCustomForm()
+								})
+								kit.Button(t, kit.Secondary, nil, a.tr("Download a local Qwen model"), false).OnClick(func() {
+									defer kit.Changed()
+
+									a.settingsTab = tabTranslate
+									a.openSettings()
+								})
+							}
+						}
 					}
 				})
 				return

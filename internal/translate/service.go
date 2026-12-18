@@ -118,6 +118,56 @@ func (s *Service) ActiveLocalModel() (LocalModelOffer, bool) {
 	return LocalModelOffer{}, false
 }
 
+// ActiveLocalLLM returns the selected installed local Qwen LLM, or the first
+// installed local Qwen LLM when none was explicitly chosen. Dedicated
+// translation-only models are never returned: they cannot write summaries.
+func (s *Service) ActiveLocalLLM() (LocalModelOffer, bool) {
+	cfg := s.GetSettings()
+	offers := s.LocalModels()
+	if cfg.LocalModel != "" {
+		for _, o := range offers {
+			if o.Installed && o.LLM && o.ID == cfg.LocalModel {
+				return o, true
+			}
+		}
+	}
+	for _, o := range offers {
+		if o.Installed && o.LLM {
+			return o, true
+		}
+	}
+	return LocalModelOffer{}, false
+}
+
+// LocalSummaryEndpoint ensures llama-server is running with the active local
+// Qwen LLM and returns its OpenAI-compatible base URL and model name. Summaries
+// call this only when their provider is summary.ProviderLocal.
+func (s *Service) LocalSummaryEndpoint(ctx context.Context) (string, string, func(), error) {
+	if s.llama == nil {
+		return "", "", nil, errors.New("local llama-server is unavailable")
+	}
+	offer, ok := s.ActiveLocalLLM()
+	if !ok {
+		return "", "", nil, errors.New("no local Qwen model installed; download one in Settings › Translation & summary")
+	}
+	s.mu.Lock()
+	binDir := s.binDir
+	s.mu.Unlock()
+	binPath := FindLlamaServer(binDir)
+	if binPath == "" {
+		var err error
+		binPath, err = EnsureLlamaServer(ctx, binDir, nil)
+		if err != nil {
+			return "", "", nil, err
+		}
+	}
+	baseURL, release, err := s.llama.Acquire(ctx, binPath, offer.Path)
+	if err != nil {
+		return "", "", nil, err
+	}
+	return baseURL, offer.Name, release, nil
+}
+
 // DownloadLocalModel downloads llama-server (if missing) and the chosen local
 // GGUF translation model.
 func (s *Service) DownloadLocalModel(ctx context.Context, modelID string, progress func(float64)) error {

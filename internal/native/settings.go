@@ -603,11 +603,12 @@ func (a *App) providerSettings(t *ui.Theme) {
 		})
 	}
 	section("Translation", func() { a.translatorList(t) })
-	section("Local Qwen models (llama-server)", func() { a.localTranslationModels(t) })
+	section("Local AI models (Qwen)", func() { a.localAIModels(t) })
+	section("Pure translation models (local)", func() { a.localTranslationModels(t) })
 	section("AI providers", func() { a.aiProviderCards(t) })
 	section("Summaries", func() {
 		kit.Group(t, func() {
-			kit.GroupRow(t, true, a.tr("Summarize with"), a.tr("Summaries are written by one of the AI providers."),
+			kit.GroupRow(t, true, a.tr("Summarize with"), a.tr("Summaries run with an AI provider or a local Qwen model."),
 				func() { a.summaryProviderSelect(t) })
 			kit.GroupRow(t, false, a.tr("Summary language"), a.tr("Source language follows the transcript's language."),
 				func() { a.summaryLanguageSelect(t) })
@@ -630,22 +631,27 @@ func (a *App) providerSettings(t *ui.Theme) {
 			screenOCR := a.transCfg.ScreenOCR || a.ocrWarn
 			kit.GroupRow(t, false, a.tr("Use on-screen OCR context"),
 				a.tr("Recognize text visible on screen locally and send it to AI providers and local Qwen as context. A warning asks before OCR starts; with a cloud AI provider that text leaves this computer."), func() {
-					kit.Switch(t, &screenOCR, a.tr("Use on-screen OCR context"))
+					// This switch opens a confirmation instead of writing
+					// a bound value back through kit.Switch's pending
+					// report: that extra remake made a switch click followed
+					// by Cancel look like a rebuilding loop to the UI.
+					sw := kit.SwitchOf(t, ui.NewSignal(screenOCR), a.tr("Use on-screen OCR context"))
+					sw.OnClick(func() {
+						if a.transCfg.ScreenOCR || a.ocrWarn {
+							a.setScreenOCR(false)
+						} else {
+							a.ocrWarn = true
+						}
+						kit.Changed()
+					})
 				})
-			if screenOCR != a.transCfg.ScreenOCR {
-				if screenOCR {
-					a.ocrWarn = true
-				} else {
-					a.setScreenOCR(false)
-				}
-			}
 		})
 	})
 	editing := false // a prompt's box has the focus
 	section("AI prompts", func() {
 		kit.Group(t, func() {
 			kit.GroupRow(t, true, a.tr("Prompt templates"),
-				a.tr("Only AI providers take them: Index-Translate translates without a prompt."), func() {
+				a.tr("Cloud AI providers and local Qwen models use them; Index-Translate and pure translation models translate without a prompt."), func() {
 					label := a.tr("Edit")
 					if a.promptsOpen {
 						label = a.tr("Done")
@@ -873,34 +879,75 @@ func (a *App) activeLocalTransModel() (translate.LocalModelOffer, bool) {
 	return translate.LocalModelOffer{}, false
 }
 
+// activeLocalLLM is the installed local Qwen LLM summaries use: the one chosen
+// for translation when it is a Qwen LLM, else the first installed Qwen LLM.
+// Pure translation models are never returned.
+func (a *App) activeLocalLLM() (translate.LocalModelOffer, bool) {
+	if !a.localTransLoaded && a.Trans != nil {
+		a.loadLocalTransModels()
+	}
+	if a.transCfg.LocalModel != "" {
+		for _, o := range a.localTransModels {
+			if o.Installed && o.LLM && o.ID == a.transCfg.LocalModel {
+				return o, true
+			}
+		}
+	}
+	for _, o := range a.localTransModels {
+		if o.Installed && o.LLM {
+			return o, true
+		}
+	}
+	return translate.LocalModelOffer{}, false
+}
+
+func (a *App) localAIModels(t *ui.Theme) {
+	a.localModels(t, true, false)
+}
+
 func (a *App) localTranslationModels(t *ui.Theme) {
+	a.localModels(t, false, true)
+}
+
+// localModels lists local models of one kind: the Qwen AI models that also
+// proofread and summarize, or the pure translation models for existing
+// customers. They stay separate so it is clear which can summarize.
+func (a *App) localModels(t *ui.Theme, llm, footer bool) {
 	p := pal(t)
 	if !a.localTransLoaded {
 		a.loadLocalTransModels()
 	}
 	active, hasActive := a.activeLocalTransModel()
+	var offers []translate.LocalModelOffer
+	for _, offer := range a.localTransModels {
+		if offer.LLM == llm {
+			offers = append(offers, offer)
+		}
+	}
 	kit.Group(t, func() {
-		for i, offer := range a.localTransModels {
+		for i, offer := range offers {
 			a.localTransModelRow(t, offer, i == 0, hasActive && active.ID == offer.ID && a.translatorInUse() == translate.ProviderLocal)
 		}
-		if dir := a.Trans.ModelsDir(); dir != "" {
-			ui.Row().Style(s.Width(s.Fill), s.Padding(10, 16), s.Gap(10), s.Align(s.Center), s.Background(p.Grouped), s.BorderColor(p.Separator), s.BorderWidth(1, 0, 0, 0)).Children(func() {
-				ui.Icon(iconFolderOpen).Style(s.FontSize(16), s.TextColor(p.Label2))
-				mono(ui.Text(displayPath(dir))).Style(s.FontSize(12), s.TextColor(p.Label2), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).
-					Tooltip(dir)
-				kit.Button(t, kit.Ghost, nil, a.tr("Open folder"), false).
-					Tooltip(a.tr("Open the folder local Qwen models are stored in")).OnClick(func() {
-					defer kit.Changed()
+		if footer {
+			if dir := a.Trans.ModelsDir(); dir != "" {
+				ui.Row().Style(s.Width(s.Fill), s.Padding(10, 16), s.Gap(10), s.Align(s.Center), s.Background(p.Grouped), s.BorderColor(p.Separator), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+					ui.Icon(iconFolderOpen).Style(s.FontSize(16), s.TextColor(p.Label2))
+					mono(ui.Text(displayPath(dir))).Style(s.FontSize(12), s.TextColor(p.Label2), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).
+						Tooltip(dir)
+					kit.Button(t, kit.Ghost, nil, a.tr("Open folder"), false).
+						Tooltip(a.tr("Open the folder local models are stored in")).OnClick(func() {
+						defer kit.Changed()
 
-					mygo.Shell.OpenPath(dir)
-				})
-				kit.Button(t, kit.Secondary, iconRefresh, a.tr("Rescan"), false).
-					Tooltip(a.tr("Look for models again")).OnClick(func() {
-					defer kit.Changed()
+						mygo.Shell.OpenPath(dir)
+					})
+					kit.Button(t, kit.Secondary, iconRefresh, a.tr("Rescan"), false).
+						Tooltip(a.tr("Look for models again")).OnClick(func() {
+						defer kit.Changed()
 
-					a.loadLocalTransModels()
+						a.loadLocalTransModels()
+					})
 				})
-			})
+			}
 		}
 	})
 }
@@ -999,6 +1046,7 @@ func (a *App) downloadLocalTransModel(offer translate.LocalModelOffer) {
 				a.logEvent("error", fmt.Sprintf("local translate model %s: %v", id, err))
 			} else if cfg.Provider != "" {
 				a.transCfg = cfg
+				a.maybeUseLocalSummary(offer)
 			}
 			a.localTransLoaded = false
 			a.loadLocalTransModels()
@@ -1021,11 +1069,26 @@ func (a *App) useLocalTransModel(offer translate.LocalModelOffer) {
 				return
 			}
 			a.transCfg = cfg
+			a.maybeUseLocalSummary(offer)
 			if a.liveTranslate {
 				a.restartLiveTranslation()
 			}
 		})
 	}()
+}
+
+// maybeUseLocalSummary makes a freshly chosen local Qwen LLM the summarizer
+// when no summary provider was chosen yet. A chosen cloud provider stays.
+func (a *App) maybeUseLocalSummary(offer translate.LocalModelOffer) {
+	if !offer.LLM || a.Sum == nil {
+		return
+	}
+	if a.sumCfg.Provider != "" {
+		return
+	}
+	if cfg, err := a.Sum.UseProvider(summary.ProviderLocal); err == nil {
+		a.sumCfg = cfg
+	}
 }
 
 func (a *App) deleteLocalTransModel(offer translate.LocalModelOffer) {
@@ -1044,6 +1107,13 @@ func (a *App) deleteLocalTransModel(offer translate.LocalModelOffer) {
 			a.transCfg = cfg
 			a.localTransLoaded = false
 			a.loadLocalTransModels()
+			if offer.LLM && a.sumCfg.Provider == summary.ProviderLocal {
+				if _, ok := a.activeLocalLLM(); !ok {
+					if scfg, err := a.Sum.UseProvider(""); err == nil {
+						a.sumCfg = scfg
+					}
+				}
+			}
 		})
 	}()
 }
@@ -1260,21 +1330,35 @@ func (a *App) providerCard(t *ui.Theme, id, name, detail, warning string, connec
 	})
 }
 
-// summaryProviderSelect chooses the AI provider summaries are written with.
+// summaryProviderSelect chooses the AI provider or local Qwen model summaries
+// are written with.
 func (a *App) summaryProviderSelect(t *ui.Theme) {
-	if len(a.aiList) == 0 {
-		ui.Text(a.tr("Add an AI provider first")).Style(s.FontSize(13), s.TextColor(pal(t).Label3))
-		return
-	}
 	selected := ""
+	localLLM, hasLocal := a.activeLocalLLM()
 	options := []kit.SelectOption[string]{{Value: "", Label: a.tr("None")}}
+	localLabel := a.tr("Local Qwen model")
+	if hasLocal {
+		localLabel = a.trf("Local Qwen · %s", localLLM.Name)
+	}
+	options = append(options, kit.SelectOption[string]{Value: summary.ProviderLocal, Label: localLabel})
+	if a.sumCfg.Provider == summary.ProviderLocal {
+		selected = summary.ProviderLocal
+	}
 	for _, p := range a.aiList {
 		options = append(options, kit.SelectOption[string]{Value: p.ID, Label: p.Name})
 		if p.ID == a.sumCfg.Provider {
 			selected = p.ID
 		}
 	}
-	kit.Select(t, &selected, options, kit.SelectStyle{Name: a.tr("Summarize with"), Width: 200}, a.useSummaryProvider)
+	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+		kit.Select(t, &selected, options, kit.SelectStyle{Name: a.tr("Summarize with"), Width: 240}, a.useSummaryProvider)
+		switch {
+		case len(a.aiList) == 0 && !hasLocal:
+			ui.Text(a.tr("Add an AI provider or download a local Qwen model.")).Style(s.FontSize(12), s.TextColor(pal(t).Label3))
+		case a.sumCfg.Provider == summary.ProviderLocal && !hasLocal:
+			ui.Text(a.tr("Download a local Qwen model in Local AI models above to use it for summaries.")).Style(s.FontSize(12), s.TextColor(pal(t).Label3))
+		}
+	})
 }
 
 // summaryLanguageSelect chooses the target language summaries are written in,
@@ -1289,8 +1373,8 @@ func (a *App) summaryLanguageSelect(t *ui.Theme) {
 	kit.Select(t, &selected, options, kit.SelectStyle{Name: a.tr("Summary language"), Width: 200}, a.setSummaryLanguage)
 }
 
-// summaryProvider is the AI provider summaries are written with, and whether
-// there is one.
+// summaryProvider is the cloud AI provider summaries are written with, and
+// whether there is one.
 func (a *App) summaryProvider() (providers.AI, bool) {
 	for _, p := range a.aiList {
 		if p.ID == a.sumCfg.Provider && p.ID != "" {
@@ -1298,6 +1382,20 @@ func (a *App) summaryProvider() (providers.AI, bool) {
 		}
 	}
 	return providers.AI{}, false
+}
+
+// summaryReady says whether a summary provider is chosen and available: a
+// cloud AI provider, or an installed local Qwen LLM.
+func (a *App) summaryReady() bool {
+	if a.Sum == nil {
+		return false
+	}
+	if a.sumCfg.Provider == summary.ProviderLocal {
+		_, ok := a.activeLocalLLM()
+		return ok
+	}
+	_, ok := a.summaryProvider()
+	return ok
 }
 
 // aiProvider is the AI provider with the ID, and whether there is one.
