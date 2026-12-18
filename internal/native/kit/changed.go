@@ -1,6 +1,9 @@
 package kit
 
 import (
+	"path/filepath"
+	"runtime"
+	"strconv"
 	"sync"
 
 	s "github.com/egoist/mygo/style"
@@ -157,10 +160,21 @@ func ChangedIn(group any) {
 	})
 }
 
+var changeLogger func(string)
+
+// SetChangeLogger lets the app note which handler asked for a remake, for
+// the warning context in logs.
+func SetChangeLogger(fn func(string)) { changeLogger = fn }
+
 // Changed tells the windows of the app whose handler runs that what they
 // show changed: run it after changing the app's state in a handler.
 func Changed() {
 	if v, ok := roots.Load(ui.Current()); ok {
+		if changeLogger != nil {
+			if _, file, line, ok := runtime.Caller(1); ok {
+				changeLogger(filepath.Base(file) + ":" + strconv.Itoa(line))
+			}
+		}
 		ChangedIn(v.(*root).group)
 	}
 }

@@ -268,3 +268,26 @@ func TestOCRSwitchCancelDoesNotBounceRebuilds(t *testing.T) {
 		t.Errorf("switch + Cancel remade the whole view %d times in two frames; want one remake per action", runs)
 	}
 }
+
+// The warning context names the view and the clicked control, and recent
+// app updates with their call sites.
+func TestLogContextNamesViewAndControl(t *testing.T) {
+	a, _ := newTestApp(t)
+	tt := productionTester(a, WideWidth, WideHeight)
+	tt.Frame()
+	waitProductionText(t, a, tt, "Grid view")
+	if err := tt.Click("Grid view"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	ctx := a.LogContext()
+	if !strings.Contains(ctx, "view=library") {
+		t.Errorf("log context lacks view: %s", ctx)
+	}
+	if !strings.Contains(ctx, `last_control="Grid view"`) {
+		t.Errorf("log context lacks the clicked control: %s", ctx)
+	}
+	if !strings.Contains(ctx, "recent=[") || !strings.Contains(ctx, "control Grid view") {
+		t.Errorf("log context lacks recent actions: %s", ctx)
+	}
+}

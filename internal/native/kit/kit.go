@@ -20,6 +20,24 @@ var (
 	chevronIcon     = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M18 9s-4.419 6-6 6s-6-6-6-6"/></svg>`))
 )
 
+// inputLogger receives the label of a control pressed, for the app's log.
+var inputLogger func(string)
+
+// SetInputLogger lets the app record which labelled control a click hit.
+func SetInputLogger(fn func(string)) { inputLogger = fn }
+
+// TrackInput reports clicks on el to the input logger under label.
+func TrackInput(el ui.Element, label string) ui.Element {
+	if label == "" {
+		return el
+	}
+	return el.ObserveInput(func(ev ui.InputEvent) {
+		if ev.Kind == ui.InputPointerDown && inputLogger != nil {
+			inputLogger(label)
+		}
+	})
+}
+
 // ------------------------------------------------------------------ text
 
 // Mono sets text in Geist Mono with tabular figures: timecodes, durations,
@@ -150,7 +168,8 @@ func Button(t *ui.Theme, kind ButtonKind, icon *ui.SVG, label string, lg bool) u
 // sets its size and its colours; none sets its own radius, so their corners
 // agree.
 func ButtonShell(name string) ui.Element {
-	return ui.ButtonBase().Label(name).Tooltip(name).Style(s.Radius(RadiusButton), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer))
+	btn := ui.ButtonBase().Label(name).Tooltip(name).Style(s.Radius(RadiusButton), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer))
+	return TrackInput(btn, name)
 }
 
 // IconButton is a 32px icon-only button with an accessible name and tooltip.
@@ -290,7 +309,7 @@ func SwitchOf(t *ui.Theme, on *ui.Signal[bool], label string) ui.Element {
 		pos.Get()
 		sw.Repaint()
 	})
-	return sw
+	return TrackInput(sw, label)
 }
 
 // ToggleSwitch is a switch bound to a state the view owns rather than to a
@@ -305,7 +324,7 @@ func ToggleSwitch(t *ui.Theme, on bool, label string, onToggle func(bool)) ui.El
 		}
 		Changed()
 	})
-	return sw
+	return TrackInput(sw, label)
 }
 
 // Bound is a signal holding *v, which writes what it is set to back to *v
@@ -583,6 +602,7 @@ func Select[T comparable](t *ui.Theme, selected *T, options []SelectOption[T], s
 	// Every select has the hairline border. One with a Width fits its text up
 	// to it, so at the end of a row it grows to the left as its text does.
 	trigger := sel.Trigger.Label(style.Name).Tooltip(style.Name).Style(s.Height(ControlHeight), s.MinWidth(0), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Radius(RadiusControl), s.BorderWidth(1), s.BorderColor(p.Separator))
+	trigger = TrackInput(trigger, style.Name)
 	if style.Width > 0 {
 		trigger.Style(s.MaxWidth(style.Width))
 		if style.Shrink {

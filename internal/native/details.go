@@ -39,7 +39,7 @@ func (a *App) loadDetails() {
 		if mm != nil {
 			d.model = mm.CurrentName()
 		}
-		a.update(func() { a.details = d })
+		a.queueVisualUpdate(func() { a.details = d })
 	}()
 }
 

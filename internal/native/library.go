@@ -859,7 +859,7 @@ func (a *App) iconButton(t *ui.Theme, icon *ui.SVG, label string, onClick func()
 func (a *App) loadAudioDevices() {
 	go func() {
 		speakers, microphones, err := a.Rec.AudioDevices()
-		a.update(func() {
+		a.queueVisualUpdate(func() {
 			a.speakers, a.microphones = speakers, microphones
 			if len(speakers) > 0 {
 				a.speaker = speakers[0]
