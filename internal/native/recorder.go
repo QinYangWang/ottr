@@ -200,12 +200,18 @@ func (a *App) liveFollowSig() string {
 // newest text never sits below the fold until the next line makes the view
 // jump. A build whose content did not change leaves a scroll the user asked
 // for alone.
-func (a *App) liveFollow(live *ui.ScrollState) {
+func (a *App) liveFollow(live *ui.ScrollState, followDetached *bool) {
 	ui.Watch(live.Y, func(y, _ float32) {
 		maxY := live.MaxY()
+		if a.liveFollowWheel[live] {
+			if maxY > liveBottomEpsilon && y >= maxY-liveBottomEpsilon {
+				return // the upward wheel has not been presented yet
+			}
+			delete(a.liveFollowWheel, live)
+		}
 		detached := maxY > liveBottomEpsilon && y < maxY-liveBottomEpsilon
-		if detached != a.liveFollowDetached {
-			a.liveFollowDetached = detached
+		if detached != *followDetached {
+			*followDetached = detached
 			kit.Changed()
 		}
 	})
@@ -214,7 +220,7 @@ func (a *App) liveFollow(live *ui.ScrollState) {
 			a.liveFollowSigAt = map[*ui.ScrollState]string{}
 		}
 		a.liveFollowSigAt[live] = sig
-		if !a.liveFollowDetached {
+		if !*followDetached {
 			live.ScrollTo(0, math.MaxFloat32)
 		}
 	}
@@ -244,12 +250,33 @@ func (a *App) liveTranscript(t *ui.Theme) {
 // liveTranscriptLines renders the scrolling live captions and its Jump to
 // latest pill, shared by the embedded recording pane and the popped-out window.
 func (a *App) liveTranscriptLines(t *ui.Theme) {
+	a.liveTranscriptLinesFor(t, a.liveScroll(), &a.liveFollowDetached)
+}
+
+// liveTranscriptLinesFor renders one captions view. The recorder pane and its
+// pop-out must not share a ScrollState: their different heights would take
+// turns writing different bottoms into it, making both views twitch.
+func (a *App) liveTranscriptLinesFor(t *ui.Theme, live *ui.ScrollState, followDetached *bool) {
 	p := pal(t)
-	live := a.liveScroll()
-	a.liveFollow(live)
+	a.liveFollow(live, followDetached)
 
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.ScrollView().TrackScroll(a.liveScroll()).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.ScrollView().TrackScroll(live).OnScroll(func(ev ui.ScrollEvent) bool {
+			// A wheel/touchpad scroll reaches the view before ScrollState's next
+			// presented frame. Detach now, or a growing line pins it back to the
+			// bottom in that same frame and the two movements fight each other.
+			if ev.DY < 0 && ui.Untrack(live.MaxY) > liveBottomEpsilon {
+				if a.liveFollowWheel == nil {
+					a.liveFollowWheel = map[*ui.ScrollState]bool{}
+				}
+				a.liveFollowWheel[live] = true
+				if !*followDetached {
+					*followDetached = true
+					kit.Changed()
+				}
+			}
+			return false
+		}).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Padding(10, 16, 16, 16), s.Gap(14)).Children(func() {
 				shown := 0
 				first := max(len(a.late)-liveRenderMax, 0)
@@ -276,7 +303,7 @@ func (a *App) liveTranscriptLines(t *ui.Theme) {
 				}
 			})
 		})
-		if a.liveFollowDetached && ui.Untrack(live.MaxY) > 0 {
+		if *followDetached && ui.Untrack(live.MaxY) > 0 {
 			btn := ui.ButtonBase().Label(a.tr("Jump to latest")).
 				Style(s.Position(s.Absolute), s.Bottom(12), s.Right(14), s.Height(28), s.Padding(0, 10), s.Gap(5), s.Radius(9999), s.Align(s.Center), s.Background(p.Cell), s.BorderWidth(1), s.BorderColor(p.Separator2), s.Cursor(s.CursorPointer))
 			btn.Style(s.Hover(s.Background(p.Hover)))
@@ -288,7 +315,8 @@ func (a *App) liveTranscriptLines(t *ui.Theme) {
 			btn.OnClick(func() {
 				defer kit.Changed()
 
-				a.liveFollowDetached = false
+				*followDetached = false
+				delete(a.liveFollowWheel, live)
 				live.ScrollTo(0, math.MaxFloat32)
 			})
 		}
@@ -829,3 +857,6 @@ func (a *App) liveTargetMenu(t *ui.Theme) {
 
 // liveScroll is where the live captions are scrolled to.
 func (a *App) liveScroll() *ui.ScrollState { return kit.ScrollFor(a, "live") }
+
+// livePopoutScroll is independent of the recorder pane's scroll position.
+func (a *App) livePopoutScroll() *ui.ScrollState { return kit.ScrollFor(a, "live-popout") }

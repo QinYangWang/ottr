@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"ottr/internal/providers"
 )
@@ -67,6 +68,10 @@ type OpenAICompatibleTranslator struct {
 // ErrEmpty is a reply with no text: an error, not an empty translation,
 // which would look translated.
 var ErrEmpty = errors.New("the translator answered with no text")
+
+// ErrWrongLanguage is a local model repeatedly answering in the source
+// language instead of the requested target. It must not become a subtitle.
+var ErrWrongLanguage = errors.New("the local model did not translate into the requested language")
 
 // IndexUserAgent is what Index-Translate's own client sends: the public
 // endpoint's firewall has been seen to want it (Tomoru, ADR 004, 2026-11).
@@ -250,6 +255,9 @@ func chunkTexts(texts []string, maxLines, maxChars int) [][]string {
 
 func (o *OpenAICompatibleTranslator) translateBatch(ctx context.Context, texts []string, sourceLang, targetLang string) ([]TranslatedLine, error) {
 	out, err := o.translateOnce(ctx, texts, sourceLang, targetLang)
+	if err == nil && o.local {
+		out, err = o.retryLocalWrongLanguage(ctx, texts, out, sourceLang, targetLang)
+	}
 	if err != nil && len(texts) > 1 && ctx.Err() == nil && isSplittableError(err) {
 		mid := len(texts) / 2
 		left, lerr := o.translateBatch(ctx, texts[:mid], sourceLang, targetLang)
@@ -326,6 +334,10 @@ func translateLangName(code string) string {
 }
 
 func (o *OpenAICompatibleTranslator) translateOnce(ctx context.Context, texts []string, sourceLang, targetLang string) ([]TranslatedLine, error) {
+	return o.translateOnceMode(ctx, texts, sourceLang, targetLang, false)
+}
+
+func (o *OpenAICompatibleTranslator) translateOnceMode(ctx context.Context, texts []string, sourceLang, targetLang string, retryWrongLanguage bool) ([]TranslatedLine, error) {
 	from := translateLangName(sourceLang)
 	to := translateLangName(targetLang)
 	basePrompt := o.prompt
@@ -351,6 +363,9 @@ func (o *OpenAICompatibleTranslator) translateOnce(ctx context.Context, texts []
 			"Keep the exact line numbers and output ONLY the translated lines in %s, with no explanations or source text.",
 		to, to,
 	)
+	if retryWrongLanguage {
+		prompt = fmt.Sprintf("Correct your previous wrong-language answer. Return every numbered line only in %s.\n", to) + prompt
+	}
 	if o.correct {
 		systemPrompt = fmt.Sprintf("You are a professional subtitle translator and proofreader. For every numbered source line:\n"+
 			"1. Correct only obvious speech-recognition errors in the source language (homophones, misheard words, missing punctuation, duplicated fragments). Preserve the speaker's meaning, names, numbers, and proper nouns; do not rewrite, summarize, add, or omit content. If a line is already correct, keep it unchanged.\n"+
@@ -358,6 +373,9 @@ func (o *OpenAICompatibleTranslator) translateOnce(ctx context.Context, texts []
 			"Return ONLY a JSON array with exactly one object per input line, in the same order:\n"+
 			`[{"id":1,"corrected":"...","translation":"..."}]`+"\n"+
 			"The JSON format is required even if the user instruction mentions another output format. Do not use Markdown fences or add explanations.", to)
+	}
+	if retryWrongLanguage {
+		systemPrompt += fmt.Sprintf(" The source language is %s and the required target language is %s. Your previous answer repeated the source or used the wrong language. Translate the meaning into %s; do not copy the source lines.", from, to, to)
 	}
 	req := chatRequest{
 		Model: o.model,
@@ -408,6 +426,134 @@ func (o *OpenAICompatibleTranslator) translateOnce(ctx context.Context, texts []
 		lines[i].Translated = t
 	}
 	return lines, nil
+}
+
+// retryLocalWrongLanguage gives a local model one stricter chance for lines
+// it obviously did not translate. Small GGUF models occasionally echo the
+// numbered input; accepting that as a translation makes a live subtitle look
+// successful while showing the transcription language.
+func (o *OpenAICompatibleTranslator) retryLocalWrongLanguage(ctx context.Context, texts []string, lines []TranslatedLine, sourceLang, targetLang string) ([]TranslatedLine, error) {
+	if len(lines) != len(texts) || translateLangName(sourceLang) == translateLangName(targetLang) {
+		return lines, nil
+	}
+	var bad []int
+	var retryTexts []string
+	for i, line := range lines {
+		if localTranslationWrongLanguage(texts[i], line.Translated, sourceLang, targetLang) {
+			bad = append(bad, i)
+			retryTexts = append(retryTexts, texts[i])
+		}
+	}
+	if len(bad) == 0 {
+		return lines, nil
+	}
+	retried, err := o.translateOnceMode(ctx, retryTexts, sourceLang, targetLang, true)
+	if err != nil {
+		return nil, err
+	}
+	if len(retried) != len(bad) {
+		return nil, ErrWrongLanguage
+	}
+	for i, at := range bad {
+		translated := strings.TrimSpace(retried[i].Translated)
+		if translated == "" {
+			return nil, ErrEmpty
+		}
+		if localTranslationWrongLanguage(texts[at], translated, sourceLang, targetLang) {
+			return nil, fmt.Errorf("%w: %s", ErrWrongLanguage, translateLangName(targetLang))
+		}
+		if retried[i].Corrected != "" {
+			lines[at].Corrected = retried[i].Corrected
+		}
+		lines[at].Translated = translated
+	}
+	return lines, nil
+}
+
+// localTranslationWrongLanguage recognizes only clear failures, not whether
+// a translation is idiomatic. A one-word Latin name may legitimately stay as
+// it is; a sentence copied verbatim or written wholly in the wrong script may
+// not. Han-only Chinese/Japanese output stays ambiguous and is not rejected.
+func localTranslationWrongLanguage(source, translated, sourceLang, targetLang string) bool {
+	translated = strings.TrimSpace(translated)
+	if translated == "" || translateLangName(sourceLang) == translateLangName(targetLang) {
+		return false
+	}
+	hasLetter := false
+	for _, r := range translated {
+		if unicode.IsLetter(r) {
+			hasLetter = true
+			break
+		}
+	}
+	if !hasLetter {
+		return false
+	}
+	has := func(script *unicode.RangeTable) bool {
+		for _, r := range translated {
+			if unicode.Is(script, r) {
+				return true
+			}
+		}
+		return false
+	}
+	latin, han := has(unicode.Latin), has(unicode.Han)
+	kana := has(unicode.Hiragana) || has(unicode.Katakana)
+	oneLatinName := singleLatinWord(translated)
+	cjk := func(code string) bool {
+		switch strings.ToLower(strings.TrimSpace(code)) {
+		case "zh", "zh-cn", "zh-hans", "zh-tw", "zh-hant", "yue", "ja":
+			return true
+		default:
+			return false
+		}
+	}
+	ambiguousHan := han && !kana && cjk(sourceLang) && cjk(targetLang)
+	if normalizedTranslationText(source) == normalizedTranslationText(translated) && !oneLatinName && !ambiguousHan {
+		return true
+	}
+
+	switch strings.ToLower(strings.TrimSpace(targetLang)) {
+	case "zh", "zh-cn", "zh-hans", "zh-tw", "zh-hant", "yue":
+		return kana || !han && !oneLatinName
+	case "ja":
+		return !han && !kana && !oneLatinName
+	case "ko":
+		return !has(unicode.Hangul) && !oneLatinName
+	case "ru":
+		return !has(unicode.Cyrillic) && !oneLatinName
+	case "ar":
+		return !has(unicode.Arabic) && !oneLatinName
+	case "hi":
+		return !has(unicode.Devanagari) && !oneLatinName
+	case "en", "es", "fr", "de", "it", "pt":
+		return !latin
+	default:
+		return false
+	}
+}
+
+func normalizedTranslationText(s string) string {
+	var b strings.Builder
+	for _, r := range strings.TrimSpace(s) {
+		if unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r) {
+			continue
+		}
+		b.WriteRune(unicode.ToLower(r))
+	}
+	return b.String()
+}
+
+func singleLatinWord(s string) bool {
+	if len(strings.Fields(s)) != 1 {
+		return false
+	}
+	for _, r := range strings.TrimSpace(s) {
+		if unicode.IsLetter(r) && !unicode.Is(unicode.Latin, r) {
+			return false
+		}
+	}
+	return true
 }
 
 // decodeChatCompletion extracts assistant text from OpenAI-compatible chat
