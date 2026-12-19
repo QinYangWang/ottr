@@ -208,7 +208,7 @@ fi
 
 press_control "button" "Settings" || fail "could not open Settings"
 wait_text "Performance & logs" 10 || fail "Settings did not render"
-press_control "button" "Performance & logs" || fail "could not open Performance & logs"
+press_control "tab" "Performance & logs" || fail "could not open Performance & logs"
 wait_text "Performance monitor" 10 || fail "Performance & logs did not render"
 press_control "switch" "Show performance monitor" || fail "could not toggle Show performance monitor"
 sleep 0.8
@@ -244,7 +244,7 @@ record_chapter "08-virtual-mic" "Virtual Mic"
 
 press_control "button" "Settings" || fail "could not reopen Settings"
 for tab in "General" "Speech" "TTS" "Translation & summary" "About" "Performance & logs"; do
-	press_control "button" "$tab" || fail "could not open Settings tab $tab"
+	press_control "tab" "$tab" || fail "could not open Settings tab $tab"
 	sleep 0.5
 done
 sleep 1.0
