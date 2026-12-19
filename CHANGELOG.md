@@ -2,6 +2,35 @@
 
 All notable changes to Ottr are documented in this file.
 
+## [0.1.3](https://github.com/QinYangWang/ottr/compare/v0.1.2...v0.1.3) (2026-12-19)
+
+
+### Features
+
+* **e2e:** add self-capturing walkthrough recorder and scripts ([37b3faf](https://github.com/QinYangWang/ottr/commit/37b3faf0ba92cf50f16e7668a7bfe35899e7793f))
+* local Qwen summaries, separate translation models, and UI fixes ([49dedbf](https://github.com/QinYangWang/ottr/commit/49dedbfa41bac13b9444a24dd464744910fdb45b))
+* **translate,ocr:** local Qwen models, opt-in OCR context, and privacy updates ([1ac59a6](https://github.com/QinYangWang/ottr/commit/1ac59a617ece6c6c93d2a1fdcd611b2f1b8ddfab))
+* **translate:** add optional AI source proofreading before translation ([c187866](https://github.com/QinYangWang/ottr/commit/c1878663ac34ebaef4dbaf85d26540d66e733487))
+* **translate:** add Qwen3.5 0.8B/2B/4B local models and keep existing models ([c791143](https://github.com/QinYangWang/ottr/commit/c791143b240baef39dbad1e766aabe9837149310))
+* **ui:** expand translation model menus and refine refresh icons ([30bba41](https://github.com/QinYangWang/ottr/commit/30bba41ad59d679d21196ae09ca07462106fa834))
+* **ui:** simplify Local label and nest summary model menus ([cabcbc4](https://github.com/QinYangWang/ottr/commit/cabcbc45a73e7854710af0d9a73d008d40e44c4e))
+
+
+### Bug Fixes
+
+* batch startup updates and log view/control context on MyGo warnings ([1e9a54d](https://github.com/QinYangWang/ottr/commit/1e9a54d98eb9daa8c8662abeac019a404ab3b68f))
+* bound recording memory and reclaim workers on shutdown ([5c09ff7](https://github.com/QinYangWang/ottr/commit/5c09ff7864c80425519f47a2b2bdd8b5aa9f0b13))
+* **capture:** init CoreGraphics/AppKit before SCK window capture ([a7364a5](https://github.com/QinYangWang/ottr/commit/a7364a57eb5cb6554a27b6fa26b907bdf16837ef))
+* **darwin:** link libobjc once to remove duplicate library warning ([7daea1f](https://github.com/QinYangWang/ottr/commit/7daea1f4e56f76846bce115aeed798fefe80b523))
+* **e2e:** fix Windows close button and PS 5.1 process ExitCode ([1dc3cef](https://github.com/QinYangWang/ottr/commit/1dc3cefd31830916e14cd4a5e836b7c3cb9db256))
+* **e2e:** pick largest matching window and focus on macOS start ([bd62980](https://github.com/QinYangWang/ottr/commit/bd62980f99fce76c6666a544a166868bf38fcf67))
+* **e2e:** use tab role for Settings tabs and fix PS 5.1 polling ([2fe7436](https://github.com/QinYangWang/ottr/commit/2fe7436b7728a3e380483fcbeebf003a2b4c5ee5))
+* **native:** wait for translation settings before rendering ([f0b567f](https://github.com/QinYangWang/ottr/commit/f0b567f57f7931977de24efb1ad82c45dd70811e))
+* pause idle perf redraws and trim macOS memory ([741eed1](https://github.com/QinYangWang/ottr/commit/741eed12da902200776792e3eaf8c69449fa4b2a))
+* stabilize live captions and Windows CI ([5892b0e](https://github.com/QinYangWang/ottr/commit/5892b0ee9c9425c6a96fb45460b35940d1888379))
+* stop focus and source refresh from rebuilding settings repeatedly ([7011682](https://github.com/QinYangWang/ottr/commit/7011682f0cf666cc26937b0c619c98d866e1a64e))
+* **ui:** use MyGo Spinner for all loading indicators ([6052ad5](https://github.com/QinYangWang/ottr/commit/6052ad5e301b5e6e0d2559cbf3989b1c4e01650a))
+
 ## [0.1.2](https://github.com/QinYangWang/ottr/compare/v0.1.1...v0.1.2) (2026-12-18)
 
 
