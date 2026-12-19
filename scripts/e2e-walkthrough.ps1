@@ -72,13 +72,16 @@ function Invoke-Auto {
     param([Parameter(ValueFromRemainingArguments = $true)][string[]]$ArgsList)
     $prevApp = $env:APPDATA
     $prevLoc = $env:LOCALAPPDATA
+    $prevEAP = $ErrorActionPreference
     $env:APPDATA = $SandboxAppData
     $env:LOCALAPPDATA = $SandboxLocal
+    $ErrorActionPreference = "Continue"
     try {
         & $script:AutomationBin @ArgsList 2>$null
     } finally {
         $env:APPDATA = $prevApp
         $env:LOCALAPPDATA = $prevLoc
+        $ErrorActionPreference = $prevEAP
     }
 }
 
@@ -222,7 +225,7 @@ try {
 
     if (-not (Press-Control "button" "Settings")) { throw "could not open Settings" }
     if (-not (Wait-Text "Performance & logs" 10)) { throw "Settings did not render" }
-    if (-not (Press-Control "button" "Performance & logs")) { throw "could not open Performance & logs" }
+    if (-not (Press-Control "tab" "Performance & logs")) { throw "could not open Performance & logs" }
     if (-not (Wait-Text "Performance monitor" 10)) { throw "Performance & logs did not render" }
     if (-not (Press-Control "switch" "Show performance monitor")) { throw "could not toggle Show performance monitor" }
     Start-Sleep -Milliseconds 800
@@ -258,7 +261,7 @@ try {
 
     if (-not (Press-Control "button" "Settings")) { throw "could not reopen Settings" }
     foreach ($tab in @("General", "Speech", "TTS", "Translation & summary", "About", "Performance & logs")) {
-        if (-not (Press-Control "button" $tab)) { throw "could not open Settings tab $tab" }
+        if (-not (Press-Control "tab" $tab)) { throw "could not open Settings tab $tab" }
         Start-Sleep -Milliseconds 500
     }
     Start-Sleep -Milliseconds 1000
