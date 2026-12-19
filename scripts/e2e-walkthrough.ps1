@@ -171,6 +171,7 @@ try {
     $env:MYGO_AUTOMATION = $SockAddr
     try {
         $AppProc = Start-Process -FilePath $AppExe -WorkingDirectory $Repo -RedirectStandardOutput $AppLog -RedirectStandardError $AppErrLog -PassThru
+        $null = $AppProc.Handle
     } finally {
         $env:APPDATA = $prevApp
         $env:LOCALAPPDATA = $prevLoc
@@ -203,6 +204,7 @@ try {
         $capArgs += @("--window", "Ottr")
     }
     $CapProc = Start-Process -FilePath $CaptureBin -ArgumentList $capArgs -RedirectStandardOutput $CapLog -RedirectStandardError $CapErrLog -PassThru
+    $null = $CapProc.Handle
 
     $ready = $false
     for ($i = 0; $i -lt 80; $i++) {
@@ -231,8 +233,6 @@ try {
     Start-Sleep -Milliseconds 800
     Add-Chapter "02-perf-monitor" "Enable Performance monitor"
 
-    Press-Control "button" "Close" | Out-Null
-    Start-Sleep -Milliseconds 400
     if (-not (Press-Control "button" "All Media")) { throw "could not navigate to All Media" }
     Start-Sleep -Milliseconds 800
     Add-Chapter "03-library" "Library"
