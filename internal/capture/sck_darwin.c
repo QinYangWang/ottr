@@ -1,5 +1,6 @@
 //go:build darwin && cgo
 
+#import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
@@ -23,6 +24,11 @@ static void set_sck_err(char *err, int errlen, NSString *msg) {
 
 static SCShareableContent *fetch_shareable_content(int *code, char *err, int errlen) {
 	if (code) *code = OTTR_SCK_ERR_OTHER;
+	// Standalone CLI processes (such as cmd/ottr-capture) do not boot an
+	// NSApplication run loop; initialize CoreGraphics/AppKit so
+	// SCContentFilter window capture does not abort in CGS_REQUIRE_INIT.
+	(void)CGMainDisplayID();
+	NSApplicationLoad();
 	if (@available(macOS 12.3, *)) {
 		__block SCShareableContent *content = nil;
 		__block NSError *reqErr = nil;
