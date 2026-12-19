@@ -136,6 +136,16 @@ func TestSelectSourcePrefersWindowMatch(t *testing.T) {
 	if !ok || got.ID != "window:99" {
 		t.Fatalf("SelectSource(source-id=window:99) = (%+v, %v), want window:99", got, ok)
 	}
+
+	multi := []capture.Source{
+		{ID: "window:10", Kind: "window", Name: "OttrE2E", Detail: "32x32"},
+		{ID: "window:11", Kind: "window", Name: "OttrE2E", Detail: "1280x800"},
+		{ID: "window:12", Kind: "window", Name: "OttrE2E", Detail: "200x100"},
+	}
+	got, ok = SelectSource(multi, Options{WindowMatch: "Ottr"})
+	if !ok || got.ID != "window:11" {
+		t.Fatalf("SelectSource(largest window) = (%+v, %v), want window:11", got, ok)
+	}
 }
 
 func TestRecordWaitsForWindowAndStopsOnStopFile(t *testing.T) {

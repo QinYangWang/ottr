@@ -83,15 +83,27 @@ func SelectSource(sources []capture.Source, opts Options) (capture.Source, bool)
 		return capture.Source{}, false
 	}
 	needle := strings.ToLower(strings.TrimSpace(opts.WindowMatch))
-	// Prefer an exact window match before falling back to any source kind.
+	// Prefer the largest matching window (by parsed WxH in Detail) so helper or
+	// off-screen utility windows do not shadow the main application window.
+	var best capture.Source
+	bestArea := -1
+	found := false
 	for _, s := range sources {
 		if s.Kind != "window" {
 			continue
 		}
 		if strings.Contains(strings.ToLower(s.Name), needle) ||
 			strings.Contains(strings.ToLower(s.Detail), needle) {
-			return s, true
+			area := parseDetailArea(s.Detail)
+			if !found || area > bestArea {
+				best = s
+				bestArea = area
+				found = true
+			}
 		}
+	}
+	if found {
+		return best, true
 	}
 	for _, s := range sources {
 		if strings.Contains(strings.ToLower(s.Name), needle) ||
@@ -100,6 +112,14 @@ func SelectSource(sources []capture.Source, opts Options) (capture.Source, bool)
 		}
 	}
 	return capture.Source{}, false
+}
+
+func parseDetailArea(detail string) int {
+	var w, h int
+	if _, err := fmt.Sscanf(strings.TrimSpace(detail), "%dx%d", &w, &h); err == nil && w > 0 && h > 0 {
+		return w * h
+	}
+	return 0
 }
 
 // WaitForSource polls backend.Sources until the desired source appears or
@@ -164,6 +184,7 @@ func Record(ctx context.Context, backend capture.Backend, newWriter WriterFactor
 	if err != nil {
 		return Summary{}, err
 	}
+	fmt.Fprintf(os.Stderr, "ottr-capture: selected %s (%s) %q %s\n", src.ID, src.Kind, src.Name, src.Detail)
 
 	recCtx, cancel := context.WithTimeout(ctx, opts.MaxDuration)
 	defer cancel()

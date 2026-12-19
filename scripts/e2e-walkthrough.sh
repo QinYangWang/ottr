@@ -188,11 +188,15 @@ fi
 "$CAPTURE_BIN" "${CAP_ARGS[@]}" >"$WORK/capture.log" 2>&1 &
 CAP_PID=$!
 
-for _ in $(seq 1 80); do
+for i in $(seq 1 80); do
 	[ -f "$READY_FILE" ] && break
 	if ! kill -0 "$CAP_PID" 2>/dev/null; then
 		cat "$WORK/capture.log" >&2 || true
 		fail "ottr-capture exited before capturing the first frame"
+	fi
+	if [ "$i" -eq 2 ] || [ "$i" -eq 8 ]; then
+		osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $APP_PID) to true" >/dev/null 2>&1 || true
+		A snapshot >/dev/null 2>&1 || true
 	fi
 	sleep 0.25
 done
