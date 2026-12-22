@@ -64,3 +64,48 @@ func TestLiveFeedLazyToggle(t *testing.T) {
 	}
 	feed.close()
 }
+
+type blockedLiveWriter struct {
+	started chan struct{}
+	resume  chan struct{}
+	data    []byte
+}
+
+func (w *blockedLiveWriter) Write(p []byte) (int, error) {
+	if len(w.data) == 0 {
+		close(w.started)
+		<-w.resume
+	}
+	w.data = append(w.data, p...)
+	return len(p), nil
+}
+
+func (w *blockedLiveWriter) Close() error { return nil }
+
+func TestLiveFeedQueuesBurstAndDrainsOnClose(t *testing.T) {
+	w := &blockedLiveWriter{started: make(chan struct{}), resume: make(chan struct{})}
+	feed := newLiveFeed(func(int, int) (LiveWriter, error) { return w, nil })
+	packet := []byte{1, 0, 0, 0}
+	feed.write(packet, 16000, 1)
+	select {
+	case <-w.started:
+	case <-time.After(time.Second):
+		close(w.resume)
+		t.Fatal("writer did not start")
+	}
+	for i := byte(2); i <= 64; i++ {
+		packet[0] = i
+		feed.write(packet, 16000, 1)
+	}
+	packet[0] = 0
+	close(w.resume)
+	feed.close()
+	if len(w.data) != 64*4 {
+		t.Fatalf("got %d of 64 packets", len(w.data)/4)
+	}
+	for i := range 64 {
+		if w.data[4*i] != byte(i+1) {
+			t.Fatalf("packet %d was reordered or overwritten", i)
+		}
+	}
+}
