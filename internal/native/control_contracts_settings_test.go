@@ -501,6 +501,11 @@ func settingsAndDialogContracts() []pageContract {
 						verify:     verifyClickSafe(),
 					}
 				}
+				m["switch|Verbatim live captions (Cohere)"] = controlSpec{
+					purpose:    "Keep repetitions and fillers in live Cohere transcripts",
+					acceptance: "Toggling switches between clean and verbatim captions",
+					verify:     verifySwitchToggles(nil),
+				}
 				m["switch|Suppress non-speech tokens"] = controlSpec{
 					purpose:    "Toggle filtering of non-speech tokens (laughter, applause, etc.)",
 					acceptance: "Toggling flips the switch state",

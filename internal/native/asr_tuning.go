@@ -289,6 +289,15 @@ func (a *App) asrAdvancedSettings(t *ui.Theme) {
 					}
 				})
 
+			kit.GroupRow(t, false, a.tr("Verbatim live captions (Cohere)"),
+				a.tr("Keep spoken repetitions and filler words during live recognition."), func() {
+					kit.ToggleSwitch(t, cur.Verbatim, a.tr("Verbatim live captions (Cohere)"), func(on bool) {
+						next := cur
+						next.Verbatim = on
+						a.applyASRTuning(next)
+					})
+				})
+
 			// Suppress non-speech tokens
 			kit.GroupRow(t, false, a.tr("Suppress non-speech tokens"),
 				a.tr("Ask CrispASR to suppress music, applause and non-speech tokens (-sns)."), func() {

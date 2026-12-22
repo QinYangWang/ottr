@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ottr · 语音识别基准报告</title>
+<style>
+*{box-sizing:border-box}body{background:#f2f5f6;color:#18313b;font:14px/1.65 system-ui,sans-serif;margin:0}
+main{margin:auto;max-width:1600px;padding:3vw}header{background:#113441;color:white;padding:24px 32px;border-radius:16px}
+h1{font-size:clamp(22px,3vw,36px);margin:12px 0 5px;line-height:1.35}h2{font-size:20px;margin:26px 0 10px}
+small{color:#8de1c8;letter-spacing:.14em;font-weight:bold}header p{color:#cce2e7;margin:8px 0}
+section,details{background:white;border:1px solid #dfe6ea;border-radius:12px;overflow:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;text-align:right}
+th,td{padding:10px 12px;white-space:nowrap;border-bottom:1px solid #edf1f3}th{color:#45616c;background:#f9fbfc;font-size:12px}
+td:first-child,th:first-child{text-align:left}tr:hover{background:#f5faf9}strong{color:#086e66}b{color:#ac391b}
+.bad{background:#fff1e9;color:#933d1f}.ok{background:#dcf8ec;color:#086553}.status{display:inline-block;padding:4px 12px;border-radius:16px;font-weight:650}
+summary{cursor:pointer;font-weight:600;padding:14px}details{margin:14px 0}details p{overflow-wrap:anywhere;margin:6px 14px 14px}
+input{font:inherit;border-radius:8px;border:1px solid #b5c6cc;padding:9px;width:min(100%,500px);margin:0 0 12px}
+.text{white-space:pre-wrap;min-width:260px;max-width:500px;text-align:left;overflow-wrap:anywhere;vertical-align:top}
+meter{width:70px;margin-right:6px}code{overflow-wrap:anywhere}a{color:#086e66}
+</style>
+<main>
+<header><small>OTTR / ASR BENCHMARK</small><h1>语音识别基准报告</h1>
+<p>{{.When}} · {{.Platform}} · {{.CPUs}} 逻辑核 · {{.Profile}} · {{.Preset}} · {{.Language}} · {{.Rounds}} 轮</p>
+{{if .Issues}}<span class="status bad">{{len .Issues}} 项检查未通过</span>{{else}}<span class="status ok">已配置的检查通过</span>{{end}}</header>
+{{if .Issues}}<ul>{{range .Issues}}<li><b>{{.}}</b></li>{{end}}</ul>{{end}}
+<h2>模型与场景</h2>
+<section><table><thead><tr><th>模型 / 参数</th><th>场景</th><th>SNR</th><th>样本</th><th>错误率 ↓</th><th>较基线 pp</th><th>末段 − 首段 pp</th>
+{{if eq .Profile "accuracy"}}<th>离线 RTF</th>{{else}}<th>首次出字 P50 ms</th><th>定稿 P95 ms</th><th>回改</th><th>丢包 ms</th><th>峰值积压 ms</th><th>CPU 秒</th><th>峰值 RSS MiB</th>{{end}}<th>失败</th></tr></thead>
+<tbody>{{range .Summary}}<tr{{if .Failed}} class="bad"{{end}}><td>{{.Model}}<br>{{.Config}}</td><td>{{.Group}} · {{.Unit}}</td>
+<td>{{.SNR}}</td><td>{{.N}}</td><td><meter min="0" max="100" value="{{.Rate}}"></meter><strong>{{printf "%.2f" .Rate}}%</strong></td><td>{{.Change}}</td><td>{{.Drift}}</td>
+{{if eq $.Profile "accuracy"}}<td>{{printf "%.3f" .RTF}}</td>{{else}}
+<td>{{if .FirstN}}{{.FirstP50}} ({{.FirstN}}/{{.N}}){{else}}—{{end}}</td><td>{{if .FinalN}}{{.FinalP95}}{{else}}—{{end}}</td>
+<td>{{.Rewrites}}</td><td>{{printf "%.1f" .DropMS}}</td><td>{{printf "%.0f" .PeakMS}}</td><td>{{printf "%.2f" .CPUSeconds}}</td><td>{{if .RSSMiB}}{{printf "%.1f" .RSSMiB}}{{else}}—{{end}}</td>{{end}}<td>{{.Failed}}</td></tr>{{end}}</tbody></table></section>
+<p>按参考单元总数加权。CER 按字，WER 按词，MER 按汉字和英文词，FP 为无语音样本误出字比例。首末各取最多五轮。正数表示错误率上升。合成切换与自然混语分开统计。</p>
+<details><summary>复现信息与 SHA-256</summary><p>语料 {{.Corpus}}<br>识别器 {{.Engine}}<br>VAD {{.VAD}}<br>噪声 {{.Noise}}</p>
+{{range $k,$v := .Models}}<p>{{$k}} · {{$v}}</p>{{end}}{{range $k,$v := .Settings}}<p>{{$k}}<br><code>{{range $v}}{{.}} {{end}}</code></p>{{end}}</details>
+<h2>逐条核对</h2>
+<input type="search" id="search" aria-label="筛选样本" placeholder="查找模型、片段、原文或识别结果">
+<section><table><thead><tr><th>片段 / 模型</th><th>轮次</th><th>错误 / 单元</th><th>首字 ms</th><th>RSS MiB</th><th>参考文本</th><th>识别结果</th></tr></thead>
+<tbody id="cases">{{range .Rows}}<tr><td>{{.Clip}}<br>{{.Model}} · {{.Config}} · {{.SNR}}</td><td>{{.Round}}</td>
+<td>{{.Errors}} / {{.Units}}</td><td>{{if ge .FirstMS 0}}{{.FirstMS}}{{else}}—{{end}}</td><td>{{if .RSSMiB}}{{printf "%.1f" .RSSMiB}}{{else}}—{{end}}</td><td class="text">{{.Reference}}</td><td class="text">{{if .Failure}}<b>{{.Failure}}</b><br>{{end}}{{.Text}}</td></tr>{{end}}</tbody></table></section>
+</main>
+<script>
+document.querySelector('#search').addEventListener('input',function(){
+ const q=this.value.toLowerCase().trim()
+ for(const row of document.querySelector('#cases').rows) row.hidden=!row.textContent.toLowerCase().includes(q)
+})
+</script></html>

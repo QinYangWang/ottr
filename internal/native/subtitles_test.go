@@ -293,3 +293,14 @@ func TestLiveSubtitlesLeftAlignedAndModelSelectors(t *testing.T) {
 		t.Errorf("Live Subtitles page missing Translation model select: %q", tt.Texts())
 	}
 }
+
+func TestLiveHanRepliesAreNotFillers(t *testing.T) {
+	for _, reply := range []string{"对。", "不", "好", "是"} {
+		if isFillerUtterance(reply) {
+			t.Errorf("hid reply %q", reply)
+		}
+	}
+	if !isFillerUtterance("嗯。") {
+		t.Error("lost explicit filler filter")
+	}
+}

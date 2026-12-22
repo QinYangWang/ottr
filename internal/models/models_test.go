@@ -90,10 +90,27 @@ func TestSelectedModelIsUsedAndRemembered(t *testing.T) {
 		t.Fatalf("chosen model: %+v, %v", mdl, err)
 	}
 
+	first := filepath.Join(base, "first-model")
+	if err := m.SelectLive(first); err != nil {
+		t.Fatal(err)
+	}
 	reopened := NewManager(base, base)
 	reopened.Open(db)
 	if got := reopened.SelectedDir(); got != second {
 		t.Errorf("the choice was not remembered: %q", got)
+	}
+
+	if mdl, err := reopened.FindLiveASRModel(); err != nil || mdl.Dir != first {
+		t.Fatalf("live override: %+v, %v", mdl, err)
+	}
+	if err := os.RemoveAll(first); err != nil {
+		t.Fatal(err)
+	}
+	if mdl, err := reopened.FindLiveASRModel(); err != nil || mdl.Dir != second {
+		t.Fatalf("missing live override fallback: %+v, %v", mdl, err)
+	}
+	if err := reopened.SelectLive(""); err != nil || reopened.LiveDir() != "" {
+		t.Fatalf("restore follow mode: %v", err)
 	}
 
 	if err := os.Remove(filepath.Join(second, "sensevoice-small-q4_k.gguf")); err != nil {

@@ -112,6 +112,7 @@ func (r *Recorder) startAudioOnlyLocked(cfg Config) error {
 		return err
 	}
 	sink := newLiveFeed(r.Live)
+	sink.mixed = true
 	if cfg.SkipLive {
 		sink.setEnabled(false)
 	}
@@ -126,6 +127,7 @@ func (r *Recorder) startAudioOnlyLocked(cfg Config) error {
 		if sink.paused.Load() {
 			return nil
 		}
+		sink.writeFloat(pcm, mixRate, 2)
 		return writer.WritePCM(pcm, pts)
 	})
 	write := mix.write

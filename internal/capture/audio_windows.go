@@ -178,7 +178,7 @@ func startAudioStream(loopback bool, deviceID string, sink *liveFeed,
 					pacer.noteReal(time.Now(), int(frames))
 					emit(as.name, samples, as.rate, as.channels)
 					if sink != nil {
-						sink.writeFloat(samples, as.rate, as.channels)
+						sink.writeDevice(samples, as.rate, as.channels)
 					}
 				}
 			}

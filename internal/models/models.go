@@ -60,6 +60,7 @@ type Manager struct {
 	db        *sql.DB
 	modelsDir string
 	binDir    string
+	liveDir   string // directory relative to modelsDir, empty follows selected
 	selected  string // the model the user chose, preferred by FindASRModel
 }
 
@@ -74,6 +75,8 @@ func (m *Manager) Open(db *sql.DB) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.db = db
+	m.liveDir = ""
+	_ = db.QueryRow(`SELECT value FROM settings WHERE key = 'live_asr_dir'`).Scan(&m.liveDir)
 	var selected string
 	if err := db.QueryRow(`SELECT value FROM settings WHERE key = 'asr_model_dir'`).Scan(&selected); err == nil {
 		m.selected = selected
@@ -101,6 +104,56 @@ func (m *Manager) Select(dir string) error {
 	m.selected = dir
 	m.mu.Unlock()
 	return nil
+}
+
+// SelectLive pins only the live recognizer. Store a relative path so moving
+// the model library does not orphan the choice. Empty restores follow mode.
+func (m *Manager) SelectLive(dir string) error {
+	m.mu.Lock()
+	db, base := m.db, m.modelsDir
+	m.mu.Unlock()
+	if db == nil {
+		return errNotReady
+	}
+	rel := ""
+	if dir != "" {
+		var err error
+		rel, err = filepath.Rel(base, dir)
+		if err != nil || !filepath.IsLocal(rel) {
+			return errors.New("live model must be inside the model directory")
+		}
+		if _, err := inspectASRDir(dir); err != nil {
+			return err
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO settings (key, value) VALUES ('live_asr_dir', ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, rel); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.liveDir = rel
+	m.mu.Unlock()
+	return nil
+}
+
+// LiveDir returns the live override, or empty to follow the offline model.
+func (m *Manager) LiveDir() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !filepath.IsLocal(m.liveDir) {
+		return ""
+	}
+	return filepath.Join(m.modelsDir, m.liveDir)
+}
+
+// FindLiveASRModel falls back when a previously installed model is removed.
+func (m *Manager) FindLiveASRModel() (*ASRModel, error) {
+	if dir := m.LiveDir(); dir != "" {
+		if mdl, err := inspectASRDir(dir); err == nil {
+			return mdl, nil
+		}
+	}
+	return m.FindASRModel()
 }
 
 // SelectedDir returns the model the user chose, or "" when none was chosen.

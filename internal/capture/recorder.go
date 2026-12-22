@@ -294,6 +294,7 @@ func (r *Recorder) start(cfg Config, openWriter func(string, media.WriterConfig)
 	}
 
 	sink := newLiveFeed(r.Live)
+	sink.mixed = true
 	if cfg.SkipLive {
 		sink.setEnabled(false)
 	}
@@ -326,6 +327,7 @@ func (r *Recorder) start(cfg Config, openWriter func(string, media.WriterConfig)
 		if sink.paused.Load() {
 			return nil
 		}
+		sink.writeFloat(pcm, mixRate, 2)
 		return writer.WritePCM(pcm, pts)
 	})
 	var audio []*audioStream
