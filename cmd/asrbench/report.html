@@ -24,20 +24,20 @@ meter{width:70px;margin-right:6px}code{overflow-wrap:anywhere}a{color:#086e66}
 {{if .Issues}}<ul>{{range .Issues}}<li><b>{{.}}</b></li>{{end}}</ul>{{end}}
 <h2>模型与场景</h2>
 <section><table><thead><tr><th>模型 / 参数</th><th>场景</th><th>SNR</th><th>样本</th><th>错误率 ↓</th><th>较基线 pp</th><th>末段 − 首段 pp</th>
-{{if eq .Profile "accuracy"}}<th>离线 RTF</th>{{else}}<th>首次出字 P50 ms</th><th>定稿 P95 ms</th><th>回改</th><th>丢包 ms</th><th>峰值积压 ms</th><th>CPU 秒</th>{{end}}<th>失败</th></tr></thead>
+{{if eq .Profile "accuracy"}}<th>离线 RTF</th>{{else}}<th>首次出字 P50 ms</th><th>定稿 P95 ms</th><th>回改</th><th>丢包 ms</th><th>峰值积压 ms</th><th>CPU 秒</th><th>峰值 RSS MiB</th>{{end}}<th>失败</th></tr></thead>
 <tbody>{{range .Summary}}<tr{{if .Failed}} class="bad"{{end}}><td>{{.Model}}<br>{{.Config}}</td><td>{{.Group}} · {{.Unit}}</td>
 <td>{{.SNR}}</td><td>{{.N}}</td><td><meter min="0" max="100" value="{{.Rate}}"></meter><strong>{{printf "%.2f" .Rate}}%</strong></td><td>{{.Change}}</td><td>{{.Drift}}</td>
 {{if eq $.Profile "accuracy"}}<td>{{printf "%.3f" .RTF}}</td>{{else}}
 <td>{{if .FirstN}}{{.FirstP50}} ({{.FirstN}}/{{.N}}){{else}}—{{end}}</td><td>{{if .FinalN}}{{.FinalP95}}{{else}}—{{end}}</td>
-<td>{{.Rewrites}}</td><td>{{printf "%.1f" .DropMS}}</td><td>{{printf "%.0f" .PeakMS}}</td><td>{{printf "%.2f" .CPUSeconds}}</td>{{end}}<td>{{.Failed}}</td></tr>{{end}}</tbody></table></section>
+<td>{{.Rewrites}}</td><td>{{printf "%.1f" .DropMS}}</td><td>{{printf "%.0f" .PeakMS}}</td><td>{{printf "%.2f" .CPUSeconds}}</td><td>{{if .RSSMiB}}{{printf "%.1f" .RSSMiB}}{{else}}—{{end}}</td>{{end}}<td>{{.Failed}}</td></tr>{{end}}</tbody></table></section>
 <p>按参考单元总数加权。CER 按字，WER 按词，MER 按汉字和英文词，FP 为无语音样本误出字比例。首末各取最多五轮。正数表示错误率上升。合成切换与自然混语分开统计。</p>
 <details><summary>复现信息与 SHA-256</summary><p>语料 {{.Corpus}}<br>识别器 {{.Engine}}<br>VAD {{.VAD}}<br>噪声 {{.Noise}}</p>
 {{range $k,$v := .Models}}<p>{{$k}} · {{$v}}</p>{{end}}{{range $k,$v := .Settings}}<p>{{$k}}<br><code>{{range $v}}{{.}} {{end}}</code></p>{{end}}</details>
 <h2>逐条核对</h2>
 <input type="search" id="search" aria-label="筛选样本" placeholder="查找模型、片段、原文或识别结果">
-<section><table><thead><tr><th>片段 / 模型</th><th>轮次</th><th>错误 / 单元</th><th>参考文本</th><th>识别结果</th></tr></thead>
+<section><table><thead><tr><th>片段 / 模型</th><th>轮次</th><th>错误 / 单元</th><th>首字 ms</th><th>RSS MiB</th><th>参考文本</th><th>识别结果</th></tr></thead>
 <tbody id="cases">{{range .Rows}}<tr><td>{{.Clip}}<br>{{.Model}} · {{.Config}} · {{.SNR}}</td><td>{{.Round}}</td>
-<td>{{.Errors}} / {{.Units}}</td><td class="text">{{.Reference}}</td><td class="text">{{if .Failure}}<b>{{.Failure}}</b><br>{{end}}{{.Text}}</td></tr>{{end}}</tbody></table></section>
+<td>{{.Errors}} / {{.Units}}</td><td>{{if ge .FirstMS 0}}{{.FirstMS}}{{else}}—{{end}}</td><td>{{if .RSSMiB}}{{printf "%.1f" .RSSMiB}}{{else}}—{{end}}</td><td class="text">{{.Reference}}</td><td class="text">{{if .Failure}}<b>{{.Failure}}</b><br>{{end}}{{.Text}}</td></tr>{{end}}</tbody></table></section>
 </main>
 <script>
 document.querySelector('#search').addEventListener('input',function(){

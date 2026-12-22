@@ -6,11 +6,14 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -84,13 +87,7 @@ func TestExtractAndDecode(t *testing.T) {
 	}
 	z := gzip.NewWriter(f)
 	w := tar.NewWriter(z)
-	data := make([]byte, 44+32000)
-	copy(data, "RIFF")
-	copy(data[8:], "WAVEfmt ")
-	copy(data[36:], "data")
-	for off, n := range map[int]uint32{4: 32036, 16: 16, 20: 65537, 24: 16000, 28: 32000, 32: 16<<16 | 2, 40: 32000} {
-		binary.LittleEndian.PutUint32(data[off:], n)
-	}
+	data := testWAV()
 	if err := w.WriteHeader(&tar.Header{Name: "test/12.wav", Size: int64(len(data)), Mode: 0600}); err != nil {
 		t.Fatal(err)
 	}
@@ -162,5 +159,84 @@ func TestReportAndRegression(t *testing.T) {
 	next.summarize(&r, o)
 	if len(next.Issues) != 1 {
 		t.Fatal("expected one regression")
+	}
+}
+
+func testWAV() []byte {
+	data := make([]byte, 44+32000)
+	copy(data, "RIFF")
+	copy(data[8:], "WAVEfmt ")
+	copy(data[36:], "data")
+	for off, n := range map[int]uint32{4: 32036, 16: 16, 20: 65537, 24: 16000, 28: 32000, 32: 16<<16 | 2, 40: 32000} {
+		binary.LittleEndian.PutUint32(data[off:], n)
+	}
+	return data
+}
+
+// Run a copy of this test binary as the actual child process. This exercises
+// the production stdin, stdout, file-output and shutdown protocols without
+// relying on an ASR installation or real speech in CI.
+func TestMain(m *testing.M) {
+	if os.Getenv("OTTR_ASRBENCH_STUB") == "1" && filepath.Base(os.Args[0]) == asr.CrispASRBinaryName(runtime.GOOS) {
+		if slices.Contains(os.Args, "--stream-json") {
+			if n, err := io.Copy(io.Discard, os.Stdin); err != nil || n < 120000 {
+				os.Exit(2)
+			}
+			fmt.Println(`{"type":"partial","utterance_id":1,"t0":0,"t1":0.5,"text":"draft"}`)
+			fmt.Println(`{"type":"final","utterance_id":1,"t0":0,"t1":1,"text":"A test"}`)
+			os.Exit(0)
+		}
+		i := slices.Index(os.Args, "-of")
+		if i < 0 || i+1 >= len(os.Args) {
+			os.Exit(3)
+		}
+		if err := os.WriteFile(os.Args[i+1]+".json", []byte(`{"transcription":[{"text":"A test"}]}`), 0600); err != nil {
+			os.Exit(4)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+func TestBenchmarkCLI(t *testing.T) {
+	t.Setenv("OTTR_ASRBENCH_STUB", "1")
+	root := t.TempDir()
+	bin := filepath.Join(root, "bin")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(bin, asr.FireRedVADFile), "vad")
+	child := filepath.Join(bin, asr.CrispASRBinaryName(runtime.GOOS))
+	if err := os.Link(exe, child); err != nil {
+		b, err := os.ReadFile(exe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(child, b, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(t, filepath.Join(root, "models", "cohere-transcribe-2-nano-q8_0.gguf"), "model")
+	stem := filepath.Join(root, "data", "en", "clip")
+	put(t, stem+".wav", string(testWAV()))
+	put(t, stem+".txt", "A test")
+	for _, profile := range []string{"accuracy", "smoke"} {
+		t.Run(profile, func(t *testing.T) {
+			if err := cli(t.Context(), []string{"run", "--root", root, "--bin-dir", bin, "--profile", profile, "--max-error", "0"}); err != nil {
+				t.Fatal(err)
+			}
+			paths, err := filepath.Glob(filepath.Join(root, "runs", "*", "results.json"))
+			if err != nil || len(paths) == 0 {
+				t.Fatalf("results: %v", err)
+			}
+			r, err := readReport(paths[len(paths)-1])
+			if err != nil || r.Profile != profile || len(r.Rows) != 1 || r.Rows[0].Text != "A test" || r.Summary[0].Rate != 0 {
+				t.Fatalf("%+v, %v", r, err)
+			}
+			if profile == "smoke" && (r.Rows[0].Rewrites != 1 || r.Summary[0].FinalN != 1) {
+				t.Fatalf("missing partial or final: %+v", r.Rows[0])
+			}
+		})
 	}
 }

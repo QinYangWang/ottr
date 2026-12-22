@@ -20,7 +20,7 @@ const nano = "crispasr-cohere-transcribe-2-nano-q8_0"
 type options struct {
 	root, bin, models, data, ids, sets, profile, preset, language string
 	snr, noise, baseline, input, filter, threads, steps            string
-	count, repeat, limit                                         int
+	count, repeat, minutes, limit                                int
 	maxError, delta                                              float64
 	assets, synthetic                                            bool
 }
@@ -67,6 +67,7 @@ func cli(ctx context.Context, args []string) error {
 		fs.StringVar(&o.noise, "noise", "", "background audio instead of seeded white noise")
 		fs.StringVar(&o.threads, "threads", "", "live thread sweep, e.g. 2,4,6")
 		fs.StringVar(&o.steps, "steps", "", "live step sweep in ms, e.g. 800,1200")
+		fs.IntVar(&o.minutes, "minutes", 0, "endurance duration (whole rounds, overrides --repeat)")
 		fs.IntVar(&o.repeat, "repeat", 0, "rounds (default 1, performance 3, endurance 30)")
 		fs.IntVar(&o.limit, "limit", 0, "positive cap per language, default smoke 1, otherwise all")
 		fs.StringVar(&o.baseline, "baseline", "", "previous results.json for matched comparisons")

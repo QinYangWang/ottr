@@ -29,15 +29,22 @@ func digest(path string) (string, error) {
 	return fmt.Sprintf("%x", h.Sum(nil)), err
 }
 
-// Public corpora use a first-download checksum. Model downloads are pinned
-// separately by Ottr. A modified cache must be explicitly cleared by its owner.
+// The SHA-256 values are from the Hugging Face file pages (not the Xet hashes).
+var archiveHashes = map[string]string{
+	"cmn_hans_cn.tar.gz": "09d19ad18f5d7e91076880807e866cd16abd924c7052b55f71cdae91714fc166",
+	"ja_jp.tar.gz":       "5de465fa7aaafc4e2c13aba44771550b8cd2dd29bb9b265daeb6d92ca8e0c136",
+	"en_us.tar.gz":       "d9c2e37b41aacd41bc283554a0a82b5476b36887049774ecb2819dcaaa55a356",
+}
+
+// Text and W3C inputs use a first-download checksum. Models are pinned by Ottr.
 func cached(ctx context.Context, path, url string) error {
+	want := archiveHashes[filepath.Base(path)]
 	if stamp, err := os.ReadFile(path + ".sha256"); err == nil {
 		sum, err := digest(path)
 		if err != nil {
 			return err
 		}
-		if string(stamp) != sum+"  "+url+"\n" {
+		if (want != "" && want != sum) || string(stamp) != sum+"  "+url+"\n" {
 			return fmt.Errorf("cache mismatch: %s", path)
 		}
 		return nil
@@ -75,6 +82,9 @@ func cached(ctx context.Context, path, url string) error {
 	}
 	if n == 0 || n > capBytes {
 		return fmt.Errorf("unexpected size %d for %s", n, url)
+	}
+	if want != "" && fmt.Sprintf("%x", h.Sum(nil)) != want {
+		return fmt.Errorf("archive checksum mismatch: %s", url)
 	}
 	if err := os.Rename(f.Name(), path); err != nil {
 		return err
@@ -212,6 +222,15 @@ func prepare(ctx context.Context, o options) error {
 				return err
 			}
 			parent := filepath.Join(o.data, set)
+			dst := filepath.Join(parent, "fleurs")
+			refHash, err := digest(tsv)
+			if err != nil {
+				return err
+			}
+			stamp := fmt.Sprintf("%s %s %d", archiveHashes[filepath.Base(archive)], refHash, o.count)
+			if saved, err := os.ReadFile(filepath.Join(dst, ".source")); err == nil && string(saved) == stamp {
+				continue
+			}
 			if err := os.MkdirAll(parent, 0700); err != nil {
 				return err
 			}
@@ -223,7 +242,9 @@ func prepare(ctx context.Context, o options) error {
 			if err := extractFleurs(dir, archive, tsv, o.count); err != nil {
 				return err
 			}
-			dst := filepath.Join(parent, "fleurs")
+			if err := os.WriteFile(filepath.Join(dir, ".source"), []byte(stamp), 0600); err != nil {
+				return err
+			}
 			if _, err := os.Stat(dst); err == nil {
 				old := filepath.Join(cache, "previous-"+filepath.Base(dir))
 				if err := os.Rename(dst, old); err != nil {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"ottr/internal/models"
+	"ottr/internal/sysres"
 )
 
 // BenchmarkInput uses the same decoder and sample rate as file transcription.
@@ -69,6 +70,7 @@ type BenchmarkStream struct {
 	PeriodMS                    int64
 	PeakMS, DroppedMS, PacerMS  float64
 	CPUSeconds                  float64
+	RoundRSS                    []uint64
 }
 
 // Replay sends 20 ms packets at wall clock speed. Rounds share one worker.
@@ -89,10 +91,15 @@ func (e BenchmarkEngine) Replay(ctx context.Context, audio []float32, rounds int
 	defer s.Close()
 	period := (len(audio)+319)/320 + 150
 	out.PeriodMS = int64(period * 20)
+	out.RoundRSS = make([]uint64, rounds)
 	var packet [320 * 4]byte
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
 	for n := range rounds * period {
+		if n%50 == 0 || n%period == period-1 {
+			i := n / period
+			out.RoundRSS[i] = max(out.RoundRSS[i], sysres.ProcessByPID(s.cmd.Process.Pid).RSS)
+		}
 		base := n % period * 320
 		clear(packet[:])
 		for i := 0; i < 320 && base+i < len(audio); i++ {

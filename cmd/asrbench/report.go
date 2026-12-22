@@ -19,7 +19,7 @@ type summary struct {
 	N, Failed, Errors, Units        int
 	FirstN, FinalN, Rewrites       int
 	Rate, PeakMS, DropMS, RTF      float64
-	CPUSeconds, PacerMS            float64
+	CPUSeconds, PacerMS, RSSMiB            float64
 	FirstP50, FinalP95             int64
 	Change, Drift                  string
 }
@@ -69,6 +69,7 @@ func (r *report) summarize(old *report, o options) {
 			s.Units += row.Units
 			s.Rewrites += row.Rewrites
 			s.PeakMS = max(s.PeakMS, row.PeakMS)
+			s.RSSMiB = max(s.RSSMiB, row.RSSMiB)
 			s.PacerMS = max(s.PacerMS, row.PacerMS)
 			s.DropMS += row.DropMS
 			s.CPUSeconds += row.CPUSeconds

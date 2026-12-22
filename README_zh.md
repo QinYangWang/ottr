@@ -90,6 +90,10 @@ Ottr 支持 **macOS** 与 **Windows**，并内置自动更新。Windows 可从 G
 - **离线或云端由你决定**：使用本地语音识别、本地 Qwen 翻译与 OCR 时，音频与识别文字不会离开电脑；开启 OCR 前会显示隐私警告；只有配置云端 AI 服务商时，转录文本（以及开启 OCR 上下文后的屏幕识别文字）才会发送至你指定的服务商。
 - **零遥测统计**：不包含任何埋点或第三方分析 SDK。
 
+## 本地语音识别基准
+
+在仓库根目录运行 `go run ./cmd/asrbench prepare --sets zh,ja --count 5` 准备中文、日语和 Cohere Nano Q8，再运行 `go run ./cmd/asrbench run --profile smoke`。首次下载约 1.5 GB 加上运行时。报告保存在本机，包含识别原文。详见[参数对比、离线评分和长时间回放](docs/asrbench.md)。
+
 ## 本地开发与构建
 
 需要 Go（`go.mod` 指定 Go 1.27.3）及 C 编译器（用于 cgo 构建）：

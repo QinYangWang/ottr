@@ -24,7 +24,7 @@ type result struct {
 	FirstMS                              int64
 	FinalMS                              []int64
 	Seconds, RTF, PeakMS, DropMS, PacerMS float64
-	CPUSeconds                           float64
+	CPUSeconds, RSSMiB                   float64
 }
 
 type report struct {
@@ -62,8 +62,8 @@ func validate(o *options) error {
 	if o.repeat == 0 {
 		o.repeat = 1
 	}
-	if o.repeat < 1 || o.repeat > 500 || o.limit < 0 || o.delta < 0 || math.IsNaN(o.delta) || math.IsNaN(o.maxError) {
-		return errors.New("invalid repeat, limit or regression threshold")
+	if o.minutes < 0 || o.repeat < 1 || o.repeat > 500 || o.limit < 0 || o.delta < 0 || math.IsNaN(o.delta) || math.IsNaN(o.maxError) {
+		return errors.New("invalid duration, repeat, limit or regression threshold")
 	}
 	return nil
 }
@@ -115,6 +115,9 @@ func streamScores(stream asr.BenchmarkStream, count int) []result {
 		rows[i].Text = strings.Join(texts[i], " ")
 		rows[i].PeakMS = stream.PeakMS
 		rows[i].PacerMS = stream.PacerMS
+		if i < len(stream.RoundRSS) {
+			rows[i].RSSMiB = float64(stream.RoundRSS[i]) / (1 << 20)
+		}
 	}
 	// Attribute whole-process counters once. Drops invalidate the session clock.
 	rows[0].CPUSeconds = stream.CPUSeconds
@@ -226,8 +229,21 @@ func run(ctx context.Context, o options) error {
 	if err != nil {
 		return err
 	}
-	if o.profile == "endurance" && o.filter == "" {
+	if o.profile == "endurance" {
+		if o.filter != "" && len(cases) > 1 {
+			return errors.New("endurance needs a single clip, narrow --filter")
+		}
 		cases = cases[:1]
+	}
+	if o.minutes > 0 {
+		if o.profile != "endurance" || o.minutes > 720 {
+			return errors.New("--minutes requires endurance and a maximum of 720 minutes")
+		}
+		pcm, err := cases[0].load(ctx)
+		if err != nil {
+			return err
+		}
+		o.repeat = int(math.Ceil(float64(o.minutes*60*50) / float64((len(pcm)+319)/320+150)))
 	}
 	models, err := discover(o)
 	if err != nil {
