@@ -21,6 +21,7 @@ type Tuning struct {
 	PresetID           string  `json:"presetId,omitempty"`
 	Sensitivity        string  `json:"sensitivity"`        // "conservative" | "balanced" | "aggressive"
 	SuppressNST        bool    `json:"suppressNst"`        // -sns
+	Verbatim           bool    `json:"verbatim,omitempty"` // keep disfluencies in live Cohere captions
 	FilterHallucinated bool    `json:"filterHallucinated"` // filter BGM/music hallucination patterns
 	VADThreshold       float64 `json:"vadThreshold"`       // 0.20 .. 0.90
 	VADMinSpeechMs     int     `json:"vadMinSpeechMs"`     // 100 .. 1500
@@ -97,6 +98,7 @@ func (t Tuning) SameValues(other Tuning) bool {
 	a, b := t.Normalized(), other.Normalized()
 	return a.Sensitivity == b.Sensitivity &&
 		a.SuppressNST == b.SuppressNST &&
+		a.Verbatim == b.Verbatim &&
 		a.FilterHallucinated == b.FilterHallucinated &&
 		math.Abs(a.VADThreshold-b.VADThreshold) < 0.005 &&
 		a.VADMinSpeechMs == b.VADMinSpeechMs &&
@@ -144,6 +146,23 @@ func BuiltinTuningPresets() []TuningPreset {
 				VADMinSpeechMs:     250,
 				SilenceFinalMs:     600,
 				MaxUtteranceSec:    10,
+			},
+		},
+		{
+			ID:      "mixed_speech",
+			Name:    "Mixed speech (ZH/JA or ZH/EN)",
+			Detail:  "Choose Auto for language. Keep short speech and allow longer pauses.",
+			Builtin: true,
+			Tuning: Tuning{
+				PresetID:           "mixed_speech",
+				Sensitivity:        "balanced",
+				SuppressNST:        true,
+				Verbatim:           true,
+				FilterHallucinated: true,
+				VADThreshold:       0.52,
+				VADMinSpeechMs:     200,
+				SilenceFinalMs:     1000,
+				MaxUtteranceSec:    18,
 			},
 		},
 		{

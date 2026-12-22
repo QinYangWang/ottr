@@ -133,8 +133,8 @@ func isFillerUtterance(text string) bool {
 	if fillerWords[core] {
 		return true
 	}
-	// A single isolated rune (e.g. "あ", "嗯", "a") is almost always a filler/breath.
-	return len([]rune(core)) <= 1
+	// Single Han characters such as 对 and 不 can be complete answers.
+	return len([]rune(core)) == 1 && !unicode.Is(unicode.Han, []rune(core)[0])
 }
 
 // subtitleLines is what the overlay shows: the newest lines, oldest first,

@@ -18,26 +18,43 @@ type LiveWriter interface {
 // is none: no model installed, or live text turned off.
 type LiveStarter func(rate, channels int) (LiveWriter, error)
 
-// liveFeed hands the capture's PCM to the live sink without blocking the
-// capture goroutine, opening the sink with the first packet's format: one
-// buffer is offered at a time, and buffers written while the sink still
-// holds the last one are dropped.
-//
-// shortcut: only the first audio stream is transcribed, so a recording of
-// system audio and the microphone gets live text from one of them; open one
-// sink per stream, and mix them, when that matters.
+// A recording feeds ASR from the mixer. Standalone listening takes device
+// packets directly. Both use one ordered worker per enabled session.
 type liveFeed struct {
 	starter LiveStarter
+	mixed   bool
 
 	mu      sync.Mutex
-	w       LiveWriter
-	rate    int
-	ch      int
+	session *liveSession
 	stop    bool
 	enabled atomic.Bool
+	paused  atomic.Bool
+}
 
-	busy   atomic.Bool
-	paused atomic.Bool
+type liveSession struct {
+	rate, channels int
+	packets        chan []byte
+	done           chan struct{}
+	dropped        atomic.Int64 // bytes not accepted by the capture queue
+}
+
+func (s *liveSession) run(w LiveWriter) {
+	defer close(s.done)
+	defer w.Close()
+	report := func() {
+		if n := s.dropped.Swap(0); n > 0 {
+			if observer, ok := w.(interface{ CaptureDropped(int64) }); ok {
+				observer.CaptureDropped(n * 1000 / int64(4*s.rate*s.channels))
+			}
+		}
+	}
+	for packet := range s.packets {
+		report()
+		if _, err := w.Write(packet); err != nil {
+			return
+		}
+	}
+	report()
 }
 
 func newLiveFeed(starter LiveStarter) *liveFeed {
@@ -47,9 +64,7 @@ func newLiveFeed(starter LiveStarter) *liveFeed {
 }
 
 // setEnabled turns live speech recognition on or off without stopping the
-// recording. Turning it off closes any open live writer immediately so its
-// worker subprocess can exit and return ONNX Runtime memory to the OS; turning
-// it back on reopens the writer on the next audio packet.
+// recording. A detached worker drains queued packets before closing.
 func (f *liveFeed) setEnabled(on bool) {
 	if f == nil {
 		return
@@ -59,63 +74,73 @@ func (f *liveFeed) setEnabled(on bool) {
 		return
 	}
 	f.mu.Lock()
-	w := f.w
-	f.w = nil
+	f.detach()
 	f.mu.Unlock()
-	if w != nil {
-		go w.Close()
-	}
 }
 
-// write offers one buffer of interleaved f32le samples.
-func (f *liveFeed) write(pcm []byte, rate, channels int) {
-	if f == nil || f.starter == nil || !f.enabled.Load() || len(pcm) == 0 || f.paused.Load() {
+// detach closes admission under mu. The worker owns the writer until drained.
+func (f *liveFeed) detach() *liveSession {
+	s := f.session
+	if s != nil {
+		close(s.packets)
+		f.session = nil
+	}
+	return s
+}
+
+func (f *liveFeed) enqueue(pcm []byte, rate, channels int) {
+	if f == nil || f.starter == nil || rate <= 0 || channels <= 0 || len(pcm) == 0 || f.paused.Load() {
 		return
 	}
 	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.stop || !f.enabled.Load() {
-		f.mu.Unlock()
 		return
 	}
-	if f.w == nil {
+	if f.session == nil {
 		w, err := f.starter(rate, channels)
 		if err != nil || w == nil {
 			f.stop = true
-			f.mu.Unlock()
 			return
 		}
-		f.w, f.rate, f.ch = w, rate, channels
+		f.session = &liveSession{rate: rate, channels: channels, packets: make(chan []byte, 128), done: make(chan struct{})}
+		go f.session.run(w)
 	}
-	if rate != f.rate || channels != f.ch {
-		f.mu.Unlock()
-		return // another stream's format: not transcribed
+	s := f.session
+	if rate != s.rate || channels != s.channels {
+		return
 	}
-	w := f.w
-	f.mu.Unlock()
-	if !f.busy.CompareAndSwap(false, true) {
-		return // the sink is behind: drop this buffer
+	select {
+	case s.packets <- pcm:
+	default:
+		s.dropped.Add(int64(len(pcm)))
 	}
-	buf := append([]byte(nil), pcm...)
-	go func() {
-		defer f.busy.Store(false)
-		w.Write(buf)
-	}()
 }
 
-// close closes the sink once, so that it decodes what it has left.
 func (f *liveFeed) close() {
 	if f == nil {
 		return
 	}
 	f.enabled.Store(false)
 	f.mu.Lock()
-	w := f.w
-	f.w = nil
 	f.stop = true
+	s := f.detach()
 	f.mu.Unlock()
-	if w != nil {
-		w.Close()
+	if s != nil {
+		<-s.done
 	}
+}
+
+// Device callbacks still use the feed's pause state during recording.
+func (f *liveFeed) writeDevice(pcm []float32, rate, channels int) {
+	if !f.mixed {
+		f.writeFloat(pcm, rate, channels)
+	}
+}
+
+// write copies caller-owned bytes. writeFloat already allocated its packet.
+func (f *liveFeed) write(pcm []byte, rate, channels int) {
+	f.enqueue(append([]byte(nil), pcm...), rate, channels)
 }
 
 // writeFloat is write for the float samples the capture hands the mixer, so
@@ -128,5 +153,5 @@ func (f *liveFeed) writeFloat(pcm []float32, rate, channels int) {
 	for i, v := range pcm {
 		binary.LittleEndian.PutUint32(raw[i*4:], math.Float32bits(v))
 	}
-	f.write(raw, rate, channels)
+	f.enqueue(raw, rate, channels)
 }

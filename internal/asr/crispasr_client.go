@@ -281,7 +281,7 @@ func (s *CrispTTSServer) start(ctx context.Context, stderr io.Writer) (*exec.Cmd
 
 func crispTTSArgs(backend string, port int) []string {
 	args := []string{"--server", "--backend", backend, "-m", "auto",
-		"--host", "127.0.0.1", "--port", strconv.Itoa(port), "-t", strconv.Itoa(liveThreads()), "--no-punctuation"}
+		"--host", "127.0.0.1", "--port", strconv.Itoa(port), "-t", "2", "--no-punctuation"}
 	switch backend {
 	case "piper":
 		args = append(args, "-l", "en")
@@ -376,8 +376,19 @@ func asrThreadsFor(cpus int) int {
 	return min(8, max(2, cpus-1))
 }
 
-// liveThreads picks the thread count for 1x real-time live subtitles.
-func liveThreads() int { return 2 }
+// Reserve CPU for capture, translation and the desktop. Thread count and
+// cadence are fixed for a process, so overrides take effect on the next start.
+func liveThreadsFor(cpus int) int {
+	return min(4, max(1, cpus/2))
+}
+
+func liveInt(key string, fallback, low, high int) int {
+	n, err := strconv.Atoi(os.Getenv(key))
+	if err != nil || n < low || n > high {
+		return fallback
+	}
+	return n
+}
 
 // probeCrispASRVersion runs `crispasr --version` and parses its version line.
 func probeCrispASRVersion(binPath string) (string, error) {
@@ -774,9 +785,15 @@ func liveStreamMergeGap(silenceFinalMs int) int {
 // where one subtitle line ends and the next begins.
 func crispASRStreamArgsWithTuning(mdl models.ASRModel, lang, vadPath string, tuning Tuning) []string {
 	tuning = tuning.Normalized()
-	args := append([]string{"--stream", "--stream-json"}, crispASRBaseArgsWithTuning(mdl, lang, liveThreads(), vadPath, tuning)...)
+	threads := liveInt("OTTR_LIVE_THREADS", liveThreadsFor(runtime.NumCPU()), 1, 16)
+	step := liveStreamStepMs
+	if mdl.Kind == models.KindCohereTranscribe2Nano {
+		step = 1200
+	}
+	step = liveInt("OTTR_LIVE_STEP_MS", step, 500, 3000)
+	args := append([]string{"--stream", "--stream-json"}, crispASRBaseArgsWithTuning(mdl, lang, threads, vadPath, tuning)...)
 	args = append(args,
-		"--stream-step", strconv.Itoa(liveStreamStepMs),
+		"--stream-step", strconv.Itoa(step),
 		"--stream-final-on-silence-ms", strconv.Itoa(tuning.SilenceFinalMs),
 		"--stream-vad-merge-gap-ms", strconv.Itoa(liveStreamMergeGap(tuning.SilenceFinalMs)),
 		"--stream-utterance-max-sec", strconv.Itoa(tuning.MaxUtteranceSec),
@@ -785,7 +802,11 @@ func crispASRStreamArgsWithTuning(mdl models.ASRModel, lang, vadPath string, tun
 		args = append(args, "--vad-max-speech-duration-s", strconv.Itoa(tuning.MaxUtteranceSec))
 	}
 	if mdl.Backend == "cohere_v2" {
-		args = append(args, "--transcript-mode", "clean")
+		mode := "clean"
+		if tuning.Verbatim {
+			mode = "verbatim"
+		}
+		args = append(args, "--transcript-mode", mode)
 	}
 	return args
 }
@@ -835,7 +856,7 @@ func startCrispASRStreamCommand(cmd *exec.Cmd, rate, channels int, tuning Tuning
 		conv:               NewConverter(rate, channels),
 		emit:               emit,
 		filterHallucinated: tuning.FilterHallucinated,
-		queue:              make(chan []byte, 64),
+		queue:              make(chan []byte, 2048),
 		done:               make(chan struct{}),
 		readEnd:            make(chan struct{}),
 		stderr:             stderr,
@@ -871,6 +892,8 @@ type crispasrLiveSink struct {
 	queued  int64
 	dropped int64
 	warned  bool
+	behind  bool
+	peak    int64
 	closed  bool
 }
 
@@ -892,36 +915,61 @@ func (s *crispasrLiveSink) push(b []byte) {
 		return
 	}
 	// 16 kHz mono s16le = 32 bytes per millisecond.
-	ms := int64(len(b)) / 32
+	size := int64(len(b))
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
 		return
 	}
-	fits := s.queued+ms <= liveQueueAudio
+	fits := s.queued+size <= liveQueueAudio*32
 	if fits {
-		s.queued += ms
+		s.queued += size
+		s.peak = max(s.peak, s.queued)
 	}
 	s.mu.Unlock()
 	if fits {
 		select {
 		case s.queue <- b:
+			s.checkBacklog()
 			return
 		default:
 		}
 		s.mu.Lock()
-		s.queued -= ms
+		s.queued -= size
 		s.mu.Unlock()
 	}
+	s.recordDrop(size)
+}
+
+// CaptureDropped reports losses before resampling in the same time units.
+func (s *crispasrLiveSink) CaptureDropped(ms int64) {
+	s.recordDrop(ms * 32)
+}
+
+func (s *crispasrLiveSink) checkBacklog() {
 	s.mu.Lock()
-	s.dropped += ms
-	warn := !s.warned && s.dropped >= liveWarnAudio
+	ms := s.queued / 32
+	warn := ms >= 2000 && !s.behind
 	if warn {
-		s.warned = true
+		s.behind = true
 	}
 	s.mu.Unlock()
 	if warn && s.emit != nil {
-		s.emit(LiveSubtitle{Warn: "Live text is behind the recording; it catches up when the audio pauses"})
+		s.emit(LiveSubtitle{Warn: fmt.Sprintf("Live ASR backlog: %d ms", ms)})
+	}
+}
+
+func (s *crispasrLiveSink) recordDrop(size int64) {
+	s.mu.Lock()
+	s.dropped += size
+	warn := !s.warned && s.dropped >= liveWarnAudio*32
+	if warn {
+		s.warned = true
+	}
+	dropped, peak := s.dropped/32, s.peak/32
+	s.mu.Unlock()
+	if warn && s.emit != nil {
+		s.emit(LiveSubtitle{Warn: fmt.Sprintf("Live ASR dropped %d ms of audio (peak queue %d ms)", dropped, peak)})
 	}
 }
 
@@ -939,7 +987,10 @@ func (s *crispasrLiveSink) writeLoop() {
 			b = packet
 		}
 		s.mu.Lock()
-		s.queued -= int64(len(b)) / 32
+		s.queued -= int64(len(b))
+		if s.queued < 500*32 {
+			s.behind = false
+		}
 		s.mu.Unlock()
 		if _, err := s.stdin.Write(b); err != nil {
 			return

@@ -217,6 +217,8 @@ func TestIsHallucinatedSpeech(t *testing.T) {
 // closed after 450 ms of silence cuts Japanese speech mid-phrase, and the
 // recognizer then decodes the fragment without its context.
 func TestCrispASRStreamArgsLiveSegmentation(t *testing.T) {
+	t.Setenv("OTTR_LIVE_THREADS", "2")
+	t.Setenv("OTTR_LIVE_STEP_MS", "800")
 	t.Setenv("OTTR_CRISPASR_GPU", "")
 	t.Setenv("OTTR_VAD_THRESHOLD", "")
 	mdl := models.ASRModel{
@@ -426,5 +428,51 @@ func TestServiceTuningAndCustomPresets(t *testing.T) {
 	}
 	if got := s.GetTuning(); got.PresetID != "" {
 		t.Errorf("deleted preset left PresetID=%q", got.PresetID)
+	}
+}
+
+func TestMixedNanoLiveDefaults(t *testing.T) {
+	for cpus, want := range map[int]int{1: 1, 4: 2, 8: 4, 12: 4, 24: 4} {
+		if got := liveThreadsFor(cpus); got != want {
+			t.Errorf("%d CPUs: %d threads, want %d", cpus, got, want)
+		}
+	}
+	t.Setenv("OTTR_LIVE_THREADS", "6")
+	t.Setenv("OTTR_LIVE_STEP_MS", "0")
+	t.Setenv("OTTR_VAD_THRESHOLD", "")
+	var tuning Tuning
+	for _, p := range BuiltinTuningPresets() {
+		if p.ID == "mixed_speech" {
+			tuning = p.Tuning
+		}
+	}
+	mdl := models.ASRModel{Kind: models.KindCohereTranscribe2Nano, Backend: "cohere_v2"}
+	args := crispASRStreamArgsWithTuning(mdl, "auto", "vad", tuning)
+	want := map[string]string{"-t": "6", "--stream-step": "1200", "--transcript-mode": "verbatim",
+		"--vad-threshold": "0.52", "--vad-min-speech-duration-ms": "200", "--stream-final-on-silence-ms": "1000"}
+	for i, arg := range args {
+		if arg == "-l" {
+			t.Fatal("forced a language in auto mode")
+		}
+		if v, ok := want[arg]; ok && i+1 < len(args) && args[i+1] == v {
+			delete(want, arg)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing %v in %v", want, args)
+	}
+}
+
+func TestLiveQueueCountsFractionalPacketsAndWarns(t *testing.T) {
+	var warnings []string
+	s := &crispasrLiveSink{queue: make(chan []byte, 3), emit: func(sub LiveSubtitle) {
+		warnings = append(warnings, sub.Warn)
+	}}
+	s.push(make([]byte, 16))
+	s.push(make([]byte, 16))
+	s.push(make([]byte, 1999*32))
+	s.push(make([]byte, 250*32))
+	if s.queued != 2000*32 || s.dropped != 250*32 || len(warnings) != 2 {
+		t.Fatalf("queued=%d dropped=%d warnings=%v", s.queued, s.dropped, warnings)
 	}
 }

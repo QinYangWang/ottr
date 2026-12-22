@@ -130,6 +130,6 @@ func goDarwinPCM(ctx C.uintptr_t, samples *C.float, frames, rate, channels C.int
 		st.emit(st.name, pcm, int(rate), int(channels))
 	}
 	if st.sink != nil {
-		st.sink.writeFloat(pcm, int(rate), int(channels))
+		st.sink.writeDevice(pcm, int(rate), int(channels))
 	}
 }

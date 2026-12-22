@@ -19,7 +19,7 @@ const (
 	// liveQueueAudio caps how much unconsumed audio is queued for the streaming
 	// child before dropping buffers so the capture thread never blocks.
 	liveQueueAudio = 20 * 1000 // ms
-	liveWarnAudio  = 4 * 1000  // ms dropped before warning the user
+	liveWarnAudio  = 250       // ms dropped before warning the user
 )
 
 // StartLive opens a dedicated spawn-and-kill `crispasr --stream --stream-json`

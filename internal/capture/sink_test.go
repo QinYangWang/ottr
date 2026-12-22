@@ -109,3 +109,21 @@ func TestLiveFeedQueuesBurstAndDrainsOnClose(t *testing.T) {
 		}
 	}
 }
+
+func TestLiveRecordingAvoidsDuplicateDevicePackets(t *testing.T) {
+	w := &countingLiveWriter{}
+	feed := newLiveFeed(func(rate, channels int) (LiveWriter, error) {
+		if rate != mixRate || channels != 2 {
+			t.Errorf("unexpected recording format %d/%d", rate, channels)
+		}
+		return w, nil
+	})
+	feed.mixed = true
+	feed.writeDevice([]float32{0.1}, 44100, 1)
+	feed.writeDevice([]float32{0.2, 0.2}, mixRate, 2)
+	feed.writeFloat([]float32{0.3, 0.3}, mixRate, 2)
+	feed.close()
+	if w.writes.Load() != 1 || w.closed.Load() != 1 {
+		t.Fatalf("writes=%d closes=%d", w.writes.Load(), w.closed.Load())
+	}
+}
