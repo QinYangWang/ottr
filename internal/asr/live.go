@@ -38,7 +38,7 @@ func (s *Service) StartLiveWithLanguage(rate, channels int, language string, emi
 	if err != nil {
 		return nil, err
 	}
-	mdl, err := s.models.FindASRModel()
+	mdl, err := s.models.FindLiveASRModel()
 	if err != nil {
 		return nil, err
 	}

@@ -560,21 +560,32 @@ func (a *App) liveASRModelSelect(t *ui.Theme) {
 	if len(options) == 0 {
 		return
 	}
-	selected := a.modelInUse
-	if selected == "" {
-		selected = options[0].Value
-	}
-	kit.Select(t, &selected, options, kit.SelectStyle{Name: a.tr("Speech recognition model"), Width: 360, Icon: iconWaveform, Bare: true, Shrink: true}, func(path string) {
-		if path == a.modelInUse {
-			return
-		}
-		for _, offer := range a.modelList {
-			if offer.Path == path {
-				a.modelInUse = offer.Path
-				a.useModel(offer)
-				return
+	selected := ""
+	if a.MM != nil {
+		dir := a.MM.LiveDir()
+		for _, option := range options {
+			if dir == option.Value {
+				selected = dir
 			}
 		}
+	}
+	options = append([]kit.SelectOption[string]{{Value: "", Label: a.tr("Follow transcription model")}}, options...)
+	kit.Select(t, &selected, options, kit.SelectStyle{Name: a.tr("Speech recognition model"), Width: 360, Icon: iconWaveform, Bare: true, Shrink: true}, func(path string) {
+		if a.MM == nil || path == a.MM.LiveDir() {
+			return
+		}
+		go func() {
+			err := a.MM.SelectLive(path)
+			a.update(func() {
+				if err != nil {
+					a.setError(err)
+					return
+				}
+				if a.subtitling {
+					a.restartSubtitles()
+				}
+			})
+		}()
 	})
 }
 

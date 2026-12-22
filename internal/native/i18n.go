@@ -713,6 +713,7 @@ var zhCN = map[string]string{
 	"Choose Auto for language. Keep short speech and allow longer pauses.": "语言请选择自动检测。保留短句，允许更长的停顿。",
 	"Verbatim live captions (Cohere)": "实时忠实转写（Cohere）",
 	"Keep spoken repetitions and filler words during live recognition.": "实时识别时保留重复内容和语气词。",
+	"Follow transcription model": "跟随离线转写模型",
 	"Quiet speech": "低声/敏感拾音",
 	"Lower VAD threshold for soft voices in quiet rooms":         "降低 VAD 门槛，适合安静环境或较小人声",
 	"Meeting / Long sentences":                                   "会议/长句模式",
