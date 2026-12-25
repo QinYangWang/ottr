@@ -18,12 +18,18 @@ type WriterConfig struct {
 }
 
 // Writer records one file without FFmpeg: it encodes pictures and sound with
-// the system's encoders and muxes them with this package's MP4 writer. It is
-// not safe for concurrent use; the recorder drives it from one goroutine.
+// the system's encoders and muxes them with this package's MP4 writer.
+// Pictures, sound and Close/Abort may be called from different goroutines.
 type Writer struct {
-	// smu serializes the encoders' sample callbacks: pictures arrive from
-	// the capture thread and sound from the audio mixer's, and both touch
-	// failed, pending, keySeen and the file, which either may create.
+	// submitMu serializes public encoder calls and Close/Abort. It is never
+	// held by sample callbacks, because an encoder may invoke its sample
+	// callback synchronously inside submit/encode.
+	submitMu  sync.Mutex
+	closed    bool
+	closeOnce sync.Once
+	// smu serializes the encoders' sample callbacks and short reads/writes of
+	// failed, videoDur, pending, keySeen and mp4. Never hold smu while calling
+	// into an encoder (submit, encode, frame or drain), which can call back.
 	smu sync.Mutex
 
 	path string
@@ -95,8 +101,13 @@ func (w *Writer) GPUDevice() uintptr {
 // WriteVideoTexture encodes a GPU texture (e.g. WGC ID3D11Texture2D* on the
 // same D3D11 device) directly on the GPU without any CPU staging readback.
 func (w *Writer) WriteVideoTexture(tex uintptr, width, height int, pts, dur time.Duration) error {
-	if w.failed != nil {
-		return w.failed
+	w.submitMu.Lock()
+	defer w.submitMu.Unlock()
+	if err := w.getFailed(); err != nil {
+		return err
+	}
+	if w.closed {
+		return errors.New("media: the writer is closed")
 	}
 	g, ok := w.video.(gpuTextureEncoder)
 	if !ok || g.gpuDevice() == 0 {
@@ -105,11 +116,13 @@ func (w *Writer) WriteVideoTexture(tex uintptr, width, height int, pts, dur time
 	if dur <= 0 {
 		dur = time.Second / time.Duration(w.cfg.FPS)
 	}
+	w.smu.Lock()
 	w.videoDur = dur
+	w.smu.Unlock()
 	if err := g.submitGPUTexture(tex, width, height, pts, w.videoSample); err != nil {
-		w.failed = err
+		return w.setFailed(err)
 	}
-	return w.failed
+	return w.getFailed()
 }
 
 // WriteVideo encodes one BGRA picture shown at pts for dur, counting from the
@@ -117,8 +130,13 @@ func (w *Writer) WriteVideoTexture(tex uintptr, width, height int, pts, dur time
 // the caller passes how long it was shown instead, which is how a still desktop
 // costs almost nothing to record.
 func (w *Writer) WriteVideo(bgra []byte, pts, dur time.Duration) error {
-	if w.failed != nil {
-		return w.failed
+	w.submitMu.Lock()
+	defer w.submitMu.Unlock()
+	if err := w.getFailed(); err != nil {
+		return err
+	}
+	if w.closed {
+		return errors.New("media: the writer is closed")
 	}
 	need := w.cfg.Width * w.cfg.Height * 4
 	if len(bgra) < need {
@@ -127,34 +145,37 @@ func (w *Writer) WriteVideo(bgra []byte, pts, dur time.Duration) error {
 	if dur <= 0 {
 		dur = time.Second / time.Duration(w.cfg.FPS)
 	}
+	w.smu.Lock()
 	w.videoDur = dur
+	w.smu.Unlock()
 	// Hardware D3D11 encoders (ADR-0004) accept BGRA directly and perform
 	// BGRA->NV12 conversion on the GPU via ID3D11VideoProcessor.
 	if hw, ok := w.video.(bgraVideoEncoder); ok && hw.hardware() {
 		if err := hw.submitBGRA(bgra, w.cfg.Width*4, pts, w.videoSample); err != nil {
-			w.failed = err
+			return w.setFailed(err)
 		}
-		return w.failed
+		return w.getFailed()
 	}
 	// Software fallback: the encoder hands over its own NV12 input picture so
 	// converting straight into it keeps a frame at one copy and allocates nothing.
 	nv12, err := w.video.frame()
 	if err != nil {
-		w.failed = err
-		return err
+		return w.setFailed(err)
 	}
 	bgraToNV12(nv12, bgra, w.cfg.Width, w.cfg.Height)
 	if err := w.video.submit(pts, w.videoSample); err != nil {
-		w.failed = err
+		return w.setFailed(err)
 	}
-	return w.failed
+	return w.getFailed()
 }
 
 // WritePCM takes 48 kHz stereo float samples in [-1, 1], interleaved, as WASAPI
 // hands them over, and keeps them until a whole AAC block is ready.
 func (w *Writer) WritePCM(pcm []float32, pts time.Duration) error {
-	if w.failed != nil {
-		return w.failed
+	w.submitMu.Lock()
+	defer w.submitMu.Unlock()
+	if err := w.getFailed(); err != nil {
+		return err
 	}
 	if w.audio == nil {
 		return errors.New("media: this file has no audio track")
@@ -167,11 +188,25 @@ func (w *Writer) WritePCM(pcm []float32, pts time.Duration) error {
 		w.pcm = append(w.pcm, int16(clamp(pcm[i])*32767))
 		if len(w.pcm) == block {
 			if err := w.audio.encode(w.pcm, w.pcmPts, w.audioSample); err != nil {
-				w.failed = err
-				return err
+				return w.setFailed(err)
 			}
 			w.pcm = w.pcm[:0]
 		}
+	}
+	return w.getFailed()
+}
+
+func (w *Writer) getFailed() error {
+	w.smu.Lock()
+	defer w.smu.Unlock()
+	return w.failed
+}
+
+func (w *Writer) setFailed(err error) error {
+	w.smu.Lock()
+	defer w.smu.Unlock()
+	if w.failed == nil && err != nil {
+		w.failed = err
 	}
 	return w.failed
 }
@@ -294,11 +329,18 @@ func (w *Writer) ensureMP4() error {
 
 // Close finishes the file and reports what it holds, without probing it.
 func (w *Writer) Close() (Info, error) {
-	if w.failed != nil {
-		w.abortFiles()
-		return Info{}, w.failed
+	w.submitMu.Lock()
+	defer w.submitMu.Unlock()
+	if w.closed {
+		return Info{}, errors.New("media: the writer is already closed")
+	}
+	w.closed = true
+	if err := w.getFailed(); err != nil {
+		_ = w.abortFiles()
+		return Info{}, err
 	}
 	if err := w.video.drain(w.videoSample); err != nil {
+		w.setFailed(err)
 		w.abortFiles()
 		return Info{}, err
 	}
@@ -310,6 +352,7 @@ func (w *Writer) Close() (Info, error) {
 	// padded; pad it when a transcript needs the very last millisecond.
 	if w.audio != nil {
 		if err := w.audio.drain(w.audioSample); err != nil {
+			w.setFailed(err)
 			w.abortFiles()
 			return Info{}, err
 		}
@@ -318,11 +361,14 @@ func (w *Writer) Close() (Info, error) {
 }
 
 func (w *Writer) finish() (Info, error) {
-	if w.mp4 == nil {
-		w.abortFiles()
+	w.smu.Lock()
+	m := w.mp4
+	w.smu.Unlock()
+	if m == nil {
+		_ = w.abortFiles()
 		return Info{}, errors.New("media: nothing was encoded")
 	}
-	info, err := w.mp4.Close()
+	info, err := m.Close()
 	w.closeEncoders()
 	if err != nil {
 		return Info{}, err
@@ -332,28 +378,30 @@ func (w *Writer) finish() (Info, error) {
 
 // Abort stops the recording and removes what was written: nothing happened.
 func (w *Writer) Abort() error {
+	w.submitMu.Lock()
+	defer w.submitMu.Unlock()
+	w.closed = true
+	return w.abortFiles()
+}
+
+func (w *Writer) abortFiles() error {
 	w.closeEncoders()
-	if w.mp4 != nil {
-		return w.mp4.Abort()
+	w.smu.Lock()
+	m := w.mp4
+	w.smu.Unlock()
+	if m != nil {
+		return m.Abort()
 	}
 	return nil
 }
 
-func (w *Writer) abortFiles() {
-	w.closeEncoders()
-	if w.mp4 != nil {
-		_ = w.mp4.Abort()
-		w.mp4 = nil
-	}
-}
-
 func (w *Writer) closeEncoders() {
-	if w.video != nil {
-		w.video.close()
-		w.video = nil
-	}
-	if w.audio != nil {
-		w.audio.close()
-		w.audio = nil
-	}
+	w.closeOnce.Do(func() {
+		if w.video != nil {
+			w.video.close()
+		}
+		if w.audio != nil {
+			w.audio.close()
+		}
+	})
 }

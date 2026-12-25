@@ -107,7 +107,7 @@ func (a *App) provisionalLines(t *ui.Theme, dimmed bool) {
 			row.Style(s.Opacity(0.75))
 		}
 		row.Children(func() {
-			mono(ui.Text(fmtDuration(line.at))).Style(s.FontSize(11), s.TextColor(p.Label3))
+			ui.Text(fmtDuration(line.at)).Style(s.FontFeatures("tnum"), s.FontSize(11), s.TextColor(p.Label3))
 			ui.Text(line.text).Style(s.FontSize(13), s.TextColor(p.Label2))
 		})
 	}
@@ -173,7 +173,7 @@ func (a *App) transcribingPanel(t *ui.Theme, m library.Media) {
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(8)).Label(a.tr("Transcription progress")).Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 						ui.Text(a.transcribeStage(job)).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.Label), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-						mono(ui.Text(a.trf("%d%%", int(job.Progress*100)))).Style(s.FontSize(12), s.TextColor(p.Label2), s.NoShrink(true))
+						ui.Text(a.trf("%d%%", int(job.Progress*100))).Style(s.FontFeatures("tnum"), s.FontSize(12), s.TextColor(p.Label2), s.NoShrink(true))
 					})
 					value := job.Progress
 					if !job.Running() || value <= 0 {

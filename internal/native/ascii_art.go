@@ -497,18 +497,17 @@ func (s *asciiArtState) renderOtterPixels(cols, rows, w, h int, t float64) {
 					cg = clampByte(88 + 122*energy)
 					cb = clampByte(138 + 108*energy)
 				} else {
-					// Calm night sky with subtle acoustic halo & gentle drifting sparkles.
+					// Calm night sky with a smooth acoustic halo, without pixel-scale noise.
 					haloD := math.Hypot(px, oy+0.08)
-					halo := math.Exp(-haloD*haloD*3.2) * (0.45 + 0.20*math.Sin(haloD*10.0-t*1.1))
-					twinkle := 0.5 + 0.5*math.Sin(float64(col)*12.9898+float64(row)*78.233+t*0.9)
-					energy := clamp01(halo*0.55 + math.Pow(twinkle, 9.0)*0.45)
-					if energy < 0.13 {
+					halo := math.Exp(-haloD*haloD*4.0) * (0.55 + 0.12*math.Sin(haloD*8.0-t*0.9))
+					energy := clamp01(halo * 0.42)
+					if energy < 0.08 {
 						continue
 					}
 					drawn = true
-					cr = clampByte(42 + 88*energy)
-					cg = clampByte(72 + 125*energy)
-					cb = clampByte(132 + 110*energy)
+					cr = clampByte(24 + 50*energy)
+					cg = clampByte(64 + 90*energy)
+					cb = clampByte(112 + 120*energy)
 				}
 			}
 

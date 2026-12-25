@@ -139,7 +139,7 @@ var (
 	// ui.Spinner, not an icon.
 	iconCopy       = outline("copy-01")
 	iconRefresh    = outline("refresh-cw")
-	iconRegenerate = outline("sparkles")
+	iconRegenerate = outline("refresh-cw")
 
 	iconArrowUp       = outline("arrow-up-02")
 	iconArrowDown     = outline("arrow-down-02")
@@ -148,7 +148,6 @@ var (
 	iconFilm          = outline("film-01")
 	iconFolderOpen    = outline("folder-open")
 	iconImage         = outline("image-01")
-	iconSparkles      = outline("sparkles")
 	iconStop          = outline("stop")
 	iconAlertTriangle = outline("alert-02")
 	iconType          = outline("file-text")

@@ -438,7 +438,7 @@ func (a *App) summaryModelMenu(t *ui.Theme) {
 	if !a.localTransLoaded {
 		a.loadLocalTransModels()
 	}
-	btn := kit.IconButton(t, iconSparkles, a.tr("Model"), nil)
+	btn := kit.IconButton(t, iconProvider, a.tr("Model"), nil)
 	kit.MenuButton(btn, t, func(mn *ui.Menu) {
 		var llms []translate.LocalModelOffer
 		for _, o := range a.localTransModels {

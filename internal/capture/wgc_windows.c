@@ -309,8 +309,18 @@ static BOOL CALLBACK collect_window(HWND hwnd, LPARAM lp) {
 	WindowCtx *wc = (WindowCtx *)lp;
 	DWORD pid = 0;
 	if (!IsWindowVisible(hwnd)) return TRUE;
+	/* Minimized windows cannot be captured usefully (WGC delivers nothing and
+	 * PrintWindow returns a stale or black bitmap). */
+	if (IsIconic(hwnd)) return TRUE;
 	GetWindowThreadProcessId(hwnd, &pid);
 	if (pid == GetCurrentProcessId()) return TRUE;
+
+	/* Protected windows (WDA_MONITOR or WDA_EXCLUDEFROMCAPTURE, e.g. DRM players
+	 * and password prompts) are guaranteed to capture as solid black. */
+	DWORD affinity = WDA_NONE;
+	if (GetWindowDisplayAffinity(hwnd, &affinity) && affinity != WDA_NONE) {
+		return TRUE;
+	}
 
 	LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
 	if ((exStyle & WS_EX_TOOLWINDOW) && !(exStyle & WS_EX_APPWINDOW)) {
@@ -350,11 +360,11 @@ static BOOL CALLBACK collect_window(HWND hwnd, LPARAM lp) {
 		w = (int)(r.right - r.left);
 		h = (int)(r.bottom - r.top);
 		if (w <= 0 || h <= 0) {
-			w = 0; /* minimized: listed, but with no size to show */
-			h = 0;
+			free(name);
+			return TRUE;
 		}
 	}
-	if (!IsIconic(hwnd) && (w < 64 || h < 64)) {
+	if (w < 64 || h < 64) {
 		free(name);
 		return TRUE;
 	}
@@ -460,6 +470,13 @@ void *ottr_wgc_open_shared(const char *id, int cursor, int max_fps,
 	if (parse_id(id, &hwnd, &monitor) != 0) {
 		if (err && errlen > 0) snprintf(err, (size_t)errlen, "%s is not capturable any more", id);
 		return NULL;
+	}
+	if (hwnd) {
+		DWORD affinity = WDA_NONE;
+		if (IsIconic(hwnd) || (GetWindowDisplayAffinity(hwnd, &affinity) && affinity != WDA_NONE)) {
+			if (err && errlen > 0) snprintf(err, (size_t)errlen, "window is minimized or protected");
+			return NULL;
+		}
 	}
 
 	Stream *s = (Stream *)calloc(1, sizeof(Stream));
@@ -733,6 +750,22 @@ int ottr_wgc_init(void) {
 	return 0;
 }
 
+/* dib_is_blank rejects bitmaps that are nearly all pure black (<= RGB(4,4,4)).
+ * Dark-themed apps (#1e1e1e) pass comfortably; failed PrintWindow calls on
+ * DirectComposition/Electron windows fail this check and trigger fallback. */
+static int dib_is_blank(const uint8_t *bits, int w, int h) {
+	if (!bits || w <= 0 || h <= 0) return 1;
+	size_t total = 0, black = 0;
+	for (int y = 0; y < h; y++) {
+		const uint8_t *row = bits + (size_t)y * (size_t)w * 4;
+		for (int x = 0; x < w; x++, row += 4) {
+			total++;
+			if (row[0] <= 4 && row[1] <= 4 && row[2] <= 4) black++;
+		}
+	}
+	return total == 0 || black * 1000 >= total * 995;
+}
+
 int ottr_wgc_snapshot(const char *id, int max_w,
 	uint8_t **out_rgba, int *out_w, int *out_h) {
 	if (!id || !out_rgba || !out_w || !out_h) return -1;
@@ -746,13 +779,28 @@ int ottr_wgc_snapshot(const char *id, int max_w,
 	if (parse_id(id, &hwnd, &monitor) != 0) return -1;
 
 	int sw = 0, sh = 0;
-	int sx = 0, sy = 0;
+	int sx = 0, sy = 0, bw = 0, bh = 0;
 	if (hwnd) {
 		if (IsIconic(hwnd)) return -1;
-		RECT rc = {0};
-		if (!GetWindowRect(hwnd, &rc)) return -1;
-		sw = rc.right - rc.left;
-		sh = rc.bottom - rc.top;
+		DWORD affinity = WDA_NONE;
+		if (GetWindowDisplayAffinity(hwnd, &affinity) && affinity != WDA_NONE) return -1;
+		RECT wr = {0};
+		if (!GetWindowRect(hwnd, &wr)) return -1;
+		sw = wr.right - wr.left;
+		sh = wr.bottom - wr.top;
+		RECT er = wr;
+		DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &er, sizeof(er));
+		if (er.right > er.left && er.bottom > er.top) {
+			sx = er.left;
+			sy = er.top;
+			bw = er.right - er.left;
+			bh = er.bottom - er.top;
+		} else {
+			sx = wr.left;
+			sy = wr.top;
+			bw = sw;
+			bh = sh;
+		}
 	} else {
 		MONITORINFO mi = {0};
 		mi.cbSize = sizeof(mi);
@@ -807,10 +855,22 @@ int ottr_wgc_snapshot(const char *id, int max_w,
 		HBITMAP srcBmp = srcDC ? CreateCompatibleBitmap(screenDC, sw, sh) : NULL;
 		if (srcDC && srcBmp) {
 			HGDIOBJ oldSrc = SelectObject(srcDC, srcBmp);
-			/* PW_RENDERFULLCONTENT (2) captures DWM/DirectComposition windows
-			 * without creating any D3D11 device or WGC capture session. */
-			if (PrintWindow(hwnd, srcDC, 2) || PrintWindow(hwnd, srcDC, 0)) {
-				ok = StretchBlt(dstDC, 0, 0, dw, dh, srcDC, 0, 0, sw, sh, SRCCOPY) ? 1 : 0;
+			/* 1. PW_RENDERFULLCONTENT (2) captures DWM/DirectComposition
+			 * windows; 2. classic PrintWindow (0) for legacy windows; 3. screen
+			 * BitBlt at the visible frame bounds when PrintWindow painted black
+			 * (common for hardware-accelerated / Electron windows). */
+			if (PrintWindow(hwnd, srcDC, 2) &&
+				StretchBlt(dstDC, 0, 0, dw, dh, srcDC, 0, 0, sw, sh, SRCCOPY) &&
+				!dib_is_blank(bits, dw, dh)) {
+				ok = 1;
+			} else if (PrintWindow(hwnd, srcDC, 0) &&
+				StretchBlt(dstDC, 0, 0, dw, dh, srcDC, 0, 0, sw, sh, SRCCOPY) &&
+				!dib_is_blank(bits, dw, dh)) {
+				ok = 1;
+			} else if (!IsIconic(hwnd) &&
+				StretchBlt(dstDC, 0, 0, dw, dh, screenDC, sx, sy, bw, bh, SRCCOPY | CAPTUREBLT) &&
+				!dib_is_blank(bits, dw, dh)) {
+				ok = 1;
 			}
 			SelectObject(srcDC, oldSrc);
 		}

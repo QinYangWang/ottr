@@ -5,6 +5,8 @@ import (
 	"errors"
 	"image"
 	"io"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +23,36 @@ type Source struct {
 	Kind   string `json:"kind"` // screen | display | window
 	Name   string `json:"name"`
 	Detail string `json:"detail,omitempty"` // size, when the platform knows it
+}
+
+// OrderSources returns sources with displays in their native order and windows
+// sorted by name and ID. The OS returns windows in Z-order, which changes every
+// time the user clicks a window: without this the picker cards reshuffle under
+// the pointer and trigger source refreshes.
+func OrderSources(sources []Source) []Source {
+	if len(sources) < 2 {
+		return sources
+	}
+	out := make([]Source, 0, len(sources))
+	var wins []Source
+	for _, s := range sources {
+		if s.Kind == "window" {
+			wins = append(wins, s)
+		} else {
+			out = append(out, s)
+		}
+	}
+	sort.SliceStable(wins, func(i, j int) bool {
+		li, lj := strings.ToLower(wins[i].Name), strings.ToLower(wins[j].Name)
+		if li != lj {
+			return li < lj
+		}
+		if wins[i].Name != wins[j].Name {
+			return wins[i].Name < wins[j].Name
+		}
+		return wins[i].ID < wins[j].ID
+	})
+	return append(out, wins...)
 }
 
 // Frame is one captured image: tightly packed BGRA8888, physical pixels, and

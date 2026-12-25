@@ -3,9 +3,13 @@
 // Video comes from the platform's native capture — Windows Graphics Capture on
 // Windows — as raw BGRA frames, encoded by internal/media's H.264 encoder and
 // muxed by its MP4 writer: no media program runs. Audio comes in-process from
-// WASAPI (system loopback and microphone), is mixed to 48 kHz stereo and
+// `audiocapture` (Process Tap / CoreAudio / WASAPI) with native SCK and WASAPI
+// fallbacks, is mixed to 48 kHz stereo and
 // encoded by the same writer. The live sink hears the same PCM, so speech is
 // recognized while the recording runs.
+//
+// ADR-0006 governs audio capture (`audiocapture` with native fallbacks) and
+// the active wall-clock audio mixer; ADR-0004 governs the GPU video pipeline.
 package capture
 
 import (
@@ -214,6 +218,7 @@ func (r *Recorder) SetPaused(paused bool) {
 	r.mu.Unlock()
 	if sess != nil {
 		sess.sink.paused.Store(paused)
+		sess.mix.setPaused(paused)
 		StateChanged.Broadcast(r.State())
 	}
 }
@@ -315,22 +320,13 @@ func (r *Recorder) start(cfg Config, openWriter func(string, media.WriterConfig)
 	}
 	// The sound of every device is mixed to 48 kHz stereo and handed to the
 	// writer; the same chunks go to the live sink for subtitles.
-	sources := 0
-	if cfg.SystemAudio {
-		sources++
-	}
-	if cfg.Mic {
-		sources++
-	}
-	mix := newMixer(sources, func(pcm []float32, pts time.Duration) error {
-		if sink.paused.Load() {
-			return nil
-		}
+	mix := newMixer(func(pcm []float32, pts time.Duration) error {
 		return writer.WritePCM(pcm, pts)
 	})
 	var audio []*audioStream
 	stopAll := func() {
 		stopAudio(audio)
+		mix.abort()
 		stopCapture()
 		_ = writer.Abort()
 		// Closing ASR can publish one more subtitle via SetLiveText.
@@ -467,6 +463,7 @@ func (r *Recorder) start(cfg Config, openWriter func(string, media.WriterConfig)
 		cancel: cancel, stopGPU: stopGPU, sink: sink,
 	}
 	fail = sess.fail
+	sess.watchAudio(ctx)
 	r.current = sess
 	// The stream feeds the pump from a goroutine of its own: a picture the
 	// writer has no room for is dropped, not waited on.
@@ -603,8 +600,28 @@ func (s *session) cause() error {
 	return nil
 }
 
+// watchAudio turns a capture device's asynchronous failure into the session's
+// recorded failure cause, until ctx ends on a normal stop or cleanup.
+func (s *session) watchAudio(ctx context.Context) {
+	for _, a := range s.audio {
+		if a.failCh == nil {
+			continue
+		}
+		go func(ch <-chan error) {
+			select {
+			case err := <-ch:
+				s.fail(err)
+			case <-ctx.Done():
+			}
+		}(a.failCh)
+	}
+}
+
 func (s *session) cleanup() {
 	stopAudio(s.audio)
+	if s.mix != nil {
+		s.mix.abort()
+	}
 	s.cancel()
 	if s.previewTex != nil {
 		s.previewTex.Clear()

@@ -115,7 +115,7 @@ func Button(t *ui.Theme, kind ButtonKind, icon *ui.SVG, label string, lg bool) u
 	if lg {
 		height, pad = 36, 14
 	}
-	btn := ButtonShell(label).Tooltip("").Style(s.Height(height), s.Padding(0, pad))
+	btn := ButtonShell(label).Tooltip("").Style(s.Height(height), s.Padding(0, pad), s.Radius(RadiusControl))
 	fill, border := controlGround(t)
 	ink := p.Label
 	switch kind {
@@ -143,6 +143,12 @@ func Button(t *ui.Theme, kind ButtonKind, icon *ui.SVG, label string, lg bool) u
 		s.Hover(s.Background(hFill), s.BorderColor(hBorder), s.TextColor(hInk)))
 	if kind == Secondary && !t.Dark {
 		btn.Style(s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: p.Shadow2}))
+	}
+	if kind == Primary {
+		btn.Style(s.Shadow(
+			s.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: s.RGBA(13, 116, 206, 0.22)},
+			s.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: s.RGBA(255, 255, 255, 0.18), Inset: true},
+		))
 	}
 	btn.Style(s.Disabled(s.Background(fill), s.BorderColor(border), s.TextColor(ink), s.Opacity(0.5), s.Cursor(s.CursorDefault)))
 	btn.Children(func() {
@@ -360,7 +366,8 @@ func b2f(b bool) float32 {
 // ring, that holds rows (settings, audio sources).
 func Group(t *ui.Theme, children func()) ui.Element {
 	p := P(t)
-	return ui.Column().Style(s.Width(s.Fill), s.Radius(RadiusPanel), s.BorderWidth(1), s.BorderColor(p.Separator), s.Background(p.Cell), s.Overflow(s.Clip)).Children(children)
+	return ui.Column().Style(s.Width(s.Fill), s.Radius(RadiusPanel), s.BorderWidth(1), s.BorderColor(p.Separator), s.Background(p.Cell), s.Overflow(s.Clip),
+		s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: s.RGBA(0, 0, 0, 0.025)})).Children(children)
 }
 
 // SettingRow places a setting's explanation beside its control, as one row of
@@ -388,7 +395,7 @@ func groupRow(t *ui.Theme, first bool, title, detail string, value, control func
 	if !first {
 		GroupDivider(t, 14)
 	}
-	row := ui.Row().Style(s.Width(s.Fill), s.MinHeight(48), s.Gap(12), s.Padding(8, 14), s.Align(s.Center))
+	row := ui.Row().Style(s.Width(s.Fill), s.MinHeight(50), s.Gap(12), s.Padding(10, 14), s.Align(s.Center))
 	row.Children(func() {
 		// No line of description under the title: a constraint the row has is
 		// an info icon beside it, its detail shown on hover.
@@ -399,7 +406,7 @@ func groupRow(t *ui.Theme, first bool, title, detail string, value, control func
 			head.Style(s.NoShrink(true))
 		}
 		head.Children(func() {
-			ui.Text(title).Style(s.FontSize(TextBase), s.FontWeight(500), s.TextColor(p.Label), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+			ui.Text(title).Style(s.FontSize(TextBase), s.FontWeight(500), s.LetterSpacing(-0.1), s.TextColor(p.Label), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 			if detail != "" {
 				ui.Icon(infoIcon).Style(s.FontSize(14), s.TextColor(p.Label3), s.NoShrink(true)).Label(detail).Tooltip(detail)
 			}
@@ -459,6 +466,30 @@ func Segmented(t *ui.Theme, labels []string, chosen int, fill bool) int {
 	return picked
 }
 
+// UnderlineTabs adapts the Coss underline variant to native tab controls.
+// Keep the indicator out of flow so selection never shifts a label.
+func UnderlineTabs(t *ui.Theme, labels []string, chosen int, choose func(int)) {
+	p := P(t)
+	ui.Row().Style(s.Height(36), s.Align(s.Center), s.Gap(2)).Children(func() {
+		for i, label := range labels {
+			tab := ui.ButtonBase().Key(i).Label(label).Role(ui.RoleTab).Checked(i == chosen).
+				Style(s.Height(36), s.NoShrink(true), s.Cursor(s.CursorPointer), s.Align(s.Center), s.Justify(s.Center), s.TextColor(p.Label2))
+			if i == chosen {
+				tab.Style(s.TextColor(p.Label))
+			}
+			tab.Children(func() {
+				ui.Row().Style(s.Height(28), s.Align(s.Center), s.Padding(0, 9), s.Radius(RadiusMD), s.Hover(s.Background(p.Fill))).Children(func() {
+					ui.Text(label).Style(s.SingleLine(true), s.FontSize(TextBase), s.FontWeight(500))
+				})
+				if i == chosen {
+					ui.Box().Style(s.Position(s.Absolute), s.Left(6), s.Right(6), s.Bottom(0), s.Height(2), s.Radius(1), s.Background(p.Accent))
+				}
+			})
+			tab.OnClick(Then(func() { choose(i) }))
+		}
+	})
+}
+
 // SidePanel is a right-hand panel that enters and leaves horizontally.
 func SidePanel(t *ui.Theme, width float32, children func()) {
 	p := P(t)
@@ -487,11 +518,28 @@ func nameOf[T comparable](selected T, options []SelectOption[T]) string {
 
 // ---------------------------------------------------------------- avatars
 
-// Avatar is a speaker's round tile: a colour by number and white initials.
-func Avatar(number int, initials string, size float32) {
+// Avatar is a speaker's round tile: a deterministic dither motif rather than initials.
+func Avatar(number int, _ string, size float32) {
 	fill := SpeakerColors[max(number-1, 0)%len(SpeakerColors)]
+	ink := s.Hex("#111111")
+	cell := size * 0.18
+	gap := size * 0.08
+	seed := number*7 + 3
 	ui.Column().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(size/2), s.Align(s.Center), s.Justify(s.Center), s.Background(fill)).Children(func() {
-		ui.Text(initials).Style(s.FontSize(max(9, float32(int(size*0.4)))), s.FontWeight(600), s.TextColor(s.Hex("#111111")), s.SingleLine(true))
+		ui.Column().Style(s.Gap(gap)).Children(func() {
+			for row := 0; row < 3; row++ {
+				ui.Row().Style(s.Gap(gap)).Children(func() {
+					for col := 0; col < 3; col++ {
+						on := (seed+row*3+col*5)%4 != 0 || (row == 1 && col == 1)
+						opacity := float32(0.14)
+						if on {
+							opacity = 0.72
+						}
+						ui.Box().Style(s.Width(cell), s.Height(cell), s.Radius(cell*0.35), s.Background(ink.Alpha(opacity)))
+					}
+				})
+			}
+		})
 	})
 }
 

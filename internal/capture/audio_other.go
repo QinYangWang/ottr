@@ -4,15 +4,16 @@ package capture
 
 import "errors"
 
-type audioStream struct {
-	loopback bool
-	rate     int
-	channels int
-	name     string
-	stop     func()
+func defaultAudioHooks(bool) audioHooks {
+	// audiocapture supports PulseAudio/PipeWire directly on Linux, including
+	// when Ottr is built with CGO_ENABLED=0.
+	return audioHooks{
+		openRecorder:   openPluginRecorder,
+		legacy:         legacyStartAudioStream,
+		pluginLoopback: true,
+	}
 }
 
-func startAudioStream(loopback bool, deviceID string, sink *liveFeed,
-	emit func(name string, pcm []float32, rate, channels int)) (*audioStream, error) {
-	return nil, errors.New("audio capture is not implemented on this platform yet (Phase 6)")
+func legacyStartAudioStream(bool, string, *liveFeed, func(string, []float32, int, int)) (*audioStream, error) {
+	return nil, errors.New("no native audio fallback on this platform")
 }

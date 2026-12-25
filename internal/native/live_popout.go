@@ -120,7 +120,7 @@ func (a *App) livePopoutFrame(t *ui.Theme) {
 			}
 			ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(dotColor), s.NoShrink(true))
 			ui.Text(statusText).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.Label), s.SingleLine(true))
-			mono(ui.Text(fmtClock(a.recordingElapsed().Milliseconds()))).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(p.Label2), s.SingleLine(true))
+			ui.Text(fmtClock(a.recordingElapsed().Milliseconds())).Style(s.FontFeatures("tnum"), s.FontSize(12), s.FontWeight(500), s.TextColor(p.Label2), s.SingleLine(true))
 			ui.Spacer()
 
 			if a.recording {

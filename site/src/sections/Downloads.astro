@@ -1,5 +1,5 @@
 ---
-import CtaButton from "@/components/ui/CtaButton.astro";
+import Icon from "@/components/ui/Icon.astro";
 import { copy } from "@/copy";
 
 const channels = [
@@ -15,8 +15,8 @@ const releases = "https://github.com/QinYangWang/ottr/releases";
 const store = "https://apps.microsoft.com/detail/9n48jqp3pssc";
 ---
 
-<div id="downloads" data-tabs>
-  <div class="flex flex-wrap gap-1.5" role="tablist" aria-label={copy.en.release_channels} data-i18n-label="release_channels">
+<div id="downloads" class="downloads" data-tabs>
+  <div class="release-tabs" role="tablist" aria-label={copy.en.release_channels} data-i18n-label="release_channels">
     {channels.map(({ key, label }, index) => (
       <button type="button" id={key + "-channel"} role="tab" aria-selected={index === 0} aria-controls={key + "-downloads"} tabindex={index === 0 ? 0 : -1} data-tab data-i18n={label} class="release-tab">
         {copy.en[label]}
@@ -26,31 +26,136 @@ const store = "https://apps.microsoft.com/detail/9n48jqp3pssc";
 
   {channels.map(({ key, fallback }, index) => (
     <section id={key + "-downloads"} data-channel={key} data-panel role="tabpanel" aria-labelledby={key + "-channel"} tabindex="0" hidden={index !== 0} class="pt-3">
-      <p class="mono-label mb-2 text-ink-soft" data-release-status aria-live="polite"></p>
-      <div class="flex flex-wrap gap-2">
+      <p class="release-status" data-release-status aria-live="polite">{copy.en.release_checking}</p>
+      <div class="download-grid">
         {platforms.map(([id, label]) => (
-          <CtaButton href={releases + fallback} label={copy.en[label]} labelKey={label} size="sm" data-platform={id} target="_blank" rel="noopener" hidden />
+          <a href={releases + "/latest"} data-platform={id} target="_blank" rel="noopener" class="download-btn">
+            <Icon name="download" class="size-4" stroke={1.8} />
+            <span data-i18n={label}>{copy.en[label]}</span>
+          </a>
         ))}
         {key === "stable" && (
-          <CtaButton href={store} label={copy.en.dl_win_store} labelKey="dl_win_store" size="sm" target="_blank" rel="noopener" />
+          <a href={store} class="download-btn download-btn-quiet" target="_blank" rel="noopener">
+            <span data-i18n="dl_win_store">{copy.en.dl_win_store}</span>
+          </a>
         )}
-        <CtaButton href={releases + fallback} label={copy.en.dl_view_release} labelKey="dl_view_release" size="sm" data-release-link target="_blank" rel="noopener" />
+        <a href={releases + fallback} data-release-link class="release-all" target="_blank" rel="noopener">
+          <span data-i18n="dl_view_release">{copy.en.dl_view_release}</span>
+          <Icon name="arrow-right" class="size-3.5" stroke={1.8} />
+        </a>
       </div>
     </section>
   ))}
 </div>
 
 <style>
-  .release-tab {
-    padding: 0.35rem 0.8rem;
-    border: 1px solid var(--ink-soft);
-    border-radius: 0.65rem;
-    font-size: 0.875rem;
+  .downloads {
+    max-width: 34rem;
   }
+
+  .release-tabs {
+    display: inline-flex;
+    gap: 0.2rem;
+    padding: 0.22rem;
+    border-radius: 0.75rem;
+    background: var(--card);
+  }
+
+  .release-tab {
+    min-height: 2rem;
+    padding: 0 0.85rem;
+    border-radius: 0.55rem;
+    color: var(--ink-soft);
+    font-size: 0.875rem;
+    font-weight: 500;
+    transition: background-color 0.2s, color 0.2s, box-shadow 0.2s;
+  }
+
+  .release-tab:hover {
+    color: var(--ink);
+  }
+
   .release-tab[aria-selected="true"] {
-    border-color: var(--ink);
-    background: var(--ink);
-    color: white;
-    font-weight: 600;
+    background: #fff;
+    color: var(--ink);
+    box-shadow: 0 1px 3px rgb(16 24 40 / 10%);
+  }
+
+  .release-status {
+    min-height: 1.25rem;
+    color: var(--muted);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .download-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .download-btn {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    padding: 0 0.85rem;
+    border: 1px solid transparent;
+    border-radius: 0.7rem;
+    background:
+      linear-gradient(#fff, #fcfcfd) padding-box,
+      linear-gradient(#e3e6eb 40%, #cfd4dc) border-box;
+    color: #2b2d31;
+    font-size: 0.875rem;
+    font-weight: 550;
+    line-height: 1.2;
+    text-align: center;
+    box-shadow:
+      inset 0 1px 0 #fff,
+      0 1px 1px rgb(0 0 0 / 3%),
+      0 2px 5px -2px rgb(0 0 0 / 6%);
+    transition: color 0.15s, box-shadow 0.15s, transform 0.1s;
+  }
+
+  .download-btn:hover {
+    background:
+      linear-gradient(#fff, #f8faff) padding-box,
+      linear-gradient(#d5dfeb 40%, #b8cbe0) border-box;
+    color: var(--accent);
+  }
+
+  .download-btn:active {
+    transform: translateY(0.5px);
+    box-shadow: inset 0 1px 0 #fff;
+  }
+
+  .download-btn-quiet {
+    background: var(--card);
+    box-shadow: none;
+    color: var(--ink-soft);
+  }
+
+  .release-all {
+    display: inline-flex;
+    min-height: 2.25rem;
+    grid-column: 1 / -1;
+    align-items: center;
+    gap: 0.3rem;
+    color: var(--accent);
+    font-size: 0.8125rem;
+    font-weight: 500;
+  }
+
+  .release-all:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  @media (max-width: 420px) {
+    .download-grid {
+      grid-template-columns: 1fr;
+    }
   }
 </style>

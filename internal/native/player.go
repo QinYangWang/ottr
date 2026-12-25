@@ -291,12 +291,18 @@ func (a *App) playerSurface(t *ui.Theme, m library.Media, full bool) {
 		if m.Width > 0 && m.Height > 0 {
 			ratio = float32(m.Width) / float32(m.Height)
 		}
-		_, winH := winSize()
+		winW, winH := winSize()
 		reserve := float32(40)
 		if m.DurationMs > 0 && m.Source != "screenshot" {
-			reserve = 176 // leave room for the unified waveform + subtitle timeline below
+			reserve = 232 // leave room for the waveform timeline below
 		}
 		maxH := max(winH-TitleBarHeight-kit.ToolbarHeight-reserve, 220)
+		if winW < stackPlayerBelow {
+			maxH = winH * 0.35
+			if winW >= narrowMaxWidth {
+				maxH = min(maxH, winH-420)
+			}
+		}
 		stage.Style(s.Width(s.Fill), s.AspectRatio(ratio), s.MaxHeight(maxH), s.Radius(kit.RadiusCard))
 	}
 	// The controls fit the width the stage is laid out at.
@@ -334,12 +340,12 @@ func (a *App) playerSurface(t *ui.Theme, m library.Media, full bool) {
 			if picture != nil {
 				ui.Image(picture).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
 			}
-			play := ui.ButtonBase().Key("stage-play").Label(a.tr("Play")).Tooltip(a.tr("Play in Ottr")).Style(s.Width(56), s.Height(56), s.Radius(28), s.Align(s.Center), s.Justify(s.Center), s.Background(s.RGBA(255, 255, 255, 0.14)), s.Cursor(s.CursorPointer))
+			play := ui.ButtonBase().Key("stage-play").Label(a.tr("Play")).Tooltip(a.tr("Play in Ottr")).Style(s.Width(56), s.Height(56), s.Radius(28), s.Align(s.Center), s.Justify(s.Center), s.Background(s.RGBA(0, 0, 0, 0.56)), s.Cursor(s.CursorPointer))
 			if picture != nil {
 				play.Style(s.Attach(s.AnchorCenter, s.AnchorCenter))
 			}
-			play.Children(func() { ui.Icon(iconPlay).Style(s.FontSize(24), s.TextColor(onMedia())) })
-			play.Style(s.Hover(s.Background(s.RGBA(255, 255, 255, 0.24))))
+			play.Children(func() { ui.Icon(iconStartSolid).Style(s.FontSize(24), s.TextColor(onMedia())) })
+			play.Style(s.Hover(s.Background(s.RGBA(0, 0, 0, 0.74))))
 			play.OnClick(func() {
 				defer kit.Changed()
 
@@ -449,10 +455,10 @@ func (a *App) playbackControls(t *ui.Theme, m library.Media, width float32) {
 			})
 		}
 		ui.Row().Style(s.Gap(6), s.Padding(0, 6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			mono(ui.Text(fmtDuration(a.playbackPosition(m).Milliseconds()))).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(onMedia()))
+			ui.Text(fmtDuration(a.playbackPosition(m).Milliseconds())).Style(s.FontFeatures("tnum"), s.FontSize(13), s.FontWeight(500), s.TextColor(onMedia()))
 			if !compact {
 				ui.Text("/").Style(s.FontSize(13), s.TextColor(onMedia()), s.Opacity(0.5))
-				mono(ui.Text(fmtDuration(m.DurationMs))).Style(s.FontSize(13), s.TextColor(onMedia()), s.Opacity(0.75))
+				ui.Text(fmtDuration(m.DurationMs)).Style(s.FontFeatures("tnum"), s.FontSize(13), s.TextColor(onMedia()), s.Opacity(0.75))
 			}
 		})
 		ui.Spacer()

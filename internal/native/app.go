@@ -180,6 +180,11 @@ type App struct {
 	sources            []capture.Source
 	sourcesRefreshing  bool
 	sourcesRefreshedAt time.Time
+	// sourceChosenAt and missingSource* protect a user's window choice from
+	// being reverted to a display by a transient refresh or focus change.
+	sourceChosenAt    time.Time
+	missingSourceID   string
+	missingSourceTime time.Time
 	// screenGranted caches the OS screen capture permission (macOS TCC) so a
 	// denied app never enumerates sources, which would only fail or re-prompt.
 	screenGranted   bool
@@ -269,30 +274,29 @@ type App struct {
 	waveLoading bool
 
 	// The session shown, and its three tabs.
-	transcript        asr.Transcript
-	segs              []asr.Segment
-	trLoaded          bool
-	lang              string // the language the transcript says it is in
-	mediaLang         map[int64]string
-	mediaLangGen      map[int64]int
-	retranscribing    map[int64]int
-	importJobs        map[int64]importConfig
-	trLang            string
-	trans             translate.Translation
-	transLang         string
-	transLoading      bool
-	transLookupGen    int
-	showTranslation   bool
-	segSearchOpen     bool
-	defaultLanguage   string
-	subtitleFontSize  float32
-	sum               summary.Summary
-	sumLoaded         bool
-	segQuery          string
-	segHit            int   // the search match shown, of those the query finds
-	scrollToSegID     int64 // one-shot target segment to scroll into view in transcriptTab
-	lastWaveActiveSeg int64 // avoids calling ScrollIntoView on every frame in horizontal segment strip
-	sumLoading        bool  // a read of the summary is in flight
+	transcript       asr.Transcript
+	segs             []asr.Segment
+	trLoaded         bool
+	lang             string // the language the transcript says it is in
+	mediaLang        map[int64]string
+	mediaLangGen     map[int64]int
+	retranscribing   map[int64]int
+	importJobs       map[int64]importConfig
+	trLang           string
+	trans            translate.Translation
+	transLang        string
+	transLoading     bool
+	transLookupGen   int
+	showTranslation  bool
+	segSearchOpen    bool
+	defaultLanguage  string
+	subtitleFontSize float32
+	sum              summary.Summary
+	sumLoaded        bool
+	segQuery         string
+	segHit           int   // the search match shown, of those the query finds
+	scrollToSegID    int64 // one-shot target segment to scroll into view in transcriptTab
+	sumLoading       bool  // a read of the summary is in flight
 
 	// job is background work over the media shown: what it does, how far it
 	// has come, and what became of it.
@@ -417,6 +421,9 @@ type App struct {
 	sourcePickerMode   string
 	sourceThumbs       map[string]*ui.Bitmap
 	sourceThumbLoading map[string]bool
+	sourceThumbFailed  map[string]bool
+	sourceThumbQueue   chan string
+	sourceThumbMode    string
 	sourceThumbCancel  context.CancelFunc
 	sourceThumbGen     int64
 
@@ -618,11 +625,11 @@ const (
 	wideMinWidth   = 1100
 	narrowMaxWidth = 560
 
-	sidebarWidth = 240
-	railWidth    = 60
-	captureWidth = 360
-	docWidth     = 380 // the document panel of an item page
-	docWidthMid  = 350 // the same at 900 wide: room for both tabs and four tools
+	sidebarWidth     = 240
+	railWidth        = 60
+	captureWidth     = 360
+	docWidthMin      = 356 // room for the document tabs and their four tools
+	stackPlayerBelow = 800
 )
 
 // layoutOf names the layout a width gets.
@@ -699,6 +706,7 @@ func (a *App) frame(t *ui.Theme) {
 	p := pal(t)
 	width, _ := winSize()
 	layout := layoutOf(width)
+	inlineError := false
 	a.syncAudioMonitors()
 	a.syncPreview()
 	if m, detail := a.current(); a.videoFull && detail {
@@ -755,8 +763,6 @@ func (a *App) frame(t *ui.Theme) {
 						a.audioNotesPage(t)
 					case a.recording:
 						a.recorderPage(t)
-					case detail && !a.recording:
-						a.sessionPage(t, m)
 					case a.subtitlesOpen:
 						a.subtitlesPage(t)
 					case a.audioNotesOpen:
@@ -765,7 +771,10 @@ func (a *App) frame(t *ui.Theme) {
 						a.practicePage(t)
 					case a.voiceMode == modeVirtualMic:
 						a.virtualMicPage(t)
+					case detail && !a.recording:
+						a.sessionPage(t, m)
 					case !a.recorderOpen:
+						inlineError = true
 						a.libraryPage(t)
 					default:
 						a.recorderPage(t)
@@ -781,7 +790,7 @@ func (a *App) frame(t *ui.Theme) {
 	if a.settingsOpen && kit.Shortcut(0, ui.KeyEscape, "settings-escape") {
 		a.closeSettings()
 	}
-	if a.err != "" {
+	if a.err != "" && !inlineError {
 		a.banner(t)
 	}
 	a.dialogs(t)
@@ -1131,6 +1140,7 @@ func (a *App) selectMedia(id int64) {
 	a.leaveVoiceMode()
 	a.forget()
 	a.sel = id
+	a.inspectID = id
 	if lang, ok := a.mediaLang[id]; ok {
 		a.lang = lang
 	}
@@ -1156,7 +1166,7 @@ func (a *App) forget() {
 	a.cardClickID, a.cardClickAt = 0, time.Time{}
 	a.editKey, a.editText, a.editFocused = "", "", false
 	a.poster, a.posterID = nil, 0
-	a.waveID, a.wavePeaks, a.waveLoading, a.lastWaveActiveSeg = 0, nil, false, 0
+	a.waveID, a.wavePeaks, a.waveLoading = 0, nil, false
 	a.transcript, a.segs = asr.Transcript{}, nil
 	a.trLoaded, a.sumLoaded = false, false
 	a.trans, a.sum = translate.Translation{}, summary.Summary{}
@@ -1258,26 +1268,22 @@ func (a *App) dialogs(t *ui.Theme) {
 }
 
 func (a *App) banner(t *ui.Theme) {
-	c := ui.Current(
-	// Below the title bar, so that the app's name and the window controls stay
-	// reachable while an error is up.
-	)
-	p := pal(t)
-
-	top := max(c.TitleBar().Get().Height, float32(TitleBarHeight)) + 8
+	top := max(ui.Current().TitleBar().Get().Height, float32(TitleBarHeight)) + 8
 	ui.Overlay(func() {
-		row := ui.Row().Style(style.Attach(style.AnchorTop, style.AnchorTop), style.Top(top), style.MaxWidth(680), style.Padding(8, 8, 8, 14), style.Radius(kit.RadiusCard), style.Gap(12), style.Align(style.Center), style.Background(p.Menu), style.BorderWidth(1), style.BorderColor(p.Separator), style.TextColor(p.Label))
+		row := a.errorRow(t).Style(style.Attach(style.AnchorTop, style.AnchorTop), style.Top(top), style.MaxWidth(680))
 		popoverShadow(row, t)
-		row.Children(func() {
-			ui.Icon(iconAlert).Style(style.FontSize(16), style.TextColor(p.Red), style.NoShrink(true))
-			ui.Text(a.err).Style(style.FontSize(13), style.Grow(1)).Selectable()
-			kit.Button(t, kit.Ghost, nil, a.tr("Dismiss"), false).OnClick(func() {
-				defer kit.Changed()
-
-				a.err = ""
-			})
-		})
 	})
+}
+
+func (a *App) errorRow(t *ui.Theme) ui.Element {
+	p := pal(t)
+	row := ui.Row().Style(style.Padding(8, 8, 8, 14), style.Radius(kit.RadiusCard), style.Gap(12), style.Align(style.Center), style.Background(p.Menu), style.BorderWidth(1), style.BorderColor(p.Separator), style.TextColor(p.Label))
+	row.Children(func() {
+		ui.Icon(iconAlert).Style(style.FontSize(16), style.TextColor(p.Red), style.NoShrink(true))
+		ui.Text(a.err).Style(style.FontSize(13), style.Grow(1), style.MinWidth(0)).Selectable()
+		kit.Button(t, kit.Ghost, nil, a.tr("Dismiss"), false).OnClick(kit.Then(func() { a.err = "" }))
+	})
+	return row
 }
 
 func fmtDuration(ms int64) string {

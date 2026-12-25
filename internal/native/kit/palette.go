@@ -40,11 +40,11 @@ type Palette struct {
 
 var (
 	light = Palette{
-		Shell:  s.Hex("#F6F6F6"),
-		Window: s.Hex("#FFFFFF"), Sidebar: s.Hex("#FCFCFC"), Grouped: s.Hex("#FFFFFF"), Cell: s.Hex("#FCFCFC"),
-		Fill: s.Hex("#EFEFEF"), Hover: s.Hex("#E8E8E8"), Selected: s.Hex("#E0E0E0"), Raise: s.Hex("#FFFFFF"),
+		Shell:  s.Hex("#EEF0F3"),
+		Window: s.Hex("#FFFFFF"), Sidebar: s.Hex("#F8F9FA"), Grouped: s.Hex("#F4F5F7"), Cell: s.Hex("#FFFFFF"),
+		Fill: s.Hex("#EFF1F4"), Hover: s.Hex("#E7EAEE"), Selected: s.Hex("#E3E8EF"), Raise: s.Hex("#FFFFFF"),
 		Label: s.Hex("#202020"), Label2: s.Hex("#5E5E5E"), Label3: s.Hex("#737373"), Label4: s.Hex("#BBBBBB"),
-		Separator: s.Hex("#EBEBEB"), Separator2: s.Hex("#D8D8D8"),
+		Separator: s.Hex("#E7E9ED"), Separator2: s.Hex("#D5D9E0"),
 		Accent: s.Hex("#0D74CE"), AccentSoft: s.Hex("#E6F4FE"), AccentInk: s.Hex("#0A62B0"), AccentLine: s.Hex("#ACD8FC"),
 		Red: s.Hex("#E54D2E"), RedSoft: s.Hex("#FEEBE7"), RedInk: s.Hex("#B92D12"), RedBtn: s.Hex("#CE3A1C"),
 		Green: s.Hex("#30A46C"), GreenSoft: s.Hex("#E6F6EB"), GreenInk: s.Hex("#1C7550"),
@@ -58,11 +58,11 @@ var (
 		Teal: s.Hex("#2E9A8C"), Amber: s.Hex("#B98222"), Sky: s.Hex("#3D7FD9"),
 	}
 	dark = Palette{
-		Shell:  s.Hex("#000000"),
-		Window: s.Hex("#111111"), Sidebar: s.Hex("#0B0B0B"), Grouped: s.Hex("#111111"), Cell: s.Hex("#191919"),
-		Fill: s.Hex("#222222"), Hover: s.Hex("#2A2A2A"), Selected: s.Hex("#313131"), Raise: s.Hex("#3A3A3A"),
+		Shell:  s.Hex("#08090B"),
+		Window: s.Hex("#131417"), Sidebar: s.Hex("#0E0F11"), Grouped: s.Hex("#0F1012"), Cell: s.Hex("#1A1B1F"),
+		Fill: s.Hex("#23252A"), Hover: s.Hex("#2C2E34"), Selected: s.Hex("#32353D"), Raise: s.Hex("#3A3D45"),
 		Label: s.Hex("#EEEEEE"), Label2: s.Hex("#B4B4B4"), Label3: s.Hex("#868686"), Label4: s.Hex("#606060"),
-		Separator: s.Hex("#222222"), Separator2: s.Hex("#3A3A3A"),
+		Separator: s.Hex("#25262B"), Separator2: s.Hex("#383A42"),
 		Accent: s.Hex("#3B9EFF"), AccentSoft: s.Hex("#0D2847"), AccentInk: s.Hex("#70B8FF"), AccentLine: s.Hex("#104D87"),
 		Red: s.Hex("#E54D2E"), RedSoft: s.Hex("#391714"), RedInk: s.Hex("#FF977D"), RedBtn: s.Hex("#CE3A1C"),
 		Green: s.Hex("#30A46C"), GreenSoft: s.Hex("#132D21"), GreenInk: s.Hex("#3DD68C"),

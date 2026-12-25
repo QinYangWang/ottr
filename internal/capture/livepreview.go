@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"image"
+	"math"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	mygonative "github.com/egoist/mygo/native"
@@ -149,6 +151,21 @@ type textureStreamBackend interface {
 	OpenTextureStream(ctx context.Context, cfg StreamConfig) (Stream, error)
 }
 
+// textureFirstFrameTimeout bounds how long the preview waits for a GPU texture
+// stream to present its first frame before falling back to CPU frames. A stream
+// on an occluded or suspended window can open without ever presenting.
+var textureFirstFrameTimeout = 3 * time.Second
+
+// presentedTracker records the first time a stream presents a frame into its
+// preview texture, so the UI never swaps a blank texture into the view.
+type presentedTracker struct {
+	shown atomic.Bool
+}
+
+func (t *presentedTracker) markPresented() { t.shown.Store(true) }
+
+func (t *presentedTracker) PresentedFrame() bool { return t.shown.Load() }
+
 // previewer holds the stream behind a preview, and swaps it when the source
 // changes. It is the idle picture, shown before a recording starts.
 type Previewer struct {
@@ -218,21 +235,11 @@ func (p *Previewer) run(ctx context.Context, sourceID string, pv *preview) {
 		cfg := StreamConfig{SourceID: sourceID, FPS: previewFPS, PreviewTexture: tex}
 		stream, err := tb.OpenTextureStream(ctx, cfg)
 		if err == nil {
-			p.setTextured(sourceID, tex)
-			defer func() {
-				tex.Clear()
-				p.clearTextured(sourceID, tex)
-				stream.Close()
-			}()
-			for {
-				_, err := stream.Next(ctx)
-				if err != nil {
-					if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
-						p.fail(sourceID, err)
-					}
-					return
-				}
+			if p.runTextureStream(ctx, sourceID, tex, stream) {
+				return
 			}
+			// The texture stream never presented a frame (or ended before one
+			// arrived): release it and try the CPU path below.
 		}
 		if ctx.Err() != nil {
 			return
@@ -253,6 +260,69 @@ func (p *Previewer) run(ctx context.Context, sourceID string, pv *preview) {
 			return
 		}
 		pv.offer(f)
+	}
+}
+
+// runTextureStream presents into tex and returns true when the texture preview
+// handled the stream's lifetime. It returns false when the stream produced no
+// frame within textureFirstFrameTimeout (or ended before any frame), so the
+// caller can fall back to CPU frames instead of leaving a black rectangle on
+// screen. tex is only exposed to the view after its first frame is presented.
+func (p *Previewer) runTextureStream(ctx context.Context, sourceID string, tex *mygonative.Texture, stream Stream) bool {
+	defer tex.Clear()
+	defer p.clearTextured(sourceID, tex)
+	defer stream.Close()
+
+	texCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	pf, reportsFrames := stream.(interface{ PresentedFrame() bool })
+	if !reportsFrames {
+		// Streams that do not report presentation keep the legacy behavior of
+		// becoming visible as soon as the stream opens.
+		p.setTextured(sourceID, tex)
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		for {
+			if _, err := stream.Next(texCtx); err != nil {
+				errCh <- err
+				return
+			}
+		}
+	}()
+
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+	timer := time.NewTimer(textureFirstFrameTimeout)
+	defer timer.Stop()
+	shown := !reportsFrames
+
+	for {
+		select {
+		case <-ctx.Done():
+			return true
+		case err := <-errCh:
+			if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+				if shown {
+					p.fail(sourceID, err)
+					return true
+				}
+				return false // failed before first frame: try CPU path
+			}
+			return true
+		case <-timer.C:
+			if !shown {
+				return false // no first frame: fall back to CPU path
+			}
+		case <-ticker.C:
+			if !shown && pf.PresentedFrame() {
+				shown = true
+				p.setTextured(sourceID, tex)
+				timer.Stop()
+			}
+		}
 	}
 }
 
@@ -341,9 +411,20 @@ func (p *Previewer) Stop() {
 	p.stopLocked()
 }
 
+// Snapshot and stream budgets per thumbnail: a slow or stuck one-shot snapshot
+// can never block the picker queue, and a stream that only emits black frames
+// gives up cleanly so the card can show a neutral placeholder.
+var (
+	snapshotCallTimeout  = 2500 * time.Millisecond
+	snapshotStreamBudget = 4000 * time.Millisecond
+)
+
 // CaptureSnapshot grabs a single scaled RGBA frame of sourceID for visual
-// source-picker thumbnails. When the backend implements Snapshotter it uses
-// the lightweight OS one-shot snapshot API (no video stream / GPU device).
+// source-picker thumbnails. It prefers the lightweight OS Snapshotter API, and
+// falls back to a short-lived video stream whenever the one-shot snapshot
+// errors, times out, or comes back fully transparent or solid black. Stream
+// fallback keeps reading past initial black frames until a real picture lands
+// or the budget expires.
 func (p *Previewer) CaptureSnapshot(ctx context.Context, sourceID string, maxWidth int) (*image.RGBA, error) {
 	if p == nil || p.backend == nil {
 		return nil, errors.New("capture backend unavailable")
@@ -352,26 +433,103 @@ func (p *Previewer) CaptureSnapshot(ctx context.Context, sourceID string, maxWid
 		maxWidth = 320
 	}
 	if s, ok := p.backend.(Snapshotter); ok {
-		if err := ctx.Err(); err != nil {
-			return nil, err
+		snapCtx, cancel := context.WithTimeout(ctx, snapshotCallTimeout)
+		img, err := callSnapshot(snapCtx, s, sourceID, maxWidth)
+		cancel()
+		if err == nil && isUsableSnapshot(img) {
+			return img, nil
 		}
-		return s.Snapshot(sourceID, maxWidth)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 	}
-	snapCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+
+	snapCtx, cancel := context.WithTimeout(ctx, snapshotStreamBudget)
 	defer cancel()
-	stream, err := p.backend.Open(snapCtx, StreamConfig{SourceID: sourceID, FPS: 2, Cursor: false, MaxWidth: maxWidth})
+	stream, err := p.backend.Open(snapCtx, StreamConfig{SourceID: sourceID, FPS: 5, Cursor: false, MaxWidth: maxWidth})
 	if err != nil {
 		return nil, err
 	}
 	defer stream.Close()
-	f, err := stream.Next(snapCtx)
-	if err != nil {
-		return nil, err
+	var lastErr error
+	for snapCtx.Err() == nil {
+		f, err := stream.Next(snapCtx)
+		if err != nil {
+			if snapCtx.Err() != nil && lastErr != nil {
+				return nil, lastErr
+			}
+			return nil, err
+		}
+		if f.Data == nil || f.Width <= 0 || f.Height <= 0 {
+			lastErr = errors.New("empty snapshot frame")
+			continue
+		}
+		img := scaleFrame(f, maxWidth)
+		if isUsableSnapshot(img) {
+			return img, nil
+		}
+		lastErr = errors.New("snapshot frame is blank")
 	}
-	if f.Data == nil || f.Width <= 0 || f.Height <= 0 {
-		return nil, errors.New("empty snapshot frame")
+	if lastErr != nil {
+		return nil, lastErr
 	}
-	return scaleFrame(f, maxWidth), nil
+	return nil, snapCtx.Err()
+}
+
+func callSnapshot(ctx context.Context, s Snapshotter, sourceID string, maxWidth int) (*image.RGBA, error) {
+	type result struct {
+		img *image.RGBA
+		err error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		img, err := s.Snapshot(sourceID, maxWidth)
+		ch <- result{img: img, err: err}
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case r := <-ch:
+		return r.img, r.err
+	}
+}
+
+// isUsableSnapshot reports whether img has real visible content: rejects images
+// that are (nearly) fully transparent or solid pure black, while allowing dark
+// themed windows (#1e1e1e and above) and ordinary small dialogs.
+func isUsableSnapshot(img *image.RGBA) bool {
+	if img == nil || img.Rect.Dx() <= 0 || img.Rect.Dy() <= 0 {
+		return false
+	}
+	w, h := img.Rect.Dx(), img.Rect.Dy()
+	// Cap the number of sampled pixels so very large images stay cheap.
+	step := 1
+	if w*h > 65536 {
+		step = int(math.Sqrt(float64(w*h)/65536)) + 1
+	}
+	var total, transparent, black int
+	for y := 0; y < h; y += step {
+		row := y * img.Stride
+		for x := 0; x < w; x += step {
+			i := row + x*4
+			r, g, b, a := img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3]
+			total++
+			if a < 16 {
+				transparent++
+				continue
+			}
+			if r <= 4 && g <= 4 && b <= 4 {
+				black++
+			}
+		}
+	}
+	if total == 0 {
+		return false
+	}
+	if transparent*100 >= total*99 {
+		return false
+	}
+	return black*1000 < total*995
 }
 
 func (p *Previewer) stopLocked() {

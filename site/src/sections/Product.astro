@@ -3,52 +3,99 @@ import { copy } from "@/copy";
 
 const assets = import.meta.env.BASE_URL.replace(/\/$/, "") + "/assets/";
 const views = [
-  ["playback", "tab_playback"], ["recording", "tab_recording"], ["live-subtitles", "tab_live"],
-  ["audio-notes", "tab_audio"], ["library", "tab_library"], ["onboarding", "tab_onboarding"],
+  ["playback", "tab_playback"],
+  ["recording", "tab_recording"],
+  ["live-subtitles", "tab_live"],
+  ["audio-notes", "tab_audio"],
+  ["library", "tab_library"],
   ["practice", "tab_practice"],
+  ["virtual-mic", "tab_virtual_mic"],
+  ["onboarding", "tab_onboarding"],
 ] as const;
 ---
 
 <section id="demo" class="shell section" aria-labelledby="demo-title">
-  <p class="mono-label mb-3 text-accent" data-i18n="demo_eyebrow">{copy.en.demo_eyebrow}</p>
-  <h2 id="demo-title" class="max-w-2xl text-display-md" data-i18n="demo_title">{copy.en.demo_title}</h2>
+  <div class="flex flex-wrap items-end justify-between gap-6">
+    <h2 id="demo-title" class="max-w-2xl text-display-md" data-i18n="demo_title">{copy.en.demo_title}</h2>
+  </div>
+
   <div class="mt-8" data-tabs>
-    <div class="mb-4 flex flex-wrap gap-2" role="tablist" aria-label={copy.en.demo_tabs} data-i18n-label="demo_tabs">
+    <div class="demo-tabs" role="tablist" aria-label={copy.en.demo_tabs} data-i18n-label="demo_tabs">
       {views.map(([view, key], index) => (
         <button type="button" class="demo-tab" id={view + "-tab"} role="tab" aria-selected={index === 0} aria-controls={view + "-preview"} tabindex={index === 0 ? 0 : -1} data-tab data-i18n={key}>
           {copy.en[key]}
         </button>
       ))}
     </div>
-    {views.map(([view, key], index) => (
-      <section id={view + "-preview"} data-panel role="tabpanel" aria-labelledby={view + "-tab"} tabindex="0" hidden={index !== 0} class="overflow-hidden rounded-card border border-line bg-wash">
-        <header class="flex justify-between gap-3 border-b border-line px-4 py-2 text-sm">
-          <span data-i18n={key}>{copy.en[key]}</span>
-          <span class="mono-label self-center text-muted">{view === "practice" ? "practice-demo.mp4" : view + ".gif"}</span>
-        </header>
-        {view === "practice" ? (
-          <video controls muted loop playsinline preload="none" poster={assets + "practice.png"} data-src={assets + "practice-demo.mp4"} class="aspect-[8/5] w-full object-contain" aria-label={copy.en[key]} data-i18n-label={key}></video>
-        ) : (
-          <picture>
-            <source media="(prefers-reduced-motion: reduce)" srcset={assets + view + ".png"} />
-            <img src={index === 0 ? assets + view + ".gif" : undefined} data-src={index === 0 ? undefined : assets + view + ".gif"} loading="lazy" decoding="async" class="aspect-[8/5] w-full object-contain" alt={copy.en[key]} data-i18n-alt={key} />
-          </picture>
-        )}
-      </section>
-    ))}
+
+    <div class="demo-stage">
+      {views.map(([view, key], index) => (
+        <section id={view + "-preview"} data-panel role="tabpanel" aria-labelledby={view + "-tab"} tabindex="0" hidden={index !== 0}>
+          <img
+            src={index === 0 ? assets + view + ".webp" : undefined}
+            data-src={index === 0 ? undefined : assets + view + ".webp"}
+            width="1600"
+            height="1000"
+            loading={index === 0 ? "eager" : "lazy"}
+            decoding="async"
+            class="demo-image"
+            alt={copy.en[key]}
+            data-i18n-alt={key}
+          />
+        </section>
+      ))}
+    </div>
   </div>
 </section>
 
 <style>
-  .demo-tab {
-    padding: 0.45rem 0.9rem;
-    border: 1px solid var(--line-strong);
-    border-radius: 0.65rem;
-    font-size: 0.875rem;
+  .demo-tabs {
+    display: flex;
+    gap: 0.25rem;
+    overflow-x: auto;
+    padding-bottom: 0.85rem;
+    scrollbar-width: thin;
   }
+
+  .demo-tab {
+    flex-shrink: 0;
+    min-height: 2.25rem;
+    padding: 0 0.85rem;
+    border-radius: 0.55rem;
+    color: var(--ink-soft);
+    font-size: 0.875rem;
+    font-weight: 500;
+    white-space: nowrap;
+    transition: background-color 0.2s, color 0.2s;
+  }
+
+  .demo-tab:hover {
+    background: var(--wash);
+    color: var(--ink);
+  }
+
   .demo-tab[aria-selected="true"] {
-    background: var(--ink);
-    border-color: var(--ink);
-    color: white;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .demo-stage {
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    background: var(--surface);
+    box-shadow: 0 18px 44px -28px rgb(15 23 42 / 22%);
+  }
+
+  .demo-image {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 8 / 5;
+    object-fit: cover;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--wash);
   }
 </style>

@@ -1,5 +1,7 @@
 package capture
 
+import "sync"
+
 // ListenSystem streams the system audio of the render device deviceID (the
 // default device when it is empty) to the live sink live opens, with nothing
 // recorded: the engine of Live Subtitles. The returned stop ends the stream
@@ -20,8 +22,22 @@ func listenAudio(loopback bool, deviceID string, live LiveStarter) (stop func(),
 	if err != nil {
 		return nil, err
 	}
+	stopped := make(chan struct{})
+	if as.failCh != nil {
+		go func() {
+			select {
+			case <-as.failCh:
+				feed.close()
+			case <-stopped:
+			}
+		}()
+	}
+	var once sync.Once
 	return func() {
-		as.stop()
-		feed.close()
+		once.Do(func() {
+			close(stopped)
+			as.stop()
+			feed.close()
+		})
 	}, nil
 }

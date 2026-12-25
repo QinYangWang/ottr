@@ -52,7 +52,7 @@ func (b *darwinBackend) Sources(ctx context.Context) ([]Source, error) {
 	if len(sources) == 0 {
 		return nil, fmt.Errorf("%w: no display is attached", ErrSourceGone)
 	}
-	return sources, nil
+	return OrderSources(sources), nil
 }
 
 func (b *darwinBackend) Open(ctx context.Context, cfg StreamConfig) (Stream, error) {
@@ -133,6 +133,7 @@ type sckStream struct {
 	queue  *frameQueue
 	handle cgo.Handle
 	onTex  func(tex uintptr, width, height int, pts time.Duration)
+	presentedTracker
 
 	previewTex     *mygonative.Texture // GPU preview frames, nil for CPU only
 	previewGap     int64               // ns between preview presents, 0 every frame
@@ -192,6 +193,7 @@ func goSCKPixelBuffer(handle C.uintptr_t, pb unsafe.Pointer, width, height C.int
 		if st.previewGap <= 0 || st.lastPreviewPts == 0 || int64(pts)-st.lastPreviewPts >= st.previewGap {
 			if surface := C.ottr_sck_iosurface_from_pixel_buffer(pb); surface != nil {
 				st.lastPreviewPts = int64(pts)
+				st.markPresented()
 				st.previewTex.Present(uintptr(surface))
 			}
 		}

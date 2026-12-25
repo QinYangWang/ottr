@@ -15,22 +15,20 @@ import (
 	"github.com/moutend/go-wca/pkg/wca"
 )
 
-// audioStream is one WASAPI capture (system loopback or microphone) handing
-// PCM to the recording, in process.
-type audioStream struct {
-	loopback bool
-	rate     int
-	channels int
-	name     string
-	stop     func()
-}
-
 const audclntBufferflagsSilent = 0x2
 
-// startAudioStream opens the selected render (loopback) or capture endpoint,
-// or the default when deviceID is empty, and starts streaming its mix format
-// PCM to emit. The stream is live once nil is returned.
-func startAudioStream(loopback bool, deviceID string, sink *liveFeed,
+func defaultAudioHooks(bool) audioHooks {
+	return audioHooks{
+		openRecorder:   openPluginRecorder,
+		legacy:         legacyStartAudioStream,
+		pluginLoopback: true,
+	}
+}
+
+// legacyStartAudioStream is the native WASAPI fallback. It also inserts paced
+// silence when loopback goes idle, so loopback can stay healthy on devices
+// whose mix format audiocapture rejects.
+func legacyStartAudioStream(loopback bool, deviceID string, sink *liveFeed,
 	emit func(name string, pcm []float32, rate, channels int)) (*audioStream, error) {
 	name := "system"
 	if !loopback {
@@ -39,6 +37,19 @@ func startAudioStream(loopback bool, deviceID string, sink *liveFeed,
 	as := &audioStream{loopback: loopback, name: name}
 	ready := make(chan error, 1)
 	done := make(chan struct{})
+	failCh := make(chan error, 1)
+	as.failCh = failCh
+	lost := func(err error) {
+		select {
+		case <-done:
+			return
+		default:
+		}
+		select {
+		case failCh <- fmt.Errorf("WASAPI capture device lost: %w", err):
+		default:
+		}
+	}
 	var once atomic.Bool
 	as.stop = func() {
 		once.CompareAndSwap(false, true)
@@ -143,7 +154,8 @@ func startAudioStream(loopback bool, deviceID string, sink *liveFeed,
 			pacer.setPaused(now, false)
 			var packet uint32
 			if err := acc.GetNextPacketSize(&packet); err != nil {
-				return // device unplugged or session ended
+				lost(err) // device unplugged or session ended
+				return
 			}
 			if packet == 0 {
 				if as.loopback {
@@ -165,6 +177,7 @@ func startAudioStream(loopback bool, deviceID string, sink *liveFeed,
 			var frames, bflags uint32
 			var devPos, qpcPos uint64
 			if err := acc.GetBuffer(&data, &frames, &bflags, &devPos, &qpcPos); err != nil {
+				lost(err)
 				return
 			}
 			if frames > 0 {
@@ -183,6 +196,7 @@ func startAudioStream(loopback bool, deviceID string, sink *liveFeed,
 				}
 			}
 			if err := acc.ReleaseBuffer(frames); err != nil {
+				lost(err)
 				return
 			}
 		}

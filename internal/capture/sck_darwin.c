@@ -59,6 +59,49 @@ static SCShareableContent *fetch_shareable_content(int *code, char *err, int err
 	return nil;
 }
 
+/* CoreGraphics' on-screen list entry for one window, or nil when the window is
+ * not on screen at all (minimized, hidden, on another Space, or an off-screen
+ * parked helper window at (0,456)). */
+static NSDictionary *cg_window_info(CGWindowID wid) {
+	CFArrayRef arr = CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, wid);
+	if (!arr) return nil;
+	NSDictionary *d = nil;
+	if (CFArrayGetCount(arr) > 0) {
+		d = [(__bridge id)CFArrayGetValueAtIndex(arr, 0) copy];
+	}
+	CFRelease(arr);
+	return d;
+}
+
+/* Shared window eligibility policy. SCWindow.isOnScreen alone misses some
+ * helper/transparent states, so cross-check CoreGraphics' on-screen entry for
+ * alpha and sharing state, and drop tiny system helper surfaces and services
+ * that show up as blank or black cards. */
+static BOOL ottr_window_allowed(SCWindow *w, NSDictionary *info, pid_t selfPid) {
+	if (!w || w.windowLayer != 0 || !w.isOnScreen) return NO;
+	if (w.frame.size.width < 96 || w.frame.size.height < 72) return NO;
+	if (w.owningApplication && w.owningApplication.processID == selfPid) return NO;
+	if (!info) return NO;
+
+	NSNumber *onscreen = info[(__bridge id)kCGWindowIsOnscreen];
+	if (onscreen && !onscreen.boolValue) return NO;
+	NSNumber *alpha = info[(__bridge id)kCGWindowAlpha];
+	if (alpha && alpha.doubleValue <= 0.05) return NO;
+	NSNumber *sharing = info[(__bridge id)kCGWindowSharingState];
+	if (sharing && sharing.intValue == kCGWindowSharingNone) return NO;
+
+	NSString *appName = w.owningApplication ? w.owningApplication.applicationName : nil;
+	if (appName.length > 0) {
+		if ([appName isEqualToString:@"CursorUIViewService"] ||
+			[appName isEqualToString:@"loginwindow"] ||
+			[appName isEqualToString:@"CoreServicesUIAgent"] ||
+			[appName hasPrefix:@"Open and Save Panel Service"]) {
+			return NO;
+		}
+	}
+	return YES;
+}
+
 int ottr_sck_list(ottr_sck_source_cb cb, uintptr_t ctx, char *err, int errlen) {
 	@autoreleasepool {
 		int code = 0;
@@ -73,10 +116,19 @@ int ottr_sck_list(ottr_sck_source_cb cb, uintptr_t ctx, char *err, int errlen) {
 			if (cb) cb(ctx, idbuf, "display", namebuf, (int)d.width, (int)d.height);
 		}
 		pid_t selfPid = getpid();
+		CFArrayRef cgList = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID);
+		NSMutableDictionary<NSNumber *, NSDictionary *> *cgByID = [NSMutableDictionary dictionary];
+		if (cgList) {
+			for (id item in (__bridge NSArray *)cgList) {
+				NSDictionary *d = (NSDictionary *)item;
+				NSNumber *num = d[(__bridge id)kCGWindowNumber];
+				if (num) cgByID[num] = d;
+			}
+			CFRelease(cgList);
+		}
 		for (SCWindow *w in content.windows) {
-			if (w.windowLayer != 0) continue;
-			if (w.frame.size.width < 64 || w.frame.size.height < 64) continue;
-			if (w.owningApplication && w.owningApplication.processID == selfPid) continue;
+			NSDictionary *info = cgByID[@((unsigned)w.windowID)];
+			if (!ottr_window_allowed(w, info, selfPid)) continue;
 			NSString *appName = w.owningApplication ? w.owningApplication.applicationName : nil;
 			NSString *title = w.title;
 			NSString *label = nil;
@@ -239,6 +291,11 @@ void *ottr_sck_open(const char *id, int cursor, int max_fps,
 				unsigned want = (unsigned)strtoul(id + 7, NULL, 10);
 				for (SCWindow *win in content.windows) {
 					if ((unsigned)win.windowID == want) {
+						if (!ottr_window_allowed(win, cg_window_info(win.windowID), getpid())) {
+							if (code) *code = OTTR_SCK_ERR_SOURCE;
+							set_sck_err(err, errlen, @"window is minimized, hidden or protected");
+							return NULL;
+						}
 						filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:win];
 						w = (int)win.frame.size.width;
 						h = (int)win.frame.size.height;
@@ -372,6 +429,9 @@ int ottr_sck_snapshot(const char *id, int max_w,
 				unsigned want = (unsigned)strtoul(id + 7, NULL, 10);
 				for (SCWindow *win in content.windows) {
 					if ((unsigned)win.windowID == want) {
+						if (!ottr_window_allowed(win, cg_window_info(win.windowID), getpid())) {
+							return -1;
+						}
 						filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:win];
 						sw = (int)win.frame.size.width;
 						sh = (int)win.frame.size.height;

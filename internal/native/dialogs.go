@@ -15,9 +15,13 @@ import (
 
 func (a *App) modal(t *ui.Theme, open *bool, width float32, build func()) {
 	p := pal(t)
+	winW, _ := winSize()
+	if winW > 0 {
+		width = min(width, max(280, winW-32))
+	}
 	ui.DialogBase(kit.Bound(open, nil), func(back, panel ui.Element) {
-		back.Style(s.Background(s.RGBA(0, 0, 0, 0.32)))
-		panel.Style(s.Width(width), s.Padding(24, 22, 20, 22), s.Gap(14), s.Radius(kit.RadiusDialog), s.Background(p.Cell), s.BorderWidth(1), s.BorderColor(p.Separator))
+		back.Style(s.Background(s.RGBA(0, 0, 0, 0.42)))
+		panel.Style(s.Width(width), s.Padding(24, 24, 22, 24), s.Gap(16), s.Radius(kit.RadiusDialog), s.Background(p.Cell), s.BorderWidth(1), s.BorderColor(p.Separator))
 		kit.DialogShadow(panel, t)
 		build()
 	})
@@ -38,22 +42,22 @@ func dialogHead(t *ui.Theme, icon *ui.SVG, danger bool, title, detail string, cl
 				Children(func() {
 					ui.Icon(icon).Style(s.FontSize(24), s.TextColor(ink))
 				})
-			ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.LetterSpacing(-0.2), s.TextColor(p.Label), s.TextAlign(s.Center))
+			ui.Text(title).Style(s.FontSize(17), s.FontWeight(600), s.LetterSpacing(-0.3), s.TextColor(p.Label), s.TextAlign(s.Center))
 			if detail != "" {
-				ui.Text(detail).Style(s.FontSize(13), s.TextColor(p.Label2), s.TextAlign(s.Center))
+				ui.Text(detail).Style(s.FontSize(13), s.LineHeight(1.5), s.TextColor(p.Label2), s.TextAlign(s.Center))
 			}
 		})
 		return
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Start)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.LetterSpacing(-0.2), s.TextColor(p.Label))
+			ui.Text(title).Style(s.FontSize(17), s.FontWeight(600), s.LetterSpacing(-0.3), s.TextColor(p.Label))
 			if detail != "" {
-				ui.Text(detail).Style(s.FontSize(12), s.TextColor(p.Label3))
+				ui.Text(detail).Style(s.FontSize(13), s.LineHeight(1.4), s.TextColor(p.Label2))
 			}
 		})
 		if close != nil {
-			btn := kit.ButtonShell("Close").Style(s.Width(26), s.Height(26)).Style(s.Background(p.Fill)).Style(s.TextColor(p.Label2))
+			btn := kit.ButtonShell("Close").Style(s.Width(28), s.Height(28)).Style(s.Background(s.Transparent), s.TextColor(p.Label2), s.Hover(s.Background(p.Fill)))
 			btn.Children(func() { ui.Icon(iconClose).Style(s.FontSize(14)) })
 			btn.OnClick(func() {
 				defer kit.Changed()
@@ -107,14 +111,14 @@ func (a *App) deleteDialog(t *ui.Theme) {
 			title = a.tr("Remove this file from the library?")
 		}
 		dialogHead(t, iconTrash, true, title, detail, nil)
-		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Padding(10, 12), s.Radius(kit.RadiusCard), s.Background(p.Grouped), s.BorderWidth(1), s.BorderColor(p.Separator), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Padding(12, 14), s.Radius(kit.RadiusCard), s.Background(p.Grouped), s.Align(s.Center)).Children(func() {
 			ui.Icon(iconFilm).Style(s.FontSize(16), s.TextColor(p.Label3))
 			ui.Text(m.Name).Style(s.FontSize(13), s.FontWeight(500), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 			facts := durationOrDash(m)
 			if m.Size > 0 {
 				facts += " · " + fmtSize(m.Size)
 			}
-			mono(ui.Text(facts)).Style(s.FontSize(12), s.TextColor(p.Label3))
+			ui.Text(facts).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.Label3))
 		})
 		if m.TranscriptStatus == "done" {
 			ui.Checkbox(kit.Bound(&a.keepText, nil), a.tr("Keep the transcript as a .txt file"))
@@ -289,12 +293,12 @@ func (a *App) exportDialog(t *ui.Theme) {
 // exportKinds is the segmented control over what is exported.
 func (a *App) exportKinds(t *ui.Theme) {
 	p := pal(t)
-	ui.Row().Style(s.Width(s.Fill), s.Height(34), s.Padding(3), s.Gap(2), s.Radius(8), s.Background(p.Hover)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Height(36), s.Padding(3), s.Gap(2), s.Radius(kit.RadiusControl), s.Background(p.Fill)).Children(func() {
 		for i, name := range []string{"Transcript", "Translation", "Summary"} {
 			seg := ui.ButtonBase().Key(i).Label(a.tr(name)).Role(ui.RoleTab).Checked(a.exportKind == i).
 				Style(s.Grow(1), s.Width(0), s.Height(s.Fill), s.Radius(kit.RadiusControl), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer))
 			if a.exportKind == i {
-				seg.Style(s.Background(p.Window), s.BorderWidth(1), s.BorderColor(p.Separator), s.TextColor(p.Label))
+				kit.Raised(seg.Style(s.Background(p.Raise), s.TextColor(p.Label)))
 			} else {
 				seg.Style(s.TextColor(p.Label2))
 			}
@@ -313,9 +317,9 @@ func (a *App) formatOption(t *ui.Theme, chosen *string, ext, name, detail string
 	p := pal(t)
 	on := *chosen == ext
 	card := ui.ButtonBase().Key(ext).Label(a.tr(name)).Role(ui.RoleRadio).Checked(on).
-		Style(s.Width(s.Fill), s.Padding(10, 14), s.Gap(14), s.Radius(kit.RadiusCard), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Background(p.Window))
+		Style(s.Width(s.Fill), s.Padding(12, 14), s.Gap(12), s.Radius(kit.RadiusCard), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Background(p.Window))
 	if on {
-		card.Style(s.BorderWidth(1), s.BorderColor(p.Accent), s.Shadow(s.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 2, Color: p.Accent, Inset: true}))
+		card.Style(s.Background(p.AccentSoft), s.BorderWidth(1), s.BorderColor(p.AccentLine))
 	} else {
 		card.Style(s.BorderWidth(1), s.BorderColor(p.Separator))
 		card.Style(s.Hover(s.Background(p.Grouped)))
@@ -324,7 +328,7 @@ func (a *App) formatOption(t *ui.Theme, chosen *string, ext, name, detail string
 		radio(t, on)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text(a.tr(name)).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.Label))
-			mono(ui.Text(a.tr(detail))).Style(s.FontSize(11), s.TextColor(p.Label3), s.SingleLine(true))
+			ui.Text(a.tr(detail)).Style(s.FontSize(12), s.TextColor(p.Label2), s.SingleLine(true))
 		})
 	})
 	card.OnClick(func() {

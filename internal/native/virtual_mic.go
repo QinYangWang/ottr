@@ -294,7 +294,7 @@ func (a *App) virtualMicPage(t *ui.Theme) {
 	}
 	status := a.virtualMicStatus(snap)
 
-	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Background(p.Window)).Children(func() {
 		a.toolbar(t, func() {
 			toolbarTitle(t, a.tr("Virtual Mic"))
 		}, func() {
@@ -307,50 +307,93 @@ func (a *App) virtualMicPage(t *ui.Theme) {
 			}))
 		})
 		kit.ScrollView("virtual-mic").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-			ui.Column().Style(style.Width(style.Fill), style.Padding(8, 16, 12, 16), style.Gap(8)).Children(func() {
-				kit.Group(t, func() {
-					ui.Column().Style(style.Width(style.Fill), style.Padding(10), style.Gap(8)).Children(func() {
-						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-							ui.Text(a.tr("Live Translation")).Style(style.Grow(1), style.MinWidth(0), style.TextColor(p.Label), style.FontWeight(600))
-							voiceStatusPill(t, status, liveActive)
-						})
-						ui.Text(a.tr("AI-generated audio. Notify meeting participants.")).Style(style.TextColor(p.Label2), style.FontSize(11))
-						ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.End)).Children(func() {
-							clearCaptions := func() { s.lastSource, s.lastTarget = "", "" }
-							practiceSelect(t, a.tr("Source"), &s.sourceLang, a.virtualMicLanguageOptions(true), liveActive, clearCaptions)
-							disabled := liveActive || s.sourceLang == "auto" || s.sourceLang == s.targetLang
-							swap := kit.ButtonShell(a.tr("Swap languages")).Style(style.Width(32), style.Height(kit.ControlHeight), style.Background(p.Fill)).Disabled(disabled)
-							swap.Children(func() {
-								ink := p.Label
-								if disabled {
-									ink = p.Label3
-								}
-								ui.Text("⇄").Style(style.FontSize(16), style.TextColor(ink))
-							})
-							swap.OnClick(kit.Then(func() {
-								s.sourceLang, s.targetLang = s.targetLang, s.sourceLang
-								clearCaptions()
-								a.warmVoice(s.targetLang)
-							}))
-							practiceSelect(t, a.tr("Target"), &s.targetLang, a.virtualMicLanguageOptions(false), liveActive, func() {
-								clearCaptions()
-								a.warmVoice(s.targetLang)
-							})
-							if liveActive {
-								kit.Button(t, kit.Primary, iconStopSolid, a.tr("Stop"), false).OnClick(kit.Then(a.stopVirtualMic))
-							} else {
-								kit.Button(t, kit.Primary, iconMic, a.tr("Start"), false).OnClick(kit.Then(a.startVirtualMic))
+			winW, _ := winSize()
+			narrow := winW < 640
+			pagePad, cardPad := float32(24), float32(22)
+			if narrow {
+				pagePad, cardPad = 14, 16
+			}
+			ui.Column().Style(style.Width(style.Fill), style.Padding(12, pagePad, 24, pagePad), style.Gap(16)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Padding(cardPad, cardPad+2), style.Gap(16), style.Radius(kit.RadiusCard), style.BorderWidth(1), style.BorderColor(p.Separator), style.Background(p.Cell)).Children(func() {
+					actionButton := func() {
+						if liveActive {
+							kit.Button(t, kit.Primary, iconStopSolid, a.tr("Stop"), false).OnClick(kit.Then(a.stopVirtualMic))
+						} else {
+							kit.Button(t, kit.Primary, iconMic, a.tr("Start"), false).OnClick(kit.Then(a.startVirtualMic))
+						}
+					}
+					titleBlock := func() {
+						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+							ui.Text(a.tr("Live Translation")).Style(style.TextColor(p.Label), style.FontSize(17), style.FontWeight(600), style.LetterSpacing(-0.2), style.SingleLine(narrow))
+							if !narrow {
+								ui.Text(a.tr("AI-generated audio. Notify meeting participants.")).Style(style.TextColor(p.Label3), style.FontSize(12))
 							}
 						})
-						a.virtualMicOutputSelect(t, liveActive)
-						ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Stretch)).Children(func() {
-							a.virtualMicCaptionBox(t, "vm-source-box", a.tr("Original"), sourceText, p.Label2)
-							a.virtualMicCaptionBox(t, "vm-target-box", a.tr("Translated"), targetText, p.AccentInk)
+					}
+					iconTile := func() {
+						ui.Column().Style(style.Width(42), style.Height(42), style.Radius(12), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Background(p.AccentSoft)).Children(func() {
+							ui.Icon(iconLanguages).Style(style.FontSize(20), style.TextColor(p.Accent))
 						})
-						if liveNotice != "" {
-							ui.Text(liveNotice).Style(style.TextColor(p.Label2), style.FontSize(12))
-						}
+					}
+					if narrow {
+						ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
+							ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
+								iconTile()
+								titleBlock()
+								actionButton()
+							})
+							ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+								ui.Text(a.tr("AI-generated audio. Notify meeting participants.")).Style(style.TextColor(p.Label3), style.FontSize(12), style.Grow(1), style.MinWidth(0))
+								voiceStatusPill(t, status, liveActive)
+							})
+						})
+					} else {
+						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12)).Children(func() {
+							iconTile()
+							titleBlock()
+							voiceStatusPill(t, status, liveActive)
+							actionButton()
+						})
+					}
+					ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.End)).Children(func() {
+						ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
+							practiceSelect(t, a.tr("Source"), &s.sourceLang, a.virtualMicLanguageOptions(true), liveActive, func() { s.lastSource, s.lastTarget = "", "" })
+						})
+						disabled := liveActive || s.sourceLang == "auto" || s.sourceLang == s.targetLang
+						swap := kit.ButtonShell(a.tr("Swap languages")).Style(style.Width(34), style.Height(kit.ControlHeight), style.Margin(0, 0, 0, 0), style.Background(p.Fill)).Disabled(disabled)
+						swap.Children(func() {
+							ink := p.Label2
+							if disabled {
+								ink = p.Label3
+							}
+							ui.Text("⇄").Style(style.FontSize(16), style.TextColor(ink))
+						})
+						swap.OnClick(kit.Then(func() {
+							s.sourceLang, s.targetLang = s.targetLang, s.sourceLang
+							s.lastSource, s.lastTarget = "", ""
+							a.warmVoice(s.targetLang)
+						}))
+						ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
+							practiceSelect(t, a.tr("Target"), &s.targetLang, a.virtualMicLanguageOptions(false), liveActive, func() {
+								s.lastSource, s.lastTarget = "", ""
+								a.warmVoice(s.targetLang)
+							})
+						})
 					})
+					ui.Column().Style(style.Width(style.Fill), style.MaxWidth(460)).Children(func() {
+						a.virtualMicOutputSelect(t, liveActive)
+					})
+					if liveNotice != "" {
+						ui.Text(liveNotice).Style(style.TextColor(p.Label2), style.FontSize(12), style.LineHeight(1.45))
+					}
+				})
+				captions := ui.Row().Style(style.Width(style.Fill), style.Gap(14), style.Align(style.Stretch))
+				if narrow {
+					captions = ui.Column().Style(style.Width(style.Fill), style.Gap(12))
+				}
+				captions.Children(func() {
+					a.virtualMicCaptionBox(t, "vm-source-box", a.tr("Original"), sourceText, p.Label2)
+					a.virtualMicCaptionBox(t, "vm-target-box", a.tr("Translated"), targetText, p.Accent)
 				})
 				a.virtualMicHistory(t, s.history, snap.History)
 			})
@@ -368,10 +411,10 @@ func (a *App) virtualMicHistory(t *ui.Theme, saved, live []practice.TranslationT
 	index := 0
 	for _, history := range [][]practice.TranslationTurn{saved, live} {
 		for _, turn := range history {
-			ui.Column().Key(index).Style(style.Width(style.Fill), style.Radius(kit.RadiusCard), style.Background(p.Cell)).
-				Style(style.BorderWidth(1), style.BorderColor(p.Separator), style.Padding(10, 12), style.Gap(5)).Children(func() {
-				ui.Text(turn.Original).Style(style.FontSize(13), style.TextColor(p.Label2))
-				ui.Text(turn.Translated).Style(style.FontSize(14), style.TextColor(p.AccentInk))
+			ui.Column().Key(index).Style(style.Width(style.Fill), style.Radius(kit.RadiusCard), style.Background(p.Grouped)).
+				Style(style.Padding(12, 16), style.Gap(6)).Children(func() {
+				ui.Text(turn.Original).Style(style.FontSize(13), style.LineHeight(1.45), style.TextColor(p.Label2))
+				ui.Text(turn.Translated).Style(style.FontSize(15), style.LineHeight(1.45), style.FontWeight(500), style.TextColor(p.Label))
 			})
 			index++
 		}
@@ -409,13 +452,18 @@ func (a *App) virtualMicOutputSelect(t *ui.Theme, busy bool) {
 
 func (a *App) virtualMicCaptionBox(t *ui.Theme, key, label, value string, headingInk style.Color) {
 	p := pal(t)
-	ui.Column().Key(key).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Radius(kit.RadiusCard), style.Background(p.Cell)).
-		Style(style.BorderWidth(1), style.BorderColor(p.Separator), style.Padding(8, 10), style.Gap(4)).Children(func() {
-		ui.Text(label).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(headingInk), style.SingleLine(true))
+	winW, _ := winSize()
+	minH := float32(168)
+	if winW < 640 {
+		minH = 112
+	}
+	ui.Column().Key(key).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.MinHeight(minH), style.Radius(kit.RadiusCard), style.Background(p.Cell)).
+		Style(style.BorderWidth(1), style.BorderColor(p.Separator), style.Padding(18, 20), style.Gap(12)).Children(func() {
+		ui.Text(label).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(headingInk), style.SingleLine(true))
 		if value != "" {
-			ui.Text(value).Style(style.FontSize(13), style.TextColor(p.Label))
+			ui.Text(value).Style(style.FontSize(18), style.LineHeight(1.45), style.FontWeight(500), style.TextColor(p.Label))
 		} else {
-			ui.Text("—").Style(style.FontSize(13), style.TextColor(p.Label3))
+			ui.Text("—").Style(style.FontSize(20), style.TextColor(p.Label3))
 		}
 	})
 }

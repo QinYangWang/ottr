@@ -58,7 +58,7 @@ func (a *App) onboardingPage(t *ui.Theme) {
 		if showArt {
 			artW := clampFloat32(winW*0.42, 310, 440)
 			ui.Column().Style(s.Width(artW), s.Height(s.Fill), s.NoShrink(true), s.Padding(16, 0, 16, 16)).Children(func() {
-				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(kit.RadiusPane), s.BorderWidth(1), s.BorderColor(p.Separator), s.Overflow(s.Clip)).
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(kit.RadiusPane), s.Overflow(s.Clip)).
 					Draw(func(painter *ui.Painter, r ui.Rect) {
 						a.onboardASCII.drawOttrASCII(painter, r, kit.RadiusPane, asciiModeOnboarding, t.Dark)
 					})
@@ -68,38 +68,41 @@ func (a *App) onboardingPage(t *ui.Theme) {
 		// Right action area: default theme background and native kit controls.
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Background(p.Window)).Children(func() {
 			// Header: step indicator + compact interface language toggle.
-			ui.Row().Style(s.Width(s.Fill), s.Padding(24, 32, 16, 32), s.Gap(12), s.Align(s.Center)).Children(func() {
-				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(8)).Children(func() {
-					ui.Text(a.trf("Step %d of %d", a.onboardStep+1, onboardStepCount)).
-						Style(s.FontSize(12), s.FontWeight(500), s.TextColor(p.Label3))
-					ui.Row().Style(s.Width(s.Fill), s.MaxWidth(220), s.Gap(6)).Children(func() {
-						for i := 0; i < onboardStepCount; i++ {
-							col := p.Separator2
-							if i <= a.onboardStep {
-								col = p.Accent
+			ui.Row().Style(s.Width(s.Fill), s.Padding(24, 32, 16, 32), s.Justify(s.Center)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.MaxWidth(760), s.Gap(16), s.Align(s.Center)).Children(func() {
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(9)).Children(func() {
+						ui.Text(a.trf("Step %d of %d", a.onboardStep+1, onboardStepCount)).
+							Style(s.FontSize(12), s.FontWeight(500), s.TextColor(p.Label3))
+						ui.Row().Style(s.Width(s.Fill), s.MaxWidth(220), s.Gap(6)).Children(func() {
+							for i := 0; i < onboardStepCount; i++ {
+								col := p.Separator2
+								if i <= a.onboardStep {
+									col = p.Accent
+								}
+								ui.Box().Style(s.Grow(1), s.Height(3), s.Radius(2), s.Background(col))
 							}
-							ui.Box().Style(s.Grow(1), s.Height(3), s.Radius(2), s.Background(col))
-						}
+						})
 					})
+					a.onboardLangSwitch(t)
 				})
-				a.onboardLangSwitch(t)
 			})
 
-			// Scrollable step body.
 			kit.ScrollView("onboarding/1").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Padding(4, 32, 20, 32), s.Gap(18)).Children(func() {
-					switch a.onboardStep {
-					case 0:
-						a.onboardPermissionsStep(t)
-					case 1:
-						a.onboardStorageStep(t)
-					case 2:
-						a.onboardASRStep(t)
-					case 3:
-						a.onboardTranslateStep(t)
-					default:
-						a.onboardDoneStep(t)
-					}
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(760), s.Padding(4, 24, 20, 24), s.Gap(18)).Children(func() {
+						switch a.onboardStep {
+						case 0:
+							a.onboardPermissionsStep(t)
+						case 1:
+							a.onboardStorageStep(t)
+						case 2:
+							a.onboardASRStep(t)
+						case 3:
+							a.onboardTranslateStep(t)
+						default:
+							a.onboardDoneStep(t)
+						}
+					})
 				})
 			})
 
@@ -131,63 +134,65 @@ func (a *App) onboardLangSwitch(t *ui.Theme) {
 
 func (a *App) onboardFooter(t *ui.Theme) {
 	p := pal(t)
-	ui.Row().Style(s.Width(s.Fill), s.Padding(14, 32, 20, 32), s.Gap(10), s.Align(s.Center), s.BorderColor(p.Separator), s.BorderWidth(1, 0, 0, 0)).Children(func() {
-		if a.onboardStep == 0 {
-			kit.Button(t, kit.Secondary, nil, a.tr("Later"), false).OnClick(func() {
-				defer kit.Changed()
+	ui.Row().Style(s.Width(s.Fill), s.Padding(14, 32, 20, 32), s.Justify(s.Center), s.Align(s.Center), s.Background(p.Window), s.BorderColor(p.Separator), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.MaxWidth(760), s.Padding(0, 24, 0, 24), s.Gap(10), s.Align(s.Center)).Children(func() {
+			if a.onboardStep == 0 {
+				kit.Button(t, kit.Secondary, nil, a.tr("Later"), false).OnClick(func() {
+					defer kit.Changed()
 
-				a.dismissOnboarding()
-			})
-		} else {
-			kit.Button(t, kit.Secondary, nil, a.tr("Back"), false).OnClick(func() {
-				defer kit.Changed()
+					a.dismissOnboarding()
+				})
+			} else {
+				kit.Button(t, kit.Secondary, nil, a.tr("Back"), false).OnClick(func() {
+					defer kit.Changed()
 
-				a.onboardStep--
-			})
-		}
-		ui.Spacer()
-		switch a.onboardStep {
-		case 0:
-			kit.Button(t, kit.Primary, nil, a.tr("Continue"), false).OnClick(func() {
-				defer kit.Changed()
+					a.onboardStep--
+				})
+			}
+			ui.Spacer()
+			switch a.onboardStep {
+			case 0:
+				kit.Button(t, kit.Primary, nil, a.tr("Continue"), false).OnClick(func() {
+					defer kit.Changed()
 
-				a.onboardStep = 1
-			})
-		case 1:
-			kit.Button(t, kit.Primary, nil, a.tr("Continue"), false).OnClick(func() {
-				defer kit.Changed()
+					a.onboardStep = 1
+				})
+			case 1:
+				kit.Button(t, kit.Primary, nil, a.tr("Continue"), false).OnClick(func() {
+					defer kit.Changed()
 
-				a.onboardStep = 2
-			})
-		case 2:
-			kit.Button(t, kit.Secondary, nil, a.tr("Skip"), false).OnClick(func() {
-				defer kit.Changed()
+					a.onboardStep = 2
+				})
+			case 2:
+				kit.Button(t, kit.Secondary, nil, a.tr("Skip"), false).OnClick(func() {
+					defer kit.Changed()
 
-				a.onboardStep = 3
-			})
-			kit.Button(t, kit.Primary, nil, a.tr("Continue"), false).OnClick(func() {
-				defer kit.Changed()
+					a.onboardStep = 3
+				})
+				kit.Button(t, kit.Primary, nil, a.tr("Continue"), false).OnClick(func() {
+					defer kit.Changed()
 
-				a.onboardStep = 3
-			})
-		case 3:
-			kit.Button(t, kit.Secondary, nil, a.tr("Skip"), false).OnClick(func() {
-				defer kit.Changed()
+					a.onboardStep = 3
+				})
+			case 3:
+				kit.Button(t, kit.Secondary, nil, a.tr("Skip"), false).OnClick(func() {
+					defer kit.Changed()
 
-				a.onboardStep = 4
-			})
-			kit.Button(t, kit.Primary, nil, a.tr("Continue"), false).OnClick(func() {
-				defer kit.Changed()
+					a.onboardStep = 4
+				})
+				kit.Button(t, kit.Primary, nil, a.tr("Continue"), false).OnClick(func() {
+					defer kit.Changed()
 
-				a.onboardStep = 4
-			})
-		default:
-			kit.Button(t, kit.Primary, nil, a.tr("Get started"), false).OnClick(func() {
-				defer kit.Changed()
+					a.onboardStep = 4
+				})
+			default:
+				kit.Button(t, kit.Primary, nil, a.tr("Get started"), false).OnClick(func() {
+					defer kit.Changed()
 
-				a.dismissOnboarding()
-			})
-		}
+					a.dismissOnboarding()
+				})
+			}
+		})
 	})
 }
 

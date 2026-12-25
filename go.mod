@@ -5,7 +5,7 @@ go 1.27.3
 require (
 	github.com/Eyevinn/mp4ff v0.63.0
 	github.com/ebitengine/purego v0.11.1
-	github.com/egoist/mygo v1.0.0-beta.13
+	github.com/egoist/mygo v1.0.0-beta.15
 	github.com/go-ole/go-ole v1.2.6
 	github.com/moutend/go-wca v0.3.0
 	golang.org/x/image v0.46.0
@@ -33,7 +33,6 @@ require (
 	github.com/ulikunitz/xz v0.5.15 // indirect
 	go.digitalxero.dev/rpm v0.3.4 // indirect
 	golang.org/x/crypto v0.57.0 // indirect
-	golang.org/x/net v0.59.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
 	modernc.org/libc v1.79.0 // indirect

@@ -313,3 +313,53 @@ func TestWriterDerivesVideoDurationFromOutputPTS(t *testing.T) {
 		t.Fatalf("async video duration = %d ms, want ~2100 ms", info.DurationMs)
 	}
 }
+
+// Video pump and audio mixer run on separate goroutines in the recorder.
+// Drive the real encoders concurrently from both paths, then close once.
+func TestWriterConcurrentVideoAndAudio(t *testing.T) {
+	cfg := WriterConfig{Width: 320, Height: 240, FPS: 30, Bitrate: 1000000, Audio: true, AudioBitrate: 128000}
+	path := filepath.Join(t.TempDir(), "concurrent.mp4")
+	w, err := NewWriter(path, cfg)
+	if err != nil {
+		t.Skip("no encoder on this system:", err)
+	}
+
+	errs := make(chan error, 2)
+	go func() {
+		bgra := make([]byte, cfg.Width*cfg.Height*4)
+		for i := 0; i < 30; i++ {
+			fillBGRA(bgra, cfg.Width, cfg.Height, i)
+			if err := w.WriteVideo(bgra, time.Duration(i)*time.Second/30, time.Second/30); err != nil {
+				errs <- err
+				return
+			}
+		}
+		errs <- nil
+	}()
+	go func() {
+		pcm := make([]float32, 960*2)
+		for i := range pcm {
+			pcm[i] = 0.2
+		}
+		for i := 0; i < 50; i++ {
+			if err := w.WritePCM(pcm, time.Duration(i)*20*time.Millisecond); err != nil {
+				errs <- err
+				return
+			}
+		}
+		errs <- nil
+	}()
+	for i := 0; i < 2; i++ {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	info, err := w.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.HasVideo || !info.HasAudio {
+		t.Fatalf("tracks = video %v audio %v, want both", info.HasVideo, info.HasAudio)
+	}
+}

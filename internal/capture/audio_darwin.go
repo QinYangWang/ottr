@@ -18,23 +18,45 @@ import (
 	"runtime/cgo"
 	"sync"
 	"unsafe"
+
+	"github.com/egoist/mygo/plugins/audiocapture"
 )
 
-type audioStream struct {
-	loopback bool
-	rate     int
-	channels int
-	name     string
-	stop     func()
+var darwinProcessTap = sync.OnceValue(func() bool {
+	devices, err := audiocapture.Devices()
+	if err != nil {
+		return false
+	}
+	_, _, hasSystem := audioDevicesFromPlugin(devices)
+	return hasSystem
+})
+
+func defaultAudioHooks(bool) audioHooks {
+	return audioHooks{
+		openRecorder:   openPluginRecorder,
+		legacy:         legacyStartAudioStream,
+		pluginLoopback: darwinProcessTap(),
+	}
 }
 
 func audioDevices() (speakers, microphones []AudioDevice, err error) {
-	// ScreenCaptureKit captures macOS system audio natively without any virtual
-	// audio driver (macOS 13+).
-	speakers = []AudioDevice{{
-		ID:   "system",
-		Name: "System Audio",
-	}}
+	devices, pluginErr := audiocapture.Devices()
+	if pluginErr == nil {
+		speakers, microphones, _ = audioDevicesFromPlugin(devices)
+	}
+	if speakers == nil {
+		// macOS 13–14.1: ScreenCaptureKit captures system audio natively.
+		speakers = []AudioDevice{{
+			ID:   "system",
+			Name: "System Audio",
+		}}
+	}
+	if len(microphones) > 0 {
+		return speakers, microphones, nil
+	}
+
+	// Fallback enumeration through AVFoundation if HAL enumeration failed.
+	microphones = nil
 	handle := cgo.NewHandle(func(d AudioDevice, isDefault bool) {
 		if isDefault {
 			microphones = append([]AudioDevice{d}, microphones...)
@@ -53,7 +75,7 @@ type darwinAudioState struct {
 	emit func(name string, pcm []float32, rate, channels int)
 }
 
-func startAudioStream(loopback bool, deviceID string, sink *liveFeed,
+func legacyStartAudioStream(loopback bool, deviceID string, sink *liveFeed,
 	emit func(name string, pcm []float32, rate, channels int)) (*audioStream, error) {
 	name := "system"
 	if !loopback {

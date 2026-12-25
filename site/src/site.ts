@@ -22,17 +22,20 @@ function renderRelease(channel: Channel) {
     intel: assets.find((asset) => /-amd64\.dmg$/i.test(asset.name)),
     windows: assets.find((asset) => /\.exe$/i.test(asset.name)) || assets.find((asset) => /\.msix(?:bundle)?$/i.test(asset.name)),
   };
+  const fallbackURL = release?.html_url || (channel === "stable"
+    ? "https://github.com/QinYangWang/ottr/releases/latest"
+    : "https://github.com/QinYangWang/ottr/releases?q=nightly-v");
   for (const [platform, installer] of Object.entries(installers)) {
     const link = panel.querySelector<HTMLAnchorElement>(`[data-platform="${platform}"]`);
     if (link) {
-      link.hidden = !installer;
-      if (installer) link.href = installer.browser_download_url;
+      link.hidden = false;
+      link.href = installer ? installer.browser_download_url : fallbackURL;
     }
   }
   const fallback = panel.querySelector<HTMLAnchorElement>("[data-release-link]");
   if (fallback) {
-    if (release) fallback.href = release.html_url;
-    fallback.hidden = Object.values(installers).every(Boolean);
+    fallback.href = fallbackURL;
+    fallback.hidden = false;
   }
 }
 
@@ -75,6 +78,10 @@ function applyLanguage() {
     en.hidden = zh;
     cn.hidden = !zh;
   }
+  document.querySelectorAll<HTMLAnchorElement>("[data-privacy-anchor]").forEach((link) => {
+    const anchor = link.dataset.privacyAnchor || "";
+    link.href = "#" + (zh ? "zh-" : "") + anchor;
+  });
   renderRelease("stable");
   renderRelease("nightly");
 }

@@ -89,7 +89,7 @@ func (a *App) storageGroup(t *ui.Theme) {
 // storagePath is a folder as a storage row shows it: as the system writes it
 // (displayPath), cut short at the end where it is long, whole on hover.
 func (a *App) storagePath(t *ui.Theme, dir string) {
-	mono(ui.Text(displayPath(dir))).Style(s.FontSize(12), s.TextColor(pal(t).Label2), s.SingleLine(true), s.MaxWidth(320), s.MinWidth(0), s.Shrink(1), s.Margin(0, 8, 0, 0)).Tooltip(dir)
+	ui.Text(displayPath(dir)).Style(s.FontSize(12), s.TextColor(pal(t).Label2), s.SingleLine(true), s.MaxWidth(320), s.MinWidth(0), s.Shrink(1), s.Margin(0, 8, 0, 0)).Tooltip(dir)
 }
 
 // storageProgressRow is how far the folder moving has come.
@@ -99,7 +99,7 @@ func (a *App) storageProgressRow(t *ui.Theme) {
 	ui.Row().Style(s.Width(s.Fill), s.Padding(10, 14), s.Gap(10), s.Align(s.Center)).Children(func() {
 		ui.Text(a.tr("Moving…")).Style(s.FontSize(13), s.TextColor(p.Label2), s.Grow(1))
 		meter(t, float32(a.storageProgress), 160)
-		mono(ui.Text(a.trf("%d%%", int(a.storageProgress*100)))).Style(s.FontSize(12), s.TextColor(p.Label2), s.Width(36), s.TextAlign(s.End))
+		ui.Text(a.trf("%d%%", int(a.storageProgress*100))).Style(s.FontFeatures("tnum"), s.FontSize(12), s.TextColor(p.Label2), s.Width(36), s.TextAlign(s.End))
 	})
 }
 

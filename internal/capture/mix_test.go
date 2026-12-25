@@ -6,19 +6,30 @@ import (
 	"time"
 )
 
+type mixerFakeClock struct{ t time.Time }
+
+func (c *mixerFakeClock) now() time.Time          { return c.t }
+func (c *mixerFakeClock) advance(d time.Duration) { c.t = c.t.Add(d) }
+
+func newManualMixer(emit func([]float32, time.Duration) error) (*pcmMixer, *mixerFakeClock) {
+	c := &mixerFakeClock{t: time.Unix(1_700_000_000, 0)}
+	return newMixerWithClock(emit, c.now), c
+}
+
 func TestMixerKeepsWritingWithoutSecondSource(t *testing.T) {
-	const chunkFrames, chunks = mixRate / 10, 100
+	const chunkFrames, chunks = mixRate / 50, 100 // 20 ms chunks, 2 s total
 	pcm := make([]float32, chunkFrames*2)
 	for i := range pcm {
 		pcm[i] = 0.25
 	}
+	quiet := make([]float32, len(pcm))
 	for _, tc := range []struct {
 		name string
 		both int
 	}{{"absent at startup", 0}, {"lost mid-session", 5}} {
 		t.Run(tc.name, func(t *testing.T) {
-			var frames int
-			m := newMixer(2, func(out []float32, pts time.Duration) error {
+			frames := int64(0)
+			m, clock := newManualMixer(func(out []float32, pts time.Duration) error {
 				if want := time.Duration(frames) * time.Second / mixRate; pts != want {
 					t.Fatalf("PTS = %v, want %v", pts, want)
 				}
@@ -27,27 +38,31 @@ func TestMixerKeepsWritingWithoutSecondSource(t *testing.T) {
 						t.Fatalf("sample = %v, want healthy input 0.25", sample)
 					}
 				}
-				frames += len(out) / 2
+				frames += int64(len(out) / 2)
 				return nil
 			})
-			mic := make([]float32, len(pcm))
-			for i := range chunks {
+			defer m.flush()
+
+			for i := 0; i < chunks; i++ {
 				m.write("system", pcm, mixRate, 2)
 				if i < tc.both {
-					m.write("mic", mic, mixRate, 2)
+					m.write("mic", quiet, mixRate, 2)
+				}
+				clock.advance(20 * time.Millisecond)
+				m.pump()
+				wantFrames := durationFrames(time.Duration(i+1)*20*time.Millisecond - mixCushion)
+				if frames != wantFrames {
+					t.Fatalf("chunk %d: emitted %d frames, want wall-clock target %d", i, frames, wantFrames)
 				}
 				for name, src := range m.sources {
-					if len(src.pending) > 2*mixRate || cap(src.pending) > 4*mixRate {
-						t.Fatalf("chunk %d: %s retained %d/%d floats", i, name, len(src.pending), cap(src.pending))
+					if src.availFrames() > mixMaxSourceQueue || cap(src.pending) > 4*mixMaxSourceQueue {
+						t.Fatalf("chunk %d: %s retained %d frames in cap %d floats", i, name, src.availFrames(), cap(src.pending))
 					}
-				}
-				if i >= tc.both+mixRate/chunkFrames && frames < (i+1)*chunkFrames-mixRate {
-					t.Fatalf("chunk %d: writer has received only %d frames", i, frames)
 				}
 			}
 			m.flush()
 			if frames != chunks*chunkFrames {
-				t.Fatalf("writer received %d frames, want %d", frames, chunks*chunkFrames)
+				t.Fatalf("writer received %d frames, want exact %d (no pause-gap stretch)", frames, chunks*chunkFrames)
 			}
 		})
 	}
@@ -56,13 +71,14 @@ func TestMixerKeepsWritingWithoutSecondSource(t *testing.T) {
 func TestMixerStopsAfterWriterErrorDuringSourceLoss(t *testing.T) {
 	want := errors.New("writer failed")
 	writes := 0
-	m := newMixer(2, func([]float32, time.Duration) error {
+	m, clock := newManualMixer(func([]float32, time.Duration) error {
 		writes++
 		return want
 	})
-	m.flush()
-	pcm := make([]float32, 4*mixRate)
+	pcm := make([]float32, mixRate/10*2)
 	m.write("system", pcm, mixRate, 2)
+	clock.advance(50 * time.Millisecond)
+	m.pump()
 	m.write("system", pcm, mixRate, 2)
 	m.flush()
 	if writes != 1 || !errors.Is(m.errLocked(), want) {
@@ -73,26 +89,21 @@ func TestMixerStopsAfterWriterErrorDuringSourceLoss(t *testing.T) {
 // A 44.1 kHz mono device and a 48 kHz stereo one are brought to the same
 // 48 kHz stereo stream, so the writer sees one clock and one channel count.
 func TestMixerResamplesAndMixes(t *testing.T) {
-	type chunk struct {
-		pcm      []float32
-		rate     int
-		channels int
-	}
 	var out []float32
 	var stamps []time.Duration
-	m := newMixer(2, func(pcm []float32, pts time.Duration) error {
+	m, clock := newManualMixer(func(pcm []float32, pts time.Duration) error {
 		out = append(out, pcm...)
 		stamps = append(stamps, pts)
 		return nil
 	})
-	// 100 ms of silence at 44.1 kHz mono and the same at 48 kHz stereo: mixed,
-	// a 100 ms stream of stereo silence.
 	m.write("system", make([]float32, 4410), 44100, 1)
 	m.write("mic", make([]float32, 4800*2), 48000, 2)
+	clock.advance(100 * time.Millisecond)
+	m.pump()
 	m.flush()
 
 	frames := len(out) / 2
-	if frames < 4600 || frames > 5000 {
+	if frames < 4700 || frames > 5100 {
 		t.Fatalf("mixed %d frames of 100 ms, want about 4800", frames)
 	}
 	for _, v := range out {
@@ -103,8 +114,18 @@ func TestMixerResamplesAndMixes(t *testing.T) {
 	if len(stamps) == 0 || stamps[0] != 0 {
 		t.Fatalf("first mix at %v, want 0", stamps)
 	}
-	if want := time.Duration(frames) * time.Second / mixRate; stamps[len(stamps)-1] > want {
-		t.Fatalf("a mix is stamped past the clock: %v > %v", stamps[len(stamps)-1], want)
+	prevEnd := time.Duration(0)
+	for i, stamp := range stamps {
+		if stamp != prevEnd {
+			t.Fatalf("stamp %d = %v, want contiguous %v", i, stamp, prevEnd)
+		}
+		// Every block except possibly the last is a fixed block; derive its
+		// length from the next stamp or from total frames for the final block.
+		if i+1 < len(stamps) {
+			prevEnd = stamps[i+1]
+		} else {
+			prevEnd = time.Duration(frames) * time.Second / mixRate
+		}
 	}
 }
 
@@ -112,7 +133,7 @@ func TestMixerResamplesAndMixes(t *testing.T) {
 // the range the encoder takes.
 func TestMixerSumsWithoutClipping(t *testing.T) {
 	var out []float32
-	m := newMixer(2, func(pcm []float32, pts time.Duration) error {
+	m := newMixer(func(pcm []float32, _ time.Duration) error {
 		out = append(out, pcm...)
 		return nil
 	})
@@ -137,21 +158,24 @@ func TestMixerSumsWithoutClipping(t *testing.T) {
 }
 
 // Resampling a non-48kHz ramp across chunk boundaries must stay monotonic: no
-// chunk may restart the resampler. (Its tail at flush rings down to silence.)
+// chunk may restart the resampler. (The tail at flush rings down to silence.)
 func TestMixerResampleNegativeCarryMonotonic(t *testing.T) {
 	var out []float32
-	m := newMixer(1, func(pcm []float32, _ time.Duration) error {
+	m, clock := newManualMixer(func(pcm []float32, _ time.Duration) error {
 		out = append(out, pcm...)
 		return nil
 	})
-	const totalIn = 441 * 5
-	for c := 0; c < 5; c++ {
+	defer m.flush()
+	const totalIn = 441 * 6
+	for c := 0; c < 6; c++ {
 		chunk := make([]float32, 441)
 		for i := range chunk {
 			chunk[i] = float32(c*441+i) / float32(totalIn)
 		}
 		m.write("system", chunk, 44100, 1)
 	}
+	clock.advance(70 * time.Millisecond) // 50 ms of post-cushion output, tail not flushed
+	m.pump()
 	if len(out) < 4000 {
 		t.Fatalf("resampled too few samples: %d", len(out))
 	}

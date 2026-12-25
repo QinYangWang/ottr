@@ -68,7 +68,7 @@ func BenchmarkAudioResample44kTo48k(b *testing.B) {
 	b.SetBytes(int64(len(pkt) * 4))
 	b.ReportAllocs()
 	for b.Loop() {
-		s.resample(pkt, 2)
+		s.resample(pkt, 44100, 2)
 		s.pending = s.pending[:0]
 	}
 	b.StopTimer()
@@ -81,7 +81,7 @@ func BenchmarkAudioResample44kTo48k(b *testing.B) {
 func imageDBc() float64 {
 	q := &mixSource{rate: 44100}
 	for i := 0; i < 120; i++ {
-		q.resample(benchTone(44100, 2, i*441, 441, 15000), 2)
+		q.resample(benchTone(44100, 2, i*441, 441, 15000), 44100, 2)
 	}
 	out := leftChannel(q.pending, 2)[4800 : 4800+48000]
 	return toneDB(out, 48000, 18900) - toneDB(out, 48000, 15000)

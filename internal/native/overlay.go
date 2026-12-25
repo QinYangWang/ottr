@@ -578,7 +578,7 @@ func (a *App) syncOverlayMenu() { a.ov.menuOpen.Store(a.ov.spokenMenu || a.ov.ta
 // the subtitles, which closes the overlay. The overlay window closes on the
 // next frame of the main one, not inside its own frame.
 func (a *App) overlayClose() {
-	ui.Box().Style(s.Width(1), s.Height(16), s.Margin(0, 4), s.Background(s.RGBA(255, 255, 255, 0.16)))
+	ui.Box().Style(s.Width(4), s.Height(4))
 	overlayButton(iconClose, a.tr("Close subtitles"), false, func() {
 		a.update(a.stopSubtitles)
 		a.redrawMain()

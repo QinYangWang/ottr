@@ -131,7 +131,7 @@ func (a *App) perfBadge(t *ui.Theme) {
 		}
 	}
 	ui.Row().Style(s.Height(22), s.Padding(2, 8, 0, 8), s.Margin(1, 0, 0, 0), s.Radius(kit.RadiusSM), s.Align(s.Center), s.Background(p.Hover), s.NoShrink(true)).Tooltip(a.perfTooltip()).Children(func() {
-		mono(ui.Text(a.perfSummary())).Style(s.FontSize(11), s.LineHeight(1), s.TextColor(p.Label2), s.SingleLine(true))
+		ui.Text(a.perfSummary()).Style(s.FontFeatures("tnum"), s.FontSize(11), s.LineHeight(1), s.TextColor(p.Label2), s.SingleLine(true))
 	})
 }
 
@@ -390,7 +390,7 @@ func (a *App) navSidebar(t *ui.Theme) {
 		a.navFilter(t, iconVideo, "Recordings", filterRecordings)
 		a.navFilter(t, iconImport, "Imports", filterImports)
 		navLabel(t, a.tr("Collections"))
-		a.navFilter(t, iconSparkles, "Summaries", filterSummary)
+		a.navFilter(t, iconType, "Summaries", filterSummary)
 		a.navFilter(t, iconAlertTriangle, "Needs Attention", filterAttention)
 		ui.Spacer()
 		a.statusCard(t)
@@ -531,23 +531,43 @@ func (a *App) tabBar(t *ui.Theme) {
 	p := pal(t)
 	_, detail := a.current()
 	recorder := !a.settingsOpen && a.recorderOpen && (!detail || a.recording)
-	ui.Row().Style(s.Width(s.Fill), s.Height(60), s.NoShrink(true), s.Padding(0, 0, 4, 0), s.Background(p.Sidebar), s.BorderColor(p.Separator), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+	libraryActive := a.voiceMode == 0 && !a.recorderOpen && !a.settingsOpen && !a.subtitlesOpen && !a.audioNotesOpen
+	ui.Row().Style(s.Width(s.Fill), s.Height(60), s.NoShrink(true), s.Padding(4, 2, 4, 2), s.Background(p.Window), s.BorderColor(p.Separator), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 		tab := func(icon *ui.SVG, label string, on bool, open func()) {
 			btn := ui.ButtonBase().Key(label).Label(a.tr(label)).Style(s.Grow(1), s.Basis(0), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer))
-			ink := p.Label3
+			ink := p.Label2
+			tileColor := s.Transparent
 			if on {
-				ink = p.Accent
+				ink, tileColor = p.Accent, p.AccentSoft
+			}
+			short := map[string]string{
+				"Live Subtitles": "Subtitles", "Voice Note": "Notes", "Virtual Mic": "Mic",
+			}[label]
+			if short == "" {
+				short = label
+			}
+			if a.language == "zh" {
+				short = map[string]string{
+					"Library": "媒体库", "Record": "录制", "Live Subtitles": "字幕", "Voice Note": "笔记",
+					"Practice": "练习", "Virtual Mic": "同传", "Settings": "设置",
+				}[label]
 			}
 			btn.Children(func() {
 				ui.Column().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
-					if icon == nil {
-						ui.Column().Style(s.Width(22), s.Height(22), s.Radius(11), s.BorderWidth(2), s.BorderColor(ink), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-							ui.Box().Style(s.Width(12), s.Height(12), s.Radius(6), s.Background(p.Red))
-						})
-					} else {
-						ui.Icon(icon).Style(s.FontSize(20), s.TextColor(ink))
-					}
-					ui.Text(a.tr(label)).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(ink), s.SingleLine(true))
+					ui.Column().Style(s.Width(32), s.Height(26), s.Radius(9), s.Background(tileColor), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						if icon == nil {
+							ring := p.Label3
+							if on {
+								ring = p.Red
+							}
+							ui.Column().Style(s.Width(16), s.Height(16), s.Radius(8), s.BorderWidth(1.8), s.BorderColor(ring), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+								ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(p.Red))
+							})
+						} else {
+							ui.Icon(icon).Style(s.FontSize(19), s.TextColor(ink))
+						}
+					})
+					ui.Text(short).Style(s.FontSize(10), s.FontWeight(500), s.TextColor(ink), s.SingleLine(true))
 				})
 			})
 			btn.OnClick(func() {
@@ -556,17 +576,20 @@ func (a *App) tabBar(t *ui.Theme) {
 				open()
 			})
 		}
-		tab(iconLibrary, "Library", a.voiceMode == 0 && !a.recorderOpen && !a.settingsOpen, func() {
+		tab(iconLibrary, "Library", libraryActive, func() {
 			a.leaveVoiceMode()
 			a.closeSettings()
+			a.subtitlesOpen, a.audioNotesOpen = false, false
 			a.filter = filterAll
 			a.recorderOpen = false
 			a.closeDetail()
 			a.reload()
 		})
 		tab(nil, "Record", recorder, a.showRecorder)
-		tab(railPractice.outline, "Practice", a.voiceMode == modePractice, func() { a.showVoiceMode(modePractice) })
-		tab(iconMic, "Virtual Mic", a.voiceMode == modeVirtualMic, func() { a.showVoiceMode(modeVirtualMic) })
+		tab(railSubtitles.outline, "Live Subtitles", a.subtitlesOpen && !a.settingsOpen, a.showSubtitles)
+		tab(iconMic, "Voice Note", (a.audioNotesOpen || (a.recording && a.audioRecording)) && !a.settingsOpen, a.showAudioNotes)
+		tab(railPractice.outline, "Practice", a.voiceMode == modePractice && !a.settingsOpen, func() { a.showVoiceMode(modePractice) })
+		tab(iconMic, "Virtual Mic", a.voiceMode == modeVirtualMic && !a.settingsOpen, func() { a.showVoiceMode(modeVirtualMic) })
 		tab(iconSettings, "Settings", a.settingsOpen, func() {
 			a.openSettings()
 			a.closeDetail()
@@ -585,9 +608,10 @@ func (a *App) sidebarSearch(t *ui.Theme) {
 		field.Placeholder(a.tr("Search")).Label(a.tr("Search the library")).
 			Style(s.PlaceholderColor(p.Label3), s.Grow(1), s.MinWidth(0), s.FontSize(13), s.TextColor(p.Label))
 		if edited {
+			a.leaveVoiceMode()
 			a.closeSettings()
 			a.closeDetail()
-			a.subtitlesOpen, a.recorderOpen = false, false
+			a.subtitlesOpen, a.audioNotesOpen, a.recorderOpen = false, false, false
 			a.reload()
 		}
 		ui.Shortcut(ui.Ctrl, ui.KeyK, func() {
@@ -630,29 +654,44 @@ func (a *App) windowButtons(t *ui.Theme) {
 	})
 }
 
-// railSidebar is the narrow column of icons below the desktop title strip:
-// modes first, library and people under them, and Settings at the bottom.
+// Use the full labels whenever there is room on a large display, so starting a
+// recording never collapses the rail or changes its style mid-session. Keep the
+// compact rail for settings (which has its own section list) and smaller windows.
+func (a *App) railSize(width float32) float32 {
+	if width >= 1200 && !a.settingsOpen {
+		return 188
+	}
+	return railWidth
+}
+
 func (a *App) railSidebar(t *ui.Theme) {
 	p := pal(t)
 	free := !a.settingsOpen
-	ui.Column().Style(s.Width(railWidth), s.NoShrink(true), s.Padding(10, 0, 12, 0), s.Gap(6), s.Align(s.Center), s.Background(p.Window), s.BorderColor(p.Separator), s.BorderWidth(0, 1, 0, 0)).Children(func() {
-		if a.railButton(t, railRecord, "Record", false, a.recordLit()) {
+	width, _ := winSize()
+	size := a.railSize(width)
+	expanded := size > railWidth
+	rail := ui.Column().Style(s.Width(size), s.NoShrink(true), s.Padding(10, 0, 12, 0), s.Gap(6), s.Align(s.Center), s.Background(p.Window), s.BorderColor(p.Separator), s.BorderWidth(0, 1, 0, 0))
+	if expanded {
+		rail.Style(s.Padding(16, 10), s.Gap(4), s.Background(p.Sidebar))
+	}
+	rail.Children(func() {
+		if a.railButton(t, railRecord, "Record", expanded, a.recordLit()) {
 			a.showRecorder()
 		}
-		if a.railButton(t, railSubtitles, "Live Subtitles", false, free && a.subtitlesOpen) {
+		if a.railButton(t, railSubtitles, "Live Subtitles", expanded, free && a.subtitlesOpen) {
 			a.showSubtitles()
 		}
-		if a.railButton(t, railMic, "Voice Note", false, free && (a.audioNotesOpen || (a.recording && a.audioRecording))) {
+		if a.railButton(t, railMic, "Voice Note", expanded, free && (a.audioNotesOpen || (a.recording && a.audioRecording))) {
 			a.showAudioNotes()
 		}
-		if a.railButton(t, railPractice, "Practice", false, free && a.voiceMode == modePractice) {
+		if a.railButton(t, railPractice, "Practice", expanded, free && a.voiceMode == modePractice) {
 			a.showVoiceMode(modePractice)
 		}
-		if a.railButton(t, barSpeaker, "Virtual Mic", false, free && a.voiceMode == modeVirtualMic) {
+		if a.railButton(t, barSpeaker, "Virtual Mic", expanded, free && a.voiceMode == modeVirtualMic) {
 			a.showVoiceMode(modeVirtualMic)
 		}
-		ui.Box().Style(s.Width(24), s.Height(1), s.Margin(4, 0), s.Background(p.Separator2))
-		if a.railButton(t, railLibrary, "All Media", false, a.libraryLit(a.filter)) {
+		ui.Box().Style(s.Width(size-20), s.Height(1), s.Margin(10, 0, 10, 0), s.Background(p.Separator))
+		if a.railButton(t, railLibrary, "All Media", expanded, a.libraryLit(a.filter)) {
 			a.leaveVoiceMode()
 			a.closeSettings()
 			a.closeDetail()
@@ -661,44 +700,45 @@ func (a *App) railSidebar(t *ui.Theme) {
 			a.reload()
 		}
 		ui.Spacer()
-		if a.railButton(t, railSettings, "Settings", false, a.settingsOpen) {
+		if a.railButton(t, railSettings, "Settings", expanded, a.settingsOpen) {
 			a.openSettings()
 			a.closeDetail()
 		}
 	})
 }
 
-// railButton is one quiet 40px icon, drawn as an outline. The current mode
-// swaps it for the filled shape in blue, with nothing behind it; the pointer
-// lifts the others on a subtle shadow.
-func (a *App) railButton(t *ui.Theme, icon iconPair, label string, soon, on bool) bool {
+func (a *App) railButton(t *ui.Theme, icon iconPair, label string, expanded, on bool) bool {
 	p := pal(t)
 	name := a.tr(label)
-	if soon {
-		name += " · " + a.tr("Coming soon")
-	}
-	b := kit.ButtonShell(a.tr(label)).Tooltip(name).Style(s.Width(40), s.Height(40))
+	b := kit.ButtonShell(name).Style(s.Width(40), s.Height(40))
 	shape, ink := icon.outline, p.Label2
-	hoverInk := ink
-	switch {
-	case soon:
-		b.Disabled(true).Style(ui.LiveOpacity(0.4)).Style(s.Cursor(s.CursorDefault))
-	case on:
-		b.Style(s.Cursor(s.CursorPointer))
+	if on {
 		shape, ink = icon.filled, p.Accent
-	default:
-		b.Style(s.Cursor(s.CursorPointer))
+	}
+	if expanded {
+		b.Tooltip("").Style(s.Width(s.Fill), s.Height(36), s.Padding(0, 10), s.Justify(s.Start), s.Radius(kit.RadiusLG), s.Hover(s.Background(p.Fill)))
+		if on {
+			b.Style(s.Background(p.Selected))
+		}
+	} else if !on {
 		kit.HoverLift(b.Group(), t)
-		hoverInk = p.Label
 	}
 	b.Children(func() {
-		if label == "Practice" {
+		if expanded {
+			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+				ui.Icon(shape).Style(s.FontSize(17), s.TextColor(ink))
+				text := ui.Text(name).Style(s.FontSize(kit.TextBase), s.TextColor(p.Label2), s.SingleLine(true))
+				if on {
+					text.Style(s.FontWeight(600), s.TextColor(p.Label))
+				}
+			})
+		} else if label == "Practice" {
 			orb.Icon(27)
 		} else {
-			ui.Icon(shape).Style(s.FontSize(20), s.TextColor(ink), s.GroupHover(s.TextColor(hoverInk)))
+			ui.Icon(shape).Style(s.FontSize(20), s.TextColor(ink))
 		}
 	})
-	return kit.Clicked(b, "rail-"+label) && !soon
+	return kit.Clicked(b, "rail-"+label)
 }
 
 // mediaColumn is the list beside the rail in the Record mode: the search on

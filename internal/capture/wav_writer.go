@@ -115,17 +115,7 @@ func (r *Recorder) startAudioOnlyLocked(cfg Config) error {
 	if cfg.SkipLive {
 		sink.setEnabled(false)
 	}
-	sources := 0
-	if cfg.SystemAudio {
-		sources++
-	}
-	if cfg.Mic {
-		sources++
-	}
-	mix := newMixer(sources, func(pcm []float32, pts time.Duration) error {
-		if sink.paused.Load() {
-			return nil
-		}
+	mix := newMixer(func(pcm []float32, pts time.Duration) error {
 		return writer.WritePCM(pcm, pts)
 	})
 	write := mix.write
@@ -137,6 +127,7 @@ func (r *Recorder) startAudioOnlyLocked(cfg Config) error {
 		as, err := startAudioStream(true, cfg.SpeakerID, sink, write)
 		if err != nil {
 			stopAudio(audio)
+			mix.abort()
 			_ = writer.Abort()
 			sink.close()
 			return fmt.Errorf("system audio: %w", err)
@@ -147,13 +138,14 @@ func (r *Recorder) startAudioOnlyLocked(cfg Config) error {
 		as, err := startAudioStream(false, cfg.MicrophoneID, sink, write)
 		if err != nil {
 			stopAudio(audio)
+			mix.abort()
 			_ = writer.Abort()
 			sink.close()
 			return fmt.Errorf("microphone: %w", err)
 		}
 		audio = append(audio, as)
 	}
-	_, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(context.Background())
 	sess := &session{
 		file:    file,
 		started: time.Now(),
@@ -163,6 +155,7 @@ func (r *Recorder) startAudioOnlyLocked(cfg Config) error {
 		cancel:  cancel,
 		sink:    sink,
 	}
+	sess.watchAudio(ctx)
 	r.current = sess
 	StateChanged.Broadcast(State{Recording: true, StartedAt: sess.started})
 	return nil

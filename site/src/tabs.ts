@@ -21,7 +21,10 @@ export function initTabs() {
         const on = i === index;
         tab.setAttribute("aria-selected", String(on));
         tab.tabIndex = on ? 0 : -1;
-        if (on && focus) tab.focus();
+        if (on && focus) {
+          tab.focus();
+          tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+        }
       });
       panels.forEach((panel, i) => {
         const on = i === index;

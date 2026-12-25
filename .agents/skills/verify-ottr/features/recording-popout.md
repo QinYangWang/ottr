@@ -5,6 +5,8 @@
 - Record a window and stop automatically when that window closes.
 - Keep recording controls usable while Settings owns the main pane.
 - Save playable video, a poster and a library row.
+- Mix system audio and microphone on one active wall clock so silent loopback
+  gaps do not stall or drift the recording (ADR-0006).
 - Pop live captions out, keep their scroll independent from the recorder, and
   preserve manual reading position when new lines arrive.
 
@@ -24,6 +26,15 @@ Ottr state.
 Run the focused native tests for pop-out independence and follow-latest
 behavior. The dual-view test lays out different viewport heights alternately;
 the motion tests advance real MyGo frames and inject wheel input.
+
+For audio clock and source-loss behavior run `go test -race ./internal/capture
+-run 'TestMixer|TestAudioCapture'`. `TestDarwinAudioDevicesAndSystemLoopback`
+checks real system loopback on macOS (Process Tap via `audiocapture` when
+available, SCK fallback otherwise). `OTTR_REAL_AUDIO=1 go test ./internal/capture
+-run TestRealSystemAudioRecordingWallClock` records 2.5 s of real display +
+loopback and checks MP4 track presence and wall-clock duration. Simultaneous
+multi-source audibility and Windows loopback formats still need a real-device
+check.
 
 ## Gotchas
 

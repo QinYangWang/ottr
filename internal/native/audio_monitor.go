@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ottr/internal/capture"
+	"ottr/internal/native/kit"
 )
 
 // audioMeterFrame is the shortest gap between two frames the level meters ask
@@ -189,7 +190,7 @@ func (a *App) stopAudioMonitor(m *audioMonitor) {
 // narrow window. Empty histories and disabled endpoints stay flat; no motion
 // is invented.
 func (a *App) audioWaveforms(t *ui.Theme, stacked bool) {
-	group := ui.Row().Style(s.Width(s.Fill), s.Gap(24), s.NoShrink(true))
+	group := ui.Row().Style(s.Width(s.Fill), s.Gap(20), s.NoShrink(true), s.Padding(6, 14), s.Radius(kit.RadiusCard), s.Background(pal(t).Grouped), s.Align(s.Center))
 	if stacked {
 		group = ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.NoShrink(true))
 	}
@@ -230,6 +231,7 @@ func (a *App) audioWaveform(t *ui.Theme, label string, device capture.AudioDevic
 			ink = p.Label4
 		}
 		ui.Icon(icon).Style(s.FontSize(20), s.TextColor(ink), s.NoShrink(true))
+		ui.Text(a.tr(label)).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(p.Label2), s.NoShrink(true), s.SingleLine(true))
 		level := float32(0)
 		for i := max(len(m.levels)-3, 0); i < len(m.levels); i++ {
 			level = max(level, min(max(m.levels[i], 0), 1))
@@ -237,11 +239,11 @@ func (a *App) audioWaveform(t *ui.Theme, label string, device capture.AudioDevic
 		// Square-root scaling, with headroom taken out, keeps quiet speech
 		// visible without changing the measurement.
 		shown := min(1, 1.6*float32(math.Sqrt(float64(level))))
-		track := p.Fill
-		ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Height(16)).Draw(func(pt *ui.Painter, r ui.Rect) {
-			pt.Fill(r, track, r.H/2)
+		ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Height(14)).Draw(func(pt *ui.Painter, r ui.Rect) {
+			bar := ui.Rect{X: r.X, Y: r.Y + 4, W: r.W, H: 6}
+			pt.Fill(bar, p.Label.Alpha(0.10), 3)
 			if shown > 0.005 && device.ID != "" {
-				pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: max(r.W*shown, r.H), H: r.H}, p.Accent, r.H/2)
+				pt.Fill(ui.Rect{X: bar.X, Y: bar.Y, W: max(bar.W*shown, bar.H), H: bar.H}, p.Accent, 3)
 			}
 		})
 	})

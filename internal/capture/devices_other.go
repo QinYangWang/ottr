@@ -2,8 +2,17 @@
 
 package capture
 
-import "errors"
+import (
+	"fmt"
 
-func audioDevices() ([]AudioDevice, []AudioDevice, error) {
-	return nil, nil, errors.New("audio capture is not implemented on this platform yet (Phase 6)")
+	"github.com/egoist/mygo/plugins/audiocapture"
+)
+
+func audioDevices() (speakers, microphones []AudioDevice, err error) {
+	devices, err := audiocapture.Devices()
+	if err != nil {
+		return nil, nil, fmt.Errorf("enumerate audio devices: %w", err)
+	}
+	speakers, microphones, _ = audioDevicesFromPlugin(devices)
+	return speakers, microphones, nil
 }

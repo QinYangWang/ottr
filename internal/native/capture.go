@@ -130,7 +130,7 @@ func (a *App) recorderBar(t *ui.Theme, layout string) {
 		})
 		return
 	}
-	ui.Row().Style(s.Width(s.Fill), s.Height(56), s.NoShrink(true), s.Padding(0, 16), s.Gap(8), s.Align(s.Center)).DragWindow().
+	ui.Row().Style(s.Width(s.Fill), s.Height(60), s.NoShrink(true), s.Padding(0, 18), s.Gap(10), s.Align(s.Center), s.Background(pal(t).Window), s.BorderColor(pal(t).Separator), s.BorderWidth(0, 0, 1, 0)).DragWindow().
 		Children(func() {
 			a.recorderClock(t)
 			ui.Spacer()
@@ -157,7 +157,7 @@ func (a *App) recorderClock(t *ui.Theme) {
 		} else {
 			mark.Style(s.BorderWidth(1.5), s.BorderColor(ink))
 		}
-		clock := ui.Text(fmtClock(ms)).Style(s.FontSize(15), s.FontWeight(600), s.FontFeatures("tnum"), s.SingleLine(true))
+		clock := ui.Text(fmtClock(ms)).Style(s.FontSize(20), s.FontWeight(600), s.LetterSpacing(-0.4), s.FontFeatures("tnum"), s.SingleLine(true))
 		if a.recording {
 			clock.Style(s.TextColor(p.Label))
 		} else {
@@ -176,15 +176,14 @@ func (a *App) recorderClock(t *ui.Theme) {
 // camera, and the captions panel. What a running recording cannot change is
 // disabled and says so.
 func (a *App) recorderMenus(t *ui.Theme) {
-	p := pal(t)
 	locked := ""
 	if a.recording || a.busy {
 		locked = a.tr("Can't change while recording")
 	}
 	divider := func() {
-		ui.Box().Style(s.Width(1), s.Height(20), s.Margin(0, 4), s.NoShrink(true), s.Background(p.Separator2))
+		ui.Box().Style(s.Width(6), s.Height(4), s.NoShrink(true))
 	}
-	ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+	ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 		displays := a.sourcesOfKind("display")
 		if len(displays) == 0 {
 			displays = a.sourcesOfKind("screen")
@@ -220,7 +219,7 @@ func (a *App) barButton(t *ui.Theme, icon iconPair, label, detail string, on boo
 	if reason != "" {
 		tip += " · " + reason
 	}
-	b := kit.ButtonShell(name).Tooltip(tip).Style(s.Width(36), s.Height(36))
+	b := kit.ButtonShell(name).Tooltip(tip).Style(s.Width(36), s.Height(36), s.Radius(kit.RadiusControl))
 	shape, ink := icon.outline, p.Label2
 	if on {
 		shape, ink = icon.filled, p.Accent
@@ -236,7 +235,7 @@ func (a *App) barButton(t *ui.Theme, icon iconPair, label, detail string, on boo
 		}
 	}
 	b.Children(func() {
-		ui.Icon(shape).Style(s.FontSize(20), s.TextColor(ink), s.GroupHover(s.TextColor(hoverInk)))
+		ui.Icon(shape).Style(s.FontSize(18), s.TextColor(ink), s.GroupHover(s.TextColor(hoverInk)))
 	})
 	return b
 }
@@ -310,9 +309,9 @@ func (a *App) recordAction(t *ui.Theme) {
 	case a.busy:
 		name, text = a.tr("Starting…"), a.tr("Starting…")
 	}
-	b := kit.ButtonShell(name).Tooltip("").Style(s.Height(34)).Style(s.Padding(0, 14, 0, 12)).Style(s.Margin(0, 0, 0, 6)).
+	b := kit.ButtonShell(name).Tooltip("").Style(s.Height(34)).Style(s.Padding(0, 15, 0, 13)).Style(s.Margin(0, 0, 0, 6)).Style(s.Radius(kit.RadiusControl)).
 		Disabled(a.busy)
-	fill, border, ink, mark := s.Hex("#FFFFFF"), p.Separator2, s.Hex("#1A1A1A"), p.Red
+	fill, border, ink, mark := p.Btn, p.Btn, s.Hex("#FFFFFF"), s.Hex("#FFFFFF")
 	if a.recording {
 		fill, border, ink, mark = p.RedBtn, p.RedBtn, onMedia(), onMedia()
 	}
@@ -389,7 +388,7 @@ func (a *App) stage(t *ui.Theme, fill bool) {
 	} else if detail := a.sourceDetail(); detail != "" {
 		label += " · " + strings.ReplaceAll(detail, "x", "×")
 	}
-	box := ui.Column().Label(name).Style(s.Width(s.Fill), s.MinWidth(0), s.Radius(kit.RadiusCard), s.Overflow(s.Clip), s.Background(p.Media))
+	box := ui.Column().Label(name).Style(s.Width(s.Fill), s.MinWidth(0), s.Radius(kit.RadiusCard), s.Overflow(s.Clip), s.Background(p.Media), s.BorderWidth(1), s.BorderColor(p.Separator2))
 	if fill {
 		box.Style(s.Grow(1), s.MinHeight(0))
 	} else {
@@ -431,10 +430,10 @@ func (a *App) stage(t *ui.Theme, fill bool) {
 				})
 			})
 		}
-		tag := ui.Row().Style(s.Height(20), s.Padding(0, 7), s.Radius(9999), s.Background(s.RGBA(255, 255, 255, 0.92)), s.Align(s.Center))
-		tag.Style(s.Attach(s.AnchorBottomLeft, s.AnchorBottomLeft), s.Bottom(8), s.Left(8))
+		tag := ui.Row().Style(s.Height(26), s.Padding(0, 10), s.Radius(8), s.Background(s.RGBA(20, 21, 24, 0.82)), s.Align(s.Center))
+		tag.Style(s.Attach(s.AnchorBottomLeft, s.AnchorBottomLeft), s.Bottom(10), s.Left(10))
 		tag.Children(func() {
-			ui.Text(label).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(s.Hex("#121417")), s.SingleLine(true))
+			ui.Text(label).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(s.Hex("#FFFFFF")), s.SingleLine(true))
 		})
 	})
 }

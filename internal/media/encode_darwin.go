@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"log"
 	"runtime/cgo"
+	"sync"
 	"time"
 	"unsafe"
 )
@@ -28,10 +29,13 @@ func goDarwinEncodeSample(ctx C.uintptr_t, data unsafe.Pointer, length C.int, pt
 	}
 	switch v := cgo.Handle(ctx).Value().(type) {
 	case *vtH264:
-		if v.sink == nil {
+		v.mu.Lock()
+		sink := v.sink
+		v.mu.Unlock()
+		if sink == nil {
 			return 1
 		}
-		v.sink(C.GoBytes(data, length), time.Duration(pts)*100, key != 0)
+		sink(C.GoBytes(data, length), time.Duration(pts)*100, key != 0)
 		return 0
 	case sampleSink:
 		if v == nil {
@@ -45,6 +49,7 @@ func goDarwinEncodeSample(ctx C.uintptr_t, data unsafe.Pointer, length C.int, pt
 }
 
 type vtH264 struct {
+	mu            sync.Mutex // guards sink, which VideoToolbox callbacks read
 	ptr           unsafe.Pointer
 	width, height int
 	hw            bool
@@ -132,7 +137,9 @@ func (e *vtH264) close() {
 }
 
 func (e *vtH264) call(fn func(C.ot_darwin_sample_cb, C.uintptr_t, *C.char, C.int) C.int, sink sampleSink) error {
+	e.mu.Lock()
 	e.sink = sink
+	e.mu.Unlock()
 	var errbuf [512]C.char
 	if fn(C.ot_darwin_sample_cb(C.goDarwinEncodeSample), C.uintptr_t(e.handle), &errbuf[0], C.int(len(errbuf))) != 0 {
 		msg := C.GoString(&errbuf[0])

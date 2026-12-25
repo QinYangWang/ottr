@@ -24,9 +24,9 @@ func TestDarwinAudioDevicesAndSystemLoopback(t *testing.T) {
 		}
 	})
 	if err != nil {
-		t.Skipf("ScreenCaptureKit system audio unavailable on this host: %v", err)
+		t.Skipf("macOS system audio unavailable on this host: %v", err)
 	}
 	time.Sleep(250 * time.Millisecond)
 	st.stop()
-	t.Logf("ScreenCaptureKit system audio started and stopped cleanly (captured %d frames in 250ms)", gotFrames.Load())
+	t.Logf("macOS system audio started and stopped cleanly (captured %d frames in 250ms)", gotFrames.Load())
 }

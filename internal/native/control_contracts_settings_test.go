@@ -1623,16 +1623,11 @@ func settingsAndDialogContracts() []pageContract {
 		},
 		{
 			name:         "error-banner",
-			description:  "Top floating error notification banner overlaid on the Library view",
+			description:  "Inline library error message leaves the toolbar available",
 			width:        1280,
 			height:       900,
 			landmarks:    []string{"Microphone permission denied", "Dismiss"},
 			includeShell: true,
-			allowOverlap: [][2]string{
-				{"textField|Search the library", "button|Dismiss"},
-				{"button|List view", "button|Dismiss"},
-				{"button|Grid view", "button|Dismiss"},
-			},
 			setup: func(t *testing.T) (*App, *ui.Tester) {
 				a, tt := libraryGridFixture(t)
 				a.err = "Microphone permission denied"
@@ -1642,25 +1637,8 @@ func settingsAndDialogContracts() []pageContract {
 			},
 			contracts: func() map[string]controlSpec {
 				m := libraryToolbarAndItemContracts()
-				// The floating error banner overlays the top toolbar (Search/List view/Grid view)
-				// until dismissed; those underlying controls are verified on library-grid/library-list.
-				m["textField|Search the library"] = controlSpec{
-					purpose:    "Library search input (underneath floating error banner)",
-					acceptance: "Present and visible beneath banner",
-					verify:     verifyClickSafe(),
-				}
-				m["button|List view"] = controlSpec{
-					purpose:    "List view toggle (underneath floating error banner)",
-					acceptance: "Present and visible beneath banner",
-					verify:     verifyClickSafe(),
-				}
-				m["button|Grid view"] = controlSpec{
-					purpose:    "Grid view toggle (underneath floating error banner)",
-					acceptance: "Present and visible beneath banner",
-					verify:     verifyClickSafe(),
-				}
 				m["button|Dismiss"] = controlSpec{
-					purpose:    "Dismiss the floating error banner",
+					purpose:    "Dismiss the inline error banner",
 					acceptance: "Clicking Dismiss clears a.err to empty string",
 					verify: func(t *testing.T, a *App, tt *ui.Tester, _ controlRef, n ui.AccessInfo) {
 						clickCenter(tt, n)

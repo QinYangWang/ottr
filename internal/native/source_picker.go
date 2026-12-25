@@ -39,9 +39,12 @@ func (a *App) stopSourceThumbs() {
 		a.sourceThumbCancel()
 		a.sourceThumbCancel = nil
 	}
+	a.sourceThumbQueue = nil
+	a.sourceThumbMode = ""
 	a.sourceThumbGen++
 	a.sourceThumbLoading = nil
 	a.sourceThumbs = nil
+	a.sourceThumbFailed = nil
 	if hadThumbs {
 		sysres.ScheduleReclaim(300 * time.Millisecond)
 	}
@@ -58,70 +61,98 @@ func (a *App) pickerSources(mode string) []capture.Source {
 	return displays
 }
 
-// loadSourceThumbs captures a single 320px thumbnail snapshot sequentially for
-// each source in the active picker tab (one OS capture session at a time to
-// keep GPU/staging memory flat), reusing the live preview bitmap for the active
-// source and skipping sources already captured unless force is true.
+// loadSourceThumbs captures 320px thumbnails sequentially on one background
+// worker per picker session (one OS capture session at a time to keep GPU
+// memory flat). Periodic source refreshes only enqueue newly discovered
+// sources: they never cancel work already in flight, so slow or lower cards
+// always get their turn. force cancels the current pass and retries everything,
+// including sources whose previous capture failed.
 func (a *App) loadSourceThumbs(force bool) {
-	if a.sourceThumbCancel != nil {
+	restart := force || a.sourceThumbCancel == nil || a.sourceThumbMode != a.sourcePickerMode
+	if restart && a.sourceThumbCancel != nil {
 		a.sourceThumbCancel()
-		a.sourceThumbCancel = nil
 	}
-	a.sourceThumbGen++
-	gen := a.sourceThumbGen
+	if a.Preview == nil {
+		if restart {
+			a.sourceThumbCancel = nil
+			a.sourceThumbQueue = nil
+		}
+		a.sourceThumbLoading = nil
+		return
+	}
 
-	if force || a.sourceThumbs == nil {
-		a.sourceThumbs = make(map[string]*ui.Bitmap)
-	}
-	if a.sourceID != "" && a.preview != nil {
-		a.sourceThumbs[a.sourceID] = a.preview
+	if restart {
+		ctx, cancel := context.WithCancel(context.Background())
+		queue := make(chan string, 512)
+		a.sourceThumbCancel = cancel
+		a.sourceThumbQueue = queue
+		a.sourceThumbMode = a.sourcePickerMode
+		a.sourceThumbGen++
+		gen := a.sourceThumbGen
+		if force || a.sourceThumbs == nil {
+			a.sourceThumbs = make(map[string]*ui.Bitmap)
+		}
+		if force || a.sourceThumbFailed == nil {
+			a.sourceThumbFailed = make(map[string]bool)
+		}
+		a.sourceThumbLoading = make(map[string]bool)
+
+		previewer := a.Preview
+		go func() {
+			defer cancel()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case id := <-queue:
+					if id == "" || ctx.Err() != nil {
+						continue
+					}
+					img, err := previewer.CaptureSnapshot(ctx, id, 320)
+					a.update(func() {
+						if gen != a.sourceThumbGen {
+							return
+						}
+						delete(a.sourceThumbLoading, id)
+						if ctx.Err() != nil {
+							return
+						}
+						if err == nil && img != nil {
+							if a.sourceThumbs == nil {
+								a.sourceThumbs = make(map[string]*ui.Bitmap)
+							}
+							a.sourceThumbs[id] = ui.NewBitmap(img)
+							delete(a.sourceThumbFailed, id)
+						} else {
+							if a.sourceThumbFailed == nil {
+								a.sourceThumbFailed = make(map[string]bool)
+							}
+							a.sourceThumbFailed[id] = true
+						}
+					})
+				}
+			}
+		}()
 	}
 
 	sources := a.pickerSources(a.sourcePickerMode)
-	if a.Preview == nil || len(sources) == 0 {
-		a.sourceThumbLoading = nil
-		return
-	}
-
-	var pending []capture.Source
-	a.sourceThumbLoading = make(map[string]bool)
 	for _, src := range sources {
-		if !force && a.sourceThumbs[src.ID] != nil {
+		if !force && (a.sourceThumbs[src.ID] != nil || a.sourceThumbFailed[src.ID] || a.sourceThumbLoading[src.ID]) {
 			continue
 		}
-		a.sourceThumbLoading[src.ID] = true
-		pending = append(pending, src)
-	}
-	if len(pending) == 0 {
-		a.sourceThumbLoading = nil
-		return
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	a.sourceThumbCancel = cancel
-	previewer := a.Preview
-
-	go func() {
-		defer cancel()
-		for _, src := range pending {
-			if ctx.Err() != nil {
-				return
-			}
-			img, err := previewer.CaptureSnapshot(ctx, src.ID, 320)
-			a.update(func() {
-				if gen != a.sourceThumbGen || !a.sourcePickerOpen {
-					return
-				}
-				delete(a.sourceThumbLoading, src.ID)
-				if err == nil && img != nil {
-					if a.sourceThumbs == nil {
-						a.sourceThumbs = make(map[string]*ui.Bitmap)
-					}
-					a.sourceThumbs[src.ID] = ui.NewBitmap(img)
-				}
-			})
+		if a.sourceThumbLoading == nil {
+			a.sourceThumbLoading = make(map[string]bool)
 		}
-	}()
+		a.sourceThumbLoading[src.ID] = true
+		select {
+		case a.sourceThumbQueue <- src.ID:
+		default:
+			// Queue capacity is far above any real window count; if a synthetic
+			// overflow ever happens, clear loading so a later refresh retries it.
+			delete(a.sourceThumbLoading, src.ID)
+		}
+	}
+
 }
 
 // sourcePickerDialog renders the standalone popup modal with live visual
@@ -138,7 +169,7 @@ func (a *App) sourcePickerDialog(t *ui.Theme) {
 		return
 	}
 	p := pal(t)
-	winW, _ := winSize()
+	winW, winH := winSize()
 	modalW := min(max(winW-64, 480), 860)
 	cols := 3
 	if modalW < 660 {
@@ -157,29 +188,25 @@ func (a *App) sourcePickerDialog(t *ui.Theme) {
 	sources := a.pickerSources(a.sourcePickerMode)
 
 	a.modal(t, &a.sourcePickerOpen, modalW, func() {
-		// Header row: title/subtitle on left, mode switcher + refresh + close on right.
 		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Start)).Children(func() {
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-				ui.Text(title).Style(s.FontSize(17), s.FontWeight(600), s.LetterSpacing(-0.2), s.TextColor(p.Label))
-				ui.Text(subtitle).Style(s.FontSize(12), s.TextColor(p.Label3))
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+				ui.Text(title).Style(s.FontSize(19), s.FontWeight(600), s.LetterSpacing(-0.3), s.TextColor(p.Label))
+				ui.Text(subtitle).Style(s.FontSize(13), s.TextColor(p.Label2))
 			})
-			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			kit.IconButton(t, iconClose, a.tr("Close"), a.closeSourcePicker)
+		})
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Height(34), s.Padding(3), s.Gap(2), s.Radius(kit.RadiusControl), s.Background(p.Fill)).Children(func() {
 				a.sourcePickerTab(t, "screen", barScreen.outline, a.tr("Screen"))
 				a.sourcePickerTab(t, "window", barWindow.outline, a.tr("Window"))
-				refreshBtn := kit.Button(t, kit.Secondary, iconRefresh, a.tr("Refresh"), false)
-				refreshBtn.OnClick(func() {
-					defer kit.Changed()
+			})
+			ui.Spacer()
+			refreshBtn := kit.Button(t, kit.Secondary, iconRefresh, a.tr("Refresh"), false)
+			refreshBtn.OnClick(func() {
+				defer kit.Changed()
 
-					a.refreshSources(true)
-					a.loadSourceThumbs(true)
-				})
-				closeBtn := kit.ButtonShell(a.tr("Close")).Style(s.Width(28), s.Height(28)).Style(s.Background(p.Fill)).Style(s.TextColor(p.Label2))
-				closeBtn.Children(func() { ui.Icon(iconClose).Style(s.FontSize(14)) })
-				closeBtn.OnClick(func() {
-					defer kit.Changed()
-
-					a.closeSourcePicker()
-				})
+				a.refreshSources(true)
+				a.loadSourceThumbs(true)
 			})
 		})
 
@@ -201,7 +228,8 @@ func (a *App) sourcePickerDialog(t *ui.Theme) {
 			thumbH = 160
 		}
 
-		kit.ScrollView("source_picker/1").Style(s.Width(s.Fill), s.MaxHeight(460)).ScrollbarStyle(kit.PopupScrollbar).Children(func() {
+		gridMaxH := min(float32(640), max(float32(220), winH-280))
+		kit.ScrollView("source_picker/1").Style(s.Width(s.Fill), s.MaxHeight(gridMaxH)).ScrollbarStyle(kit.PopupScrollbar).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(12), s.Padding(2, 16, 4, 2)).Children(func() {
 				for rowStart := 0; rowStart < len(sources); rowStart += cols {
 					ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Stretch)).Children(func() {
@@ -223,14 +251,14 @@ func (a *App) sourcePickerDialog(t *ui.Theme) {
 func (a *App) sourcePickerTab(t *ui.Theme, mode string, icon *ui.SVG, label string) {
 	p := pal(t)
 	active := a.sourcePickerMode == mode
-	b := kit.ButtonShell(label).Style(s.Height(28)).Style(s.Padding(0, 10)).Style(s.Radius(8)).Style(s.Cursor(s.CursorPointer))
+	b := kit.ButtonShell(label).Style(s.Height(s.Fill)).Style(s.Padding(0, 11)).Style(s.Radius(kit.RadiusMD)).Style(s.Cursor(s.CursorPointer))
 	ink := p.Label2
 	hoverInk := ink
 	if active {
-		b.Style(s.Background(p.AccentSoft), s.BorderWidth(1), s.BorderColor(p.Accent))
-		ink = p.AccentInk
+		kit.Raised(b.Style(s.Background(p.Raise), s.TextColor(p.Label)))
+		ink = p.Accent
 	} else {
-		b.Group().Style(s.Background(p.Fill), s.BorderWidth(1), s.BorderColor(p.Separator2), s.Hover(s.Background(p.Hover)))
+		b.Group().Style(s.Hover(s.Background(p.Hover)))
 		hoverInk = p.Label
 	}
 	b.Children(func() {
@@ -273,22 +301,32 @@ func (a *App) sourcePickerCard(t *ui.Theme, src capture.Source, thumbH float32) 
 
 	card.Children(func() {
 		// 16:9 thumbnail preview box.
-		ui.Column().Style(s.Width(s.Fill), s.Height(thumbH), s.Radius(8), s.Overflow(s.Clip), s.Background(p.Media), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		// Until a real image lands (loading or capture failed) the box uses a
+		// neutral surface and readable ink, never a black media rectangle.
+		thumbBox := ui.Column().Style(s.Width(s.Fill), s.Height(thumbH), s.Radius(8), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center))
+		if thumb != nil {
+			thumbBox.Style(s.Background(p.Media))
+		} else {
+			thumbBox.Style(s.Background(p.Cell))
+		}
+		thumbBox.Children(func() {
 			if thumb != nil {
 				ui.Image(thumb).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill)).Label(src.Name)
 			} else {
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
 					if loading {
-						spinner(t, a.tr("Loading preview"), 18).Style(s.TextColor(onMedia()))
+						spinner(t, a.tr("Loading preview"), 18).Style(s.TextColor(p.Label2))
 					} else {
 						ic := barScreen.outline
 						if src.Kind == "window" {
 							ic = barWindow.outline
 						}
-						ui.Icon(ic).Style(s.FontSize(24), s.TextColor(onMedia()), s.Opacity(0.6))
+						ui.Icon(ic).Style(s.FontSize(24), s.TextColor(p.Label2))
 					}
-					if src.Detail != "" {
-						ui.Text(src.Detail).Style(s.FontSize(11), s.TextColor(onMedia()), s.Opacity(0.6), s.SingleLine(true))
+					if loading {
+						ui.Text(a.tr("Loading preview")).Style(s.FontSize(11), s.TextColor(p.Label3), s.SingleLine(true))
+					} else {
+						ui.Text(a.tr("Preview unavailable")).Style(s.FontSize(11), s.TextColor(p.Label3), s.SingleLine(true))
 					}
 				})
 			}

@@ -1,35 +1,125 @@
 ---
 import Downloads from "@/sections/Downloads.astro";
+import Icon from "@/components/ui/Icon.astro";
 import { copy } from "@/copy";
 
 const assets = import.meta.env.BASE_URL.replace(/\/$/, "") + "/assets/";
 ---
 
-<section class="sky-band grain relative isolate overflow-hidden pt-[calc(var(--header-h)+clamp(2.25rem,6vw,5rem))] pb-[clamp(9rem,20vw,17rem)]">
-  <div class="shell relative z-10">
-    <div class="max-w-2xl">
-      <h1 class="rise text-display-xl" data-i18n="hero_title">{copy.en.hero_title}</h1>
-      <p class="rise mt-5 max-w-lg text-lead text-ink-soft" style="--i:1" data-i18n="hero_lead">{copy.en.hero_lead}</p>
-      <div class="rise mt-8" style="--i:2">
+<section class="hero-section" aria-labelledby="hero-title">
+  <div class="shell hero-grid">
+    <div class="hero-copy">
+      <div class="hero-badge rise">
+        <span class="hero-badge-dot"></span>
+        <span data-i18n="hero_badge">{copy.en.hero_badge}</span>
+      </div>
+      <h1 id="hero-title" class="rise text-display-xl" style="--i:1" data-i18n="hero_title">{copy.en.hero_title}</h1>
+      <p class="rise mt-5 max-w-xl text-lead text-ink-soft" style="--i:2" data-i18n="hero_lead">{copy.en.hero_lead}</p>
+      <div class="rise mt-7" style="--i:3">
         <Downloads />
       </div>
+      <ul class="hero-trust rise" style="--i:4">
+        <li><Icon name="tick-02" class="size-4" stroke={1.9} /><span data-i18n="hero_trust_1">{copy.en.hero_trust_1}</span></li>
+        <li><Icon name="lock" class="size-4" stroke={1.8} /><span data-i18n="hero_trust_2">{copy.en.hero_trust_2}</span></li>
+      </ul>
     </div>
+
+    <figure class="hero-visual rise" style="--i:3">
+      <img
+        id="hero-preview"
+        src={assets + "playback-hero-small.webp"}
+        srcset={assets + "playback-hero-small.webp 1280w, " + assets + "playback-hero.webp 1600w"}
+        sizes="(min-width: 1280px) 760px, (min-width: 960px) 48vw, calc(100vw - 2rem)"
+        width="1600"
+        height="1000"
+        class="hero-shot"
+        alt={copy.en.preview_alt}
+        data-i18n-alt="preview_alt"
+        fetchpriority="high"
+      />
+    </figure>
   </div>
 </section>
 
-<div class="shell relative z-10 -mt-[clamp(7rem,16vw,14rem)]">
-  <figure class="rise overflow-hidden rounded-card border border-line bg-surface shadow-2xl" style="--i:3">
-    <img
-      id="hero-preview"
-      src={assets + "playback-hero-small.webp"}
-      srcset={assets + "playback-hero-small.webp 1280w, " + assets + "playback-hero.webp 2560w"}
-      sizes="(min-width: 1200px) 1120px, calc(100vw - 2 * clamp(1rem, 0.4rem + 2.6vw, 2.5rem))"
-      width="2560"
-      height="1600"
-      class="h-auto w-full"
-      alt={copy.en.preview_alt}
-      data-i18n-alt="preview_alt"
-      fetchpriority="high"
-    />
-  </figure>
-</div>
+<style>
+  .hero-section {
+    border-bottom: 1px solid var(--line);
+    background: var(--wash);
+    padding-top: calc(var(--header-h) + clamp(2rem, 4vw, 4rem));
+    padding-bottom: clamp(3rem, 5vw, 5rem);
+  }
+
+  .hero-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
+    align-items: center;
+    gap: clamp(2.5rem, 4.5vw, 5rem);
+    max-width: calc(84rem + var(--gutter) * 2);
+  }
+
+  .hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 1.4rem;
+    padding: 0.38rem 0.75rem;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+
+  .hero-badge-dot {
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+
+  .hero-trust {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.25rem;
+    margin-top: 1.4rem;
+    color: var(--ink-soft);
+    font-size: 0.85rem;
+  }
+
+  .hero-trust li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .hero-trust :global(.icon) {
+    color: var(--accent);
+  }
+
+  .hero-visual {
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    background: var(--surface);
+    box-shadow: 0 24px 56px -24px rgb(15 23 42 / 22%), 0 8px 20px -10px rgb(15 23 42 / 10%);
+  }
+
+  .hero-shot {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: #fff;
+  }
+
+  @media (max-width: 960px) {
+    .hero-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .hero-copy {
+      max-width: 44rem;
+    }
+  }
+</style>

@@ -58,7 +58,7 @@ func (b *windowsBackend) Sources(ctx context.Context) ([]Source, error) {
 	if len(sources) == 0 {
 		return nil, fmt.Errorf("%w: no display is attached", ErrSourceGone)
 	}
-	return sources, nil
+	return OrderSources(sources), nil
 }
 
 func (b *windowsBackend) Open(ctx context.Context, cfg StreamConfig) (Stream, error) {
@@ -137,7 +137,8 @@ func (b *windowsBackend) Close() error { return nil }
 
 // wgcStream is one open WGC stream. The native callback only enqueues.
 type wgcStream struct {
-	queue    *frameQueue
+	queue *frameQueue
+	presentedTracker
 	sourceID string
 	handle   cgo.Handle
 	onTex    func(tex uintptr, width, height int, pts time.Duration)
@@ -253,6 +254,7 @@ func goWGCTexture(handle C.uintptr_t, tex unsafe.Pointer, width, height C.int, p
 					st.previewShared = mygonative.ShareTexture(uintptr(sharedHandle))
 				}
 				if st.previewShared != nil {
+					st.markPresented()
 					st.previewTex.PresentDXGI(st.previewShared, int(ow), int(oh), nil)
 					st.lastPreviewPts = int64(pts)
 				}

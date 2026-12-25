@@ -120,9 +120,7 @@ func (a *App) audioNotesPage(t *ui.Theme) {
 	}
 
 	winW, _ := winSize()
-	narrow := winW > 0 && winW < 760
-
-	if narrow {
+	if winW > 0 && winW < 760 {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.Window)).Children(func() {
 			a.audioNotesLeft(t)
 		})
@@ -130,12 +128,10 @@ func (a *App) audioNotesPage(t *ui.Theme) {
 	}
 
 	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.Window), s.Align(s.Stretch)).Children(func() {
-		// Left pane: title, audio/language controls, live transcript, waveform & transport.
 		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill), s.Background(p.Window), s.BorderColor(p.Separator), s.BorderWidth(0, 1, 0, 0)).Children(func() {
 			a.audioNotesLeft(t)
 		})
-		// Right pane: live summary & timestamped key notes.
-		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill), s.Background(p.Window)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill), s.Background(p.Grouped)).Children(func() {
 			a.audioNotesRight(t)
 		})
 	})
@@ -145,86 +141,97 @@ func (a *App) audioNotesLeft(t *ui.Theme) {
 	p := pal(t)
 	isRec := a.recording && a.audioRecording
 
-	// Top header: title + compact option strip (language, translation, audio source).
-	ui.Column().Style(s.Width(s.Fill), s.Padding(22, 24, 12, 24), s.Gap(10)).Children(func() {
-		ui.Text(a.audioTitle).Style(s.FontSize(22), s.FontWeight(700), s.LetterSpacing(-0.3), s.TextColor(p.Label))
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(24, 28, 12, 28), s.Gap(14)).Children(func() {
+		title := a.audioTitle
+		if title == "New recording" {
+			title = a.tr("New recording")
+		}
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+			ui.Text(title).Style(s.FontSize(24), s.FontWeight(650), s.LetterSpacing(-0.5), s.TextColor(p.Label), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+			status := a.tr("Ready")
+			active := false
+			if isRec {
+				status, active = a.tr("Recording"), true
+			}
+			if a.recordingPaused && isRec {
+				status = a.tr("Paused")
+			}
+			voiceStatusPill(t, status, active)
+		})
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true), s.Padding(8, 10), s.Radius(kit.RadiusCard), s.Background(p.Grouped)).Children(func() {
 			a.liveLanguageSelect(t)
 			if a.canTranslateLive() {
-				a.liveTargetSelect(t, 124)
+				a.liveTargetSelect(t, 132)
 			}
 			a.audioSourceChip(t, isRec)
 		})
 	})
 
-	// Scrolling live transcription feed.
 	live := a.liveScroll()
 	a.liveFollow(live, &a.liveFollowDetached)
 	ui.ScrollView().TrackScroll(live).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(8, 24, 16, 24), s.Gap(16)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(8, 28, 18, 28), s.Gap(16)).Children(func() {
 			if len(a.late) == 0 {
-				ui.Column().Style(s.Width(s.Fill), s.Padding(32, 0), s.Gap(8)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Padding(36, 12), s.Gap(12), s.Align(s.Center), s.Justify(s.Center), s.Radius(kit.RadiusCard), s.Background(p.Grouped)).Children(func() {
+					ui.Column().Style(s.Width(46), s.Height(46), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.Background(p.AccentSoft)).Children(func() {
+						ui.Icon(iconWaveform).Style(s.FontSize(22), s.TextColor(p.Accent))
+					})
 					msg := a.tr("Press the record button below to start audio-only transcription.")
 					if isRec {
 						msg = a.tr("Listening… spoken sentences will appear here in real time.")
 					}
-					ui.Text(msg).Style(s.FontSize(13), s.TextColor(p.Label3))
+					ui.Text(msg).Style(s.FontSize(13), s.LineHeight(1.5), s.TextColor(p.Label2), s.TextAlign(s.Center), s.MaxWidth(340))
 				})
 				return
 			}
-			// Group utterances cleanly with speaker pill + timestamp headers.
 			var lastGroupAt int64 = -60000
 			first := max(len(a.late)-liveRenderMax, 0)
 			for i, line := range a.late[first:] {
 				showHeader := i == 0 || line.at-lastGroupAt >= 20000
 				if showHeader {
 					lastGroupAt = line.at
-					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(4, 0, 0, 0)).Children(func() {
-						ui.Row().Style(s.Height(22), s.Padding(0, 8, 0, 6), s.Gap(6), s.Radius(11), s.Background(p.Fill), s.Align(s.Center)).Children(func() {
-							ui.Box().Style(s.Width(10), s.Height(10), s.Radius(5), s.Background(p.Accent.Alpha(0.75)))
-							ui.Text(a.tr("Speaker")).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(p.Label2))
-						})
-						mono(ui.Text(fmtDuration(line.at))).Style(s.FontSize(11), s.TextColor(p.Label3))
+					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(6, 0, 0, 0)).Children(func() {
+						kit.Avatar(1, "", 22)
+						ui.Text(a.tr("Speaker")).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.Label2))
+						ui.Text(fmtDuration(line.at)).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.Label3))
 					})
 				}
-				ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(4), s.Padding(0, 0, 0, 30)).Children(func() {
 					shown := a.liveShownText(line)
 					if !line.final {
-						ui.Text(shown).Style(s.FontSize(14), s.LineHeight(1.6), s.TextColor(p.Label2))
+						ui.Text(shown).Style(s.FontSize(15), s.LineHeight(1.6), s.TextColor(p.Label2))
 					} else {
-						ui.Text(shown).Style(s.FontSize(14), s.LineHeight(1.6), s.TextColor(p.Label))
+						ui.Text(shown).Style(s.FontSize(15), s.LineHeight(1.6), s.TextColor(p.Label))
 					}
 					if tr := a.liveShownTranslated(line); tr != "" {
-						ui.Text(tr).Style(s.FontSize(13), s.LineHeight(1.5), s.TextColor(p.Label2))
+						ui.Text(tr).Style(s.FontSize(14), s.LineHeight(1.5), s.TextColor(p.Label2))
 					}
 				})
 			}
 		})
 	})
 
-	// Live dotted/capsule audio waveform bar.
-	ui.Column().Style(s.Width(s.Fill), s.Padding(8, 24, 4, 24)).Children(func() {
-		a.audioWaveformStrip(t, isRec)
+	ui.Column().Style(s.Width(s.Fill), s.Padding(4, 28, 4, 28)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(4, 12), s.Radius(kit.RadiusCard), s.Background(p.Grouped)).Children(func() {
+			a.audioWaveformStrip(t, isRec)
+		})
 	})
 
-	// Bottom transport controls: elapsed time | Start/Pause pill | Stop pill.
-	ui.Row().Style(s.Width(s.Fill), s.Padding(10, 24, 20, 24), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Padding(12, 28, 20, 28), s.Align(s.Center), s.Justify(s.Center), s.Gap(10), s.BorderColor(p.Separator), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 		elapsed := int64(0)
 		if isRec {
 			elapsed = a.recordingElapsed().Milliseconds()
 		}
-		ui.Row().Style(s.Width(76), s.Align(s.Center)).Children(func() {
-			mono(ui.Text(fmtDuration(elapsed))).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.Label))
+		ui.Row().Style(s.Width(64), s.Justify(s.Start)).Children(func() {
+			ui.Text(fmtDuration(elapsed)).Style(s.FontSize(13), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.Label))
 		})
-		ui.Spacer()
 
-		// Center primary pill button: Start / Pause / Resume.
 		if !isRec {
 			startBtn := ui.ButtonBase().Key("audio-start").Label(a.tr("Start audio recording")).
-				Style(s.Width(88), s.Height(44), s.Radius(22), s.Align(s.Center), s.Justify(s.Center), s.Background(p.Accent), s.Cursor(s.CursorPointer))
-			startBtn.Style(s.Hover(s.Opacity(0.92)))
+				Style(s.Height(42), s.Padding(0, 18), s.Gap(8), s.Radius(21), s.Align(s.Center), s.Justify(s.Center), s.Background(p.Accent), s.Cursor(s.CursorPointer), s.Hover(s.Opacity(0.9)))
 			startBtn.Children(func() {
-				ui.Icon(iconMic).Style(s.FontSize(20), s.TextColor(s.Hex("#FFFFFF")))
+				ui.Icon(iconMic).Style(s.FontSize(16), s.TextColor(s.Hex("#FFFFFF")))
+				ui.Text(a.tr("Start")).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(s.Hex("#FFFFFF")))
 			})
 			startBtn.OnClick(func() {
 				defer kit.Changed()
@@ -239,10 +246,11 @@ func (a *App) audioNotesLeft(t *ui.Theme) {
 				pauseLabel = a.tr("Resume")
 			}
 			pauseBtn := ui.ButtonBase().Key("audio-pause").Label(pauseLabel).
-				Style(s.Width(88), s.Height(44), s.Radius(22), s.Align(s.Center), s.Justify(s.Center), s.Background(p.AccentSoft), s.Cursor(s.CursorPointer))
-			pauseBtn.Style(s.Hover(s.Background(p.Accent.Alpha(0.22))))
+				Style(s.Height(42), s.Padding(0, 18), s.Gap(8), s.Radius(21), s.Align(s.Center), s.Justify(s.Center), s.Background(p.AccentSoft), s.Cursor(s.CursorPointer))
+			pauseBtn.Style(s.Hover(s.Background(p.Accent.Alpha(0.18))))
 			pauseBtn.Children(func() {
-				ui.Icon(pauseIcon).Style(s.FontSize(20), s.TextColor(p.Accent))
+				ui.Icon(pauseIcon).Style(s.FontSize(16), s.TextColor(p.Accent))
+				ui.Text(pauseLabel).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.Accent))
 			})
 			pauseBtn.OnClick(func() {
 				defer kit.Changed()
@@ -253,18 +261,16 @@ func (a *App) audioNotesLeft(t *ui.Theme) {
 			})
 		}
 
-		ui.Spacer()
-
-		// Right Stop button.
 		stopBtn := ui.ButtonBase().Key("audio-stop").Label(a.tr("Stop recording")).
-			Style(s.Width(68), s.Height(44), s.Radius(22), s.Align(s.Center), s.Justify(s.Center), s.Background(p.Fill), s.Cursor(s.CursorPointer)).Disabled(!isRec)
+			Style(s.Height(42), s.Padding(0, 16), s.Gap(8), s.Radius(21), s.Align(s.Center), s.Justify(s.Center), s.Background(p.Fill), s.Cursor(s.CursorPointer)).Disabled(!isRec)
 		if !isRec {
 			stopBtn.Style(s.Opacity(0.45), s.Cursor(s.CursorDefault))
 		} else {
-			stopBtn.Style(s.Hover(s.Background(p.Hover)))
+			stopBtn.Style(s.Hover(s.Background(p.RedSoft), s.TextColor(p.RedInk)))
 		}
 		stopBtn.Children(func() {
-			ui.Box().Style(s.Width(12), s.Height(12), s.Radius(3), s.Background(p.Label))
+			ui.Box().Style(s.Width(10), s.Height(10), s.Radius(3), s.Background(p.Red))
+			ui.Text(a.tr("Stop")).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.Label))
 		})
 		stopBtn.OnClick(func() {
 			defer kit.Changed()
@@ -339,7 +345,7 @@ func (a *App) audioWaveformStrip(t *ui.Theme, recording bool) {
 			// Taper gracefully toward both ends so the center pulses most, matching the design.
 			norm := (float64(i) + 0.5) / float64(bars)
 			env := math.Sin(norm * math.Pi)
-			amp := 0.14
+			amp := 0.24
 			if recording && !a.recordingPaused {
 				wave := 0.5 + 0.5*math.Sin(float64(i)*0.55+now)
 				amp = 0.16 + float64(max(level, 0.22))*env*(0.45+0.55*wave)
@@ -348,9 +354,9 @@ func (a *App) audioWaveformStrip(t *ui.Theme, recording bool) {
 			}
 			h := max(4, float32(amp)*maxHalf*2)
 			cx := r.X + (float32(i)+0.5)*step
-			col := p.Label.Alpha(0.24)
+			col := p.Label.Alpha(0.30)
 			if recording && !a.recordingPaused && env > 0.35 {
-				col = p.Label.Alpha(0.55)
+				col = p.Accent.Alpha(0.8)
 			}
 			pt.Fill(ui.Rect{X: cx - barW/2, Y: midY - h/2, W: barW, H: h}, col, barW/2)
 		}
@@ -361,9 +367,8 @@ func (a *App) audioNotesRight(t *ui.Theme) {
 	p := pal(t)
 	isRec := a.recording && a.audioRecording
 
-	// Header: "Live summary"
-	ui.Row().Style(s.Width(s.Fill), s.Padding(22, 24, 12, 24), s.Align(s.Center)).Children(func() {
-		ui.Text(a.tr("Live summary")).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.Label))
+	ui.Row().Style(s.Width(s.Fill), s.Padding(24, 28, 14, 28), s.Align(s.Center)).Children(func() {
+		ui.Text(a.tr("Live summary")).Style(s.FontSize(20), s.FontWeight(650), s.LetterSpacing(-0.3), s.TextColor(p.Label))
 		ui.Spacer()
 		if len(a.audioNotes) > 0 {
 			kit.Button(t, kit.Secondary, nil, a.tr("Clear"), false).OnClick(func() {
@@ -374,22 +379,21 @@ func (a *App) audioNotesRight(t *ui.Theme) {
 		}
 	})
 
-	// Body: timestamped key notes + live overview / AI summary status.
 	kit.ScrollView("audio_notes/1").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(8, 24, 16, 24), s.Gap(12)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(8, 28, 16, 28), s.Gap(10)).Children(func() {
 			if len(a.audioNotes) == 0 {
-				ui.Column().Style(s.Width(s.Fill), s.Padding(48, 16), s.Gap(12), s.Align(s.Center)).Children(func() {
-					ui.Row().Style(s.Width(56), s.Height(56), s.Radius(28), s.Align(s.Center), s.Justify(s.Center), s.Background(p.AccentSoft)).Children(func() {
-						ui.Icon(iconSparkles).Style(s.FontSize(24), s.TextColor(p.Accent))
+				ui.Column().Style(s.Width(s.Fill), s.Padding(34, 26), s.Gap(14), s.Align(s.Start), s.Radius(kit.RadiusCard), s.Background(p.Cell)).Children(func() {
+					ui.Row().Style(s.Width(44), s.Height(44), s.Radius(13), s.Align(s.Center), s.Justify(s.Center), s.Background(p.AccentSoft)).Children(func() {
+						ui.Icon(iconType).Style(s.FontSize(20), s.TextColor(p.Accent))
 					})
-					ui.Text(a.tr("Live summary & key points")).Style(s.FontSize(16), s.FontWeight(600), s.TextColor(p.Label))
-					ui.Column().Style(s.Gap(6), s.Align(s.Start)).Children(func() {
+					ui.Text(a.tr("Live summary & key points")).Style(s.FontSize(17), s.FontWeight(600), s.LetterSpacing(-0.2), s.TextColor(p.Label))
+					ui.Column().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
 						a.audioBenefitRow(t, a.tr("Jot timestamped key points below while recording"))
 						a.audioBenefitRow(t, a.tr("Audio is saved cleanly to your Library when stopped"))
 						a.audioBenefitRow(t, a.tr("Generate a full AI summary anytime from the saved note"))
 					})
 					if !a.summaryReady() {
-						ui.Box().Style(s.Height(4))
+						ui.Box().Style(s.Height(2))
 						switch {
 						case a.sumCfg.Provider == summary.ProviderLocal:
 							kit.Button(t, kit.Primary, nil, a.tr("Download a local Qwen model"), false).OnClick(func() {
@@ -406,16 +410,18 @@ func (a *App) audioNotesRight(t *ui.Theme) {
 									a.useSummaryProvider(summary.ProviderLocal)
 								})
 							} else {
-								kit.Button(t, kit.Primary, nil, a.tr("Connect an AI provider"), false).OnClick(func() {
-									defer kit.Changed()
+								ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+									kit.Button(t, kit.Primary, nil, a.tr("Connect an AI provider"), false).OnClick(func() {
+										defer kit.Changed()
 
-									a.openCustomForm()
-								})
-								kit.Button(t, kit.Secondary, nil, a.tr("Download a local Qwen model"), false).OnClick(func() {
-									defer kit.Changed()
+										a.openCustomForm()
+									})
+									kit.Button(t, kit.Secondary, nil, a.tr("Download a local Qwen model"), false).OnClick(func() {
+										defer kit.Changed()
 
-									a.settingsTab = tabTranslate
-									a.openSettings()
+										a.settingsTab = tabTranslate
+										a.openSettings()
+									})
 								})
 							}
 						}
@@ -424,18 +430,19 @@ func (a *App) audioNotesRight(t *ui.Theme) {
 				return
 			}
 			for i, note := range a.audioNotes {
-				ui.Row().Key(i).Style(s.Width(s.Fill), s.Padding(10, 14), s.Gap(10), s.Radius(kit.RadiusCard), s.BorderWidth(1), s.BorderColor(p.Separator), s.Background(p.Cell), s.Align(s.Start)).Children(func() {
-					mono(ui.Text(fmtDuration(note.atMs))).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(p.Accent), s.Padding(2, 0, 0, 0))
+				ui.Row().Key(i).Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(12), s.Radius(kit.RadiusCard), s.Background(p.Cell), s.Align(s.Start)).Children(func() {
+					ui.Row().Style(s.Padding(3, 7), s.Radius(6), s.Background(p.AccentSoft)).Children(func() {
+						ui.Text(fmtDuration(note.atMs)).Style(s.FontSize(11), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.Accent))
+					})
 					ui.Text(note.text).Style(s.FontSize(13), s.LineHeight(1.5), s.TextColor(p.Label), s.Grow(1), s.MinWidth(0))
 				})
 			}
 		})
 	})
 
-	// Bottom pinned key-point input box ("Jot a key point…").
-	ui.Row().Style(s.Width(s.Fill), s.Padding(12, 24, 20, 24), s.Justify(s.Center)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.MaxWidth(420), s.Height(42), s.Padding(0, 12), s.Gap(8), s.Radius(12), s.BorderWidth(1), s.BorderColor(p.Separator), s.Background(p.Cell), s.Align(s.Center)).Children(func() {
-			ui.Icon(iconPencil).Style(s.FontSize(14), s.TextColor(p.Label3))
+	ui.Row().Style(s.Width(s.Fill), s.Padding(12, 28, 20, 28)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(44), s.Padding(0, 14), s.Gap(10), s.Radius(kit.RadiusControl), s.BorderWidth(1), s.BorderColor(p.Separator2), s.Background(p.Cell), s.Align(s.Center)).Children(func() {
+			ui.Icon(iconPencil).Style(s.FontSize(15), s.TextColor(p.Label3))
 			in := ui.TextInput(kit.Bound(&a.audioNoteDraft, nil))
 			in.
 				Placeholder(a.tr("Jot a key point…")).Key("audio-note-input").

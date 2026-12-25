@@ -81,7 +81,7 @@ func (a *App) settingsPage(t *ui.Theme) {
 	section := settingsSections[a.settingsTab]
 	width, _ := winSize()
 	narrow := layoutOf(width) == "narrow"
-	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Background(p.Window)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Background(p.Grouped)).Children(func() {
 		a.toolbar(t, func() {
 			toolbarTitle(t, a.tr(section.label))
 		}, func() {
@@ -92,7 +92,7 @@ func (a *App) settingsPage(t *ui.Theme) {
 				// The page starts where the title does, not centred under it;
 				// its right edge is the Close icon's, not the button's.
 				ui.Row().Style(s.Width(s.Fill), s.Padding(docPanelTop, toolbarRightIcon(), 32, a.titleInset())).Children(func() {
-					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(16)).Children(func() {
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MaxWidth(980), s.Gap(18)).Children(func() {
 						if narrow {
 							a.settingsSectionSelect(t)
 						}
@@ -371,7 +371,7 @@ func (a *App) modelRow(t *ui.Theme, offer models.Offer, first bool) {
 	row.Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text(a.tr(offer.Name)).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.Label), s.SingleLine(true))
-			mono(ui.Text(detail)).Style(s.FontSize(11), s.TextColor(p.Label3), s.SingleLine(true)).Tooltip(detail)
+			ui.Text(detail).Style(s.FontSize(11), s.TextColor(p.Label3), s.SingleLine(true)).Tooltip(detail)
 		})
 		switch {
 		case offer.Installed && a.modelDelete == offer.ID:
@@ -402,7 +402,7 @@ func (a *App) modelRow(t *ui.Theme, offer models.Offer, first bool) {
 			a.modelDeleteButton(t, offer)
 		case a.modelDLID == offer.ID:
 			meter(t, float32(a.modelDLProgress), 150)
-			mono(ui.Text(a.trf("%d%%", int(a.modelDLProgress*100)))).Style(s.FontSize(12), s.TextColor(p.Label2), s.Width(36), s.TextAlign(s.End))
+			ui.Text(a.trf("%d%%", int(a.modelDLProgress*100))).Style(s.FontFeatures("tnum"), s.FontSize(12), s.TextColor(p.Label2), s.Width(36), s.TextAlign(s.End))
 		case a.modelDLErrID == offer.ID:
 			kit.Chip(t, kit.ChipBad, a.tr("Download failed")).Tooltip(a.modelDLErr)
 			kit.Button(t, kit.Secondary, nil, a.tr("Try again"), false).OnClick(func() {
@@ -1007,7 +1007,7 @@ func (a *App) localTransModelRow(t *ui.Theme, offer translate.LocalModelOffer, f
 	row.Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text(offer.Name).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.Label), s.SingleLine(true))
-			mono(ui.Text(detail)).Style(s.FontSize(11), s.TextColor(p.Label3), s.SingleLine(true)).Tooltip(detail)
+			ui.Text(detail).Style(s.FontSize(11), s.TextColor(p.Label3), s.SingleLine(true)).Tooltip(detail)
 		})
 		switch {
 		case offer.Installed && a.localTransDelete == offer.ID:
@@ -1034,7 +1034,7 @@ func (a *App) localTransModelRow(t *ui.Theme, offer translate.LocalModelOffer, f
 			kit.DeleteButton(t, iconTrash, a.trf("Delete %s", offer.Name), func() { a.localTransDelete = offer.ID })
 		case a.localTransDLID == offer.ID:
 			meter(t, float32(a.localTransDLProgress), 150)
-			mono(ui.Text(a.trf("%d%%", int(a.localTransDLProgress*100)))).Style(s.FontSize(12), s.TextColor(p.Label2), s.Width(36), s.TextAlign(s.End))
+			ui.Text(a.trf("%d%%", int(a.localTransDLProgress*100))).Style(s.FontFeatures("tnum"), s.FontSize(12), s.TextColor(p.Label2), s.Width(36), s.TextAlign(s.End))
 		case a.localTransDLErrID == offer.ID:
 			kit.Chip(t, kit.ChipBad, a.tr("Download failed")).Tooltip(a.localTransDLErr)
 			kit.Button(t, kit.Secondary, nil, a.tr("Try again"), false).OnClick(func() {
@@ -1223,7 +1223,7 @@ func (a *App) listRow(t *ui.Theme, tile func(), name, detail string, controls fu
 		tile()
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text(name).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.Label), s.SingleLine(true))
-			mono(ui.Text(detail)).Style(s.FontSize(11), s.TextColor(p.Label3), s.SingleLine(true)).Tooltip(detail)
+			ui.Text(detail).Style(s.FontSize(11), s.TextColor(p.Label3), s.SingleLine(true)).Tooltip(detail)
 		})
 		controls()
 	})
@@ -1358,7 +1358,7 @@ func (a *App) providerCard(t *ui.Theme, id, name, detail, warning string, connec
 					}
 				})
 				if detail != "" {
-					mono(ui.Text(detail)).Style(s.FontSize(11), s.TextColor(p.Label3), s.SingleLine(true)).Tooltip(detail)
+					ui.Text(detail).Style(s.FontSize(11), s.TextColor(p.Label3), s.SingleLine(true)).Tooltip(detail)
 				}
 			})
 			if !connected {
@@ -1570,27 +1570,26 @@ func (a *App) providerDialog(t *ui.Theme) {
 	closeForm := func() { a.providerForm, a.providerFormOpen = providers.AI{}, false }
 	winW, _ := winSize()
 	a.modal(t, &a.providerFormOpen, min(460, winW-32), func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Start)).Children(func() {
-			providerTile(t, preset.ID, f.Name, 40)
-			ui.Spacer()
-			btn := kit.ButtonShell("Close").Style(s.Width(26), s.Height(26)).Style(s.Background(p.Fill)).Style(s.TextColor(p.Label2))
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(14)).Children(func() {
+			ui.Column().Style(s.Margin(2, 0, 0, 0)).Children(func() { providerTile(t, preset.ID, f.Name, 42) })
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(5)).Children(func() {
+				ui.Text(title).Style(s.FontSize(18), s.FontWeight(600), s.LetterSpacing(-0.3), s.TextColor(p.Label))
+				switch {
+				case isPreset && preset.NoKey:
+					ui.Text(a.tr("It runs on this computer, so it needs no API key.")).Style(s.FontSize(12), s.TextColor(p.Label2))
+				case isPreset && keysURL != "":
+					ui.Link(a.trf("Get a %s API key", preset.Name), keysURL).Style(s.FontSize(12), s.TextColor(p.Accent), s.Underline(false))
+				case !isPreset:
+					ui.Text(a.tr("Any API that answers as OpenAI's does: chat completions and a model list.")).Style(s.FontSize(12), s.TextColor(p.Label2))
+				}
+			})
+			btn := kit.ButtonShell("Close").Style(s.Width(28), s.Height(28)).Style(s.Background(s.Transparent)).Style(s.TextColor(p.Label2), s.Hover(s.Background(p.Fill)))
 			btn.Children(func() { ui.Icon(iconClose).Style(s.FontSize(14)) })
 			btn.OnClick(func() {
 				defer kit.Changed()
 
 				closeForm()
 			})
-		})
-		ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-			ui.Text(title).Style(s.FontSize(18), s.FontWeight(600), s.LetterSpacing(-0.2), s.TextColor(p.Label))
-			switch {
-			case isPreset && preset.NoKey:
-				ui.Text(a.tr("It runs on this computer, so it needs no API key.")).Style(s.FontSize(13), s.TextColor(p.Label3))
-			case isPreset && keysURL != "":
-				ui.Link(a.trf("Get a %s API key", preset.Name), keysURL).Style(s.FontSize(13), s.TextColor(p.Label2), s.Underline(true))
-			case !isPreset:
-				ui.Text(a.tr("Any API that answers as OpenAI's does: chat completions and a model list.")).Style(s.FontSize(13), s.TextColor(p.Label3))
-			}
 		})
 		field := func(label string, build func()) {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
@@ -1887,15 +1886,15 @@ func (a *App) settingsSectionSelect(t *ui.Theme) {
 // sections as rows. Settings closes from its toolbar.
 func (a *App) settingsSidebar(t *ui.Theme) {
 	p := pal(t)
-	ui.Column().Style(s.Width(sidebarWidth), s.NoShrink(true), s.Padding(0, 10, 10, 10), s.Background(p.Window), s.BorderColor(p.Separator), s.BorderWidth(0, 1, 0, 0)).Children(func() {
-		ui.Row().Style(s.Padding(16, 8, 6, 8)).DragWindow().Children(func() {
+	ui.Column().Style(s.Width(sidebarWidth), s.NoShrink(true), s.Padding(0, 10, 10, 10), s.Background(p.Sidebar), s.BorderColor(p.Separator), s.BorderWidth(0, 1, 0, 0)).Children(func() {
+		ui.Row().Style(s.Padding(20, 8, 10, 8)).DragWindow().Children(func() {
 			ui.Text(a.tr("Settings")).Style(s.FontSize(20), s.FontWeight(600), s.LetterSpacing(-0.3), s.TextColor(p.Label))
 		})
-		ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 			for _, pane := range settingsPanes {
 				on := a.settingsTab == pane.tab
 				row := ui.ButtonBase().Key("settings-"+pane.label).Label(a.tr(pane.label)).Role(ui.RoleTab).Checked(on).
-					Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 8), s.Gap(10), s.Radius(kit.RadiusItem), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer))
+					Style(s.Width(s.Fill), s.Height(34), s.Padding(0, 10), s.Gap(10), s.Radius(kit.RadiusItem), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer))
 				switch {
 				case on:
 					row.Style(s.Background(p.Selected))

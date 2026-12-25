@@ -163,13 +163,23 @@ func TestItemPageAlignsThePlayer(t *testing.T) {
 		if tl, ok := tt.Find("Scrub waveform"); !ok || tl.Y < player.Y+player.H {
 			t.Errorf("%dx%d: waveform timeline %+v is not under the player %+v", size[0], size[1], tl, player)
 		}
-		// Clicking a numbered timeline segment switches to Transcript, seeks
+		// Clicking a timeline segment clip switches to Transcript, seeks
 		// playback, and scrolls the transcript row into view immediately.
 		if size[0] == WideWidth && len(a.segs) >= 2 {
 			a.tab = tabSummary
 			tt.Frame()
-			if err := tt.Click("2"); err != nil {
-				t.Fatalf("failed to click timeline segment 2: %v", err)
+			wantLabel := a.tr("Seek to ") + fmtDuration(a.segs[1].StartMs)
+			scrubBox, _ := tt.Find("Scrub waveform")
+			clicked := false
+			for _, n := range tt.AccessAll() {
+				if n.Name == wantLabel && n.Role == ui.RoleButton && n.Bounds.Y > scrubBox.Y+scrubBox.H {
+					tt.ClickAt(ui.Point{X: n.Bounds.X + n.Bounds.W/2, Y: n.Bounds.Y + n.Bounds.H/2})
+					clicked = true
+					break
+				}
+			}
+			if !clicked {
+				t.Fatalf("failed to find timeline segment clip %q", wantLabel)
 			}
 			if a.tab != tabTranscript || a.scrollToSegID != 0 {
 				t.Errorf("clicking segment 2 left tab=%d scrollToSegID=%d, want tabTranscript & 0 (consumed)", a.tab, a.scrollToSegID)

@@ -450,6 +450,16 @@ func mainPageContracts() []pageContract {
 			includeShell: true,
 			setup:        emptyLibraryFixture,
 			contracts: map[string]controlSpec{
+				"button|New recording": {
+					purpose:    "Choose a recording source from the empty library",
+					acceptance: "Opens the recorder without starting capture",
+					verify: func(t *testing.T, a *App, tt *ui.Tester, _ controlRef, n ui.AccessInfo) {
+						clickCenter(tt, n)
+						if !a.recorderOpen || a.recording {
+							t.Fatalf("recorder open=%v recording=%v", a.recorderOpen, a.recording)
+						}
+					},
+				},
 				"button|Import media": {
 					purpose:    "Open the OS file picker from the empty library state",
 					acceptance: "Import media button is enabled",
@@ -540,6 +550,8 @@ func mainPageContracts() []pageContract {
 						}
 					},
 				},
+				"button|Live Subtitles": desktopRailContracts()["button|Live Subtitles"],
+				"button|Voice Note":     desktopRailContracts()["button|Voice Note"],
 				"button|Library": {
 					purpose:    "Navigate to Library via narrow bottom bar",
 					acceptance: "Clicking Library keeps library active",

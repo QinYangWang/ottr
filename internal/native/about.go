@@ -87,7 +87,7 @@ func (a *App) aboutSettings(t *ui.Theme) {
 				}
 				kit.GroupRow(t, i == 0, name, a.tr(credit.what), func() {
 					ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
-						mono(ui.Text(credit.license)).Style(s.FontSize(kit.TextSM), s.TextColor(p.Label3))
+						ui.Text(credit.license).Style(s.FontSize(kit.TextSM), s.TextColor(p.Label3))
 						ui.Link(a.tr("Website"), credit.url).Style(s.FontSize(kit.TextBase), s.TextColor(p.Label2), s.Underline(true)).
 							Label(a.trf("%s website", credit.name))
 					})

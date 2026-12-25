@@ -28,8 +28,8 @@ const (
 
 func (a *App) sessionPage(t *ui.Theme, m library.Media) {
 	p := pal(t)
-	width, _ := winSize()
-	layout := layoutOf(width)
+	width, height := winSize()
+
 	if m.SummaryStatus == "done" && !a.sumLoaded && !a.sumLoading {
 		a.loadSummary() // the chapters under the player come from it
 	}
@@ -37,24 +37,31 @@ func (a *App) sessionPage(t *ui.Theme, m library.Media) {
 	inset := a.titleInset()
 	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Background(p.Window)).Children(func() {
 		a.sessionHead(t, m)
-		if layout == "narrow" {
-			ui.Column().Style(style.NoShrink(true), style.Padding(4, 16, 12, inset), style.Gap(12)).Children(func() { a.playerStage(t, m) })
+		if width < stackPlayerBelow {
+			ui.Column().Style(style.NoShrink(true), style.Padding(4, 16, 12, inset), style.Gap(8)).Children(func() {
+				a.playerStage(t, m)
+				if width >= narrowMaxWidth && m.DurationMs > 0 && m.Source != "screenshot" {
+					timelineHeight := float32(172)
+					if height < 680 {
+						timelineHeight = 96
+					}
+					ui.Column().Style(style.Width(style.Fill), style.Height(timelineHeight)).Children(func() { a.waveformTimeline(t, m) })
+				}
+			})
 			ui.Column().Style(style.Grow(1), style.MinHeight(0), style.BorderColor(p.Separator), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 				a.docPanel(t, m)
 			})
 			return
 		}
-		panel := float32(docWidth)
-		if layout == "mid" {
-			panel = docWidthMid
-		}
+		// Give longer bilingual lines more room as the window grows.
+		panel := min(max(width*0.33, docWidthMin), 520)
 		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Padding(docPanelTop, 24, 14, inset), style.Gap(14)).Children(func() {
 				a.playerStage(t, m)
 				a.waveformTimeline(t, m)
 			})
 			ui.Column().Style(style.Width(panel), style.NoShrink(true), style.Height(style.Fill), style.MinWidth(0), style.Padding(docPanelTop, toolbarRightIcon(), 14, 0)).Children(func() {
-				ui.Column().Label(a.tr("Transcript and summary")).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0), style.Radius(kit.RadiusPanel), style.BorderWidth(1), style.BorderColor(p.Separator), style.Background(pal(t).Cell), style.Overflow(style.Clip)).Children(func() { a.docPanel(t, m) })
+				ui.Column().Label(a.tr("Transcript and summary")).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0), style.Radius(kit.RadiusPanel), style.Background(p.Cell), style.Overflow(style.Clip)).Children(func() { a.docPanel(t, m) })
 			})
 		})
 	})
@@ -62,33 +69,43 @@ func (a *App) sessionPage(t *ui.Theme, m library.Media) {
 
 // docPanelTop is the room between the item page's toolbar and both the
 // player and the document card, whose tops line up.
-const docPanelTop = 4
+const docPanelTop = 10
 
 // sessionHead is the item page's toolbar: the title (edited in place), and
 // what to do with the file — show it, export, delete — then close.
 func (a *App) sessionHead(t *ui.Theme, m library.Media) {
+	width, _ := winSize()
+	narrow := layoutOf(width) == "narrow"
 	a.toolbar(t, func() {
-		a.sessionTitle(t, m)
+		if !narrow {
+			a.sessionTitle(t, m)
+		}
 	}, func() {
 		kit.IconButton(t, iconFolderOpen, a.tr("Show the file in its folder"), func() {
 			mygo.Shell.ShowItemInFolder(m.Path)
 		})
 		if len(a.segs) > 0 {
-			kit.IconButton(t, iconShare, a.tr("Export"), func() { a.openExport(m) })
+			if width >= stackPlayerBelow {
+				kit.Button(t, kit.Primary, iconShare, a.tr("Export"), false).Style(style.Height(32), style.Radius(kit.RadiusLG), style.Padding(0, 11)).OnClick(kit.Then(func() { a.openExport(m) }))
+			} else {
+				kit.IconButton(t, iconShare, a.tr("Export"), func() { a.openExport(m) })
+			}
 		}
 		// Deleting under a running transcription would leave it writing to a
 		// record that is gone.
 		if m.TranscriptStatus != "pending" {
-			del := kit.DeleteButton(t, iconTrash, a.tr("Delete this media from the library"), func() { a.askDelete(m.ID) })
-			del.Style(style.TextColor(pal(t).Red))
+			kit.IconButton(t, iconTrash, a.tr("Delete this media from the library"), func() { a.askDelete(m.ID) }).Style(style.Hover(style.Background(pal(t).RedSoft), style.TextColor(pal(t).RedInk)))
 		}
 		kit.IconButton(t, iconCloseCircle, a.tr("Close"), a.closeDetail)
 	})
+	if narrow {
+		ui.Row().Style(style.Width(style.Fill), style.Padding(0, 16, 8, toolbarLeft()), style.NoShrink(true)).Children(func() { a.sessionTitle(t, m) })
+	}
 }
 
 // sessionTitle is the media name, edited in place.
 func (a *App) sessionTitle(t *ui.Theme, m library.Media) {
-	a.editable(t, "title-"+strconv.FormatInt(m.ID, 10), a.tr("Rename"), m.Name, 15, 700, pal(t).Label,
+	a.editable(t, "title-"+strconv.FormatInt(m.ID, 10), a.tr("Rename"), m.Name, kit.TextLG, 600, pal(t).Label,
 		func(name string) { a.saveRename(m.ID, name) })
 }
 
@@ -103,23 +120,10 @@ func (a *App) playerStage(t *ui.Theme, m library.Media) {
 // and the settings menu across the top, and the chosen tab below.
 func (a *App) docPanel(t *ui.Theme, m library.Media) {
 	p := pal(t)
-	width, _ := winSize()
-	gap, pad := float32(20), float32(20)
-	if layoutOf(width) == "mid" {
-		gap, pad = 16, 16
-	}
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0)).Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Height(54), style.NoShrink(true), style.Padding(0, 10, 0, pad), style.Gap(gap/2), style.Align(style.Center), style.BorderColor(p.Separator), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-			ui.Row().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-				tabs := []int{tabTranscript, tabSummary}
-				chosen := 0
-				if a.tab == tabSummary {
-					chosen = 1
-				}
-				if i := kit.Segmented(t, []string{a.tr("Transcript"), a.tr("Summary")}, chosen, true); i >= 0 {
-					a.tab = tabs[i]
-				}
-			})
+		ui.Row().Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(8, 8, 0, 8), style.Align(style.Center), style.BorderColor(p.Separator), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			kit.UnderlineTabs(t, []string{a.tr("Transcript"), a.tr("Summary")}, a.tab, func(i int) { a.tab = i })
+			ui.Spacer()
 			// Search and export always show, disabled while there is nothing
 			// for them; then the tab's model and language dropdowns.
 			ui.Row().Style(style.Gap(2), style.NoShrink(true), style.Align(style.Center)).Children(func() {
@@ -229,7 +233,7 @@ func (a *App) transcriptTab(t *ui.Theme, m library.Media) {
 		current = hits[min(a.segHit, len(hits)-1)]
 	}
 	kit.ScrollView("session/1").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-		ui.Column().Style(style.Padding(10, 10, 16, 10), style.Gap(2)).Children(func() {
+		ui.Column().Style(style.Padding(10, 8, 16, 8), style.Gap(3)).Children(func() {
 			for _, seg := range a.segs {
 				text := seg.Text
 				if c := corrected[seg.ID]; c != "" {
@@ -248,7 +252,7 @@ func (a *App) transcriptTab(t *ui.Theme, m library.Media) {
 			}
 		})
 		ui.Spacer()
-		mono(ui.Text(a.trf("%d lines", len(a.segs)))).Style(style.FontSize(11), style.TextColor(p.Label3))
+		ui.Text(a.trf("%d lines", len(a.segs))).Style(style.FontSize(12), style.TextColor(p.Label3))
 	})
 }
 
@@ -271,18 +275,17 @@ func (a *App) activeSegment(m library.Media) int64 {
 	return -1
 }
 
-// transcriptRow is one line: the speaker's avatar, name and time, the text,
-// and the translation under it. The line playing gets the highlighter: an
-// amber-soft fill and a 3px amber bar.
+// Keep timestamps in a fixed gutter so the original text and its
+// translation share a reading edge, even across the hour boundary.
 func (a *App) transcriptRow(t *ui.Theme, m library.Media, seg asr.Segment, text, translation string, active, currentHit bool) {
 	p := pal(t)
 	at := fmtDuration(seg.StartMs)
-	row := ui.ButtonBase().Label(a.tr("Seek to ")+at).Tooltip(a.tr("Seek to ")+at).Style(style.Width(style.Fill), style.Padding(9, 10, 9, 10), style.Radius(kit.RadiusCard), style.Cursor(style.CursorPointer))
+	row := ui.ButtonBase().Label(a.tr("Seek to ")+at).Tooltip(a.tr("Seek to ")+at).Style(style.Width(style.Fill), style.Padding(12, 10), style.Radius(kit.RadiusLG), style.Cursor(style.CursorPointer))
 	switch {
 	case active:
 		row.Style(style.Background(p.AccentSoft))
 	default:
-		row.Style(style.Hover(style.Background(p.Grouped)))
+		row.Style(style.Hover(style.Background(p.Fill)))
 	}
 	if currentHit || seg.ID == a.scrollToSegID {
 		row.ScrollIntoView(ui.ScrollIntoViewOptions{})
@@ -294,14 +297,14 @@ func (a *App) transcriptRow(t *ui.Theme, m library.Media, seg asr.Segment, text,
 		a.seekPlayback(m, time.Duration(seg.StartMs)*time.Millisecond)
 	}
 	row.Children(func() {
-		a.lineContent(t, at, text, translation, active, currentHit, seek)
+		a.lineContent(t, at, text, translation, m.DurationMs >= 3600000, active, currentHit, seek)
 	})
 	row.OnClick(seek)
 }
 
 // lineContent is a transcript line, set like a live caption: its timestamp,
 // then the text and its translation.
-func (a *App) lineContent(t *ui.Theme, at, text, translation string, active, current bool, seek func()) {
+func (a *App) lineContent(t *ui.Theme, at, text, translation string, long, active, current bool, seek func()) {
 	p := pal(t)
 	seekFromText := func(el ui.Element) {
 		// A press dragged across the text selects it, and does not seek.
@@ -322,18 +325,20 @@ func (a *App) lineContent(t *ui.Theme, at, text, translation string, active, cur
 			}
 		})
 	}
-	ui.Row().Style(style.Width(style.Fill), style.Align(style.Start)).Children(func() {
-		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
-			ui.Row().Style(style.Gap(8), style.Align(style.Center), style.MinHeight(20)).Children(func() {
-				ink := p.Label3
-				if active {
-					ink = p.AccentInk
-				}
-				ui.Text(at).Style(style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(ink))
-			})
+	gutter := float32(44)
+	if long {
+		gutter = 64
+	}
+	ink := p.Label2
+	if active {
+		ink = p.AccentInk
+	}
+	ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Start)).Children(func() {
+		ui.Text(at).Style(style.Width(gutter), style.NoShrink(true), style.Padding(1, 0), style.FontSize(12), style.FontWeight(500), style.FontFeatures("tnum"), style.TextColor(ink), style.SingleLine(true))
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(6)).Children(func() {
 			seekFromText(a.highlightedText(t, text, a.subtitleSize(), p.Label, current))
 			if translation != "" {
-				seekFromText(ui.Text(translation).Style(style.FontSize(max(a.subtitleSize()-0.5, 10)), style.TextColor(p.Label3)).Selectable())
+				seekFromText(ui.Text(translation).Style(style.FontSize(max(a.subtitleSize()-0.5, 10)), style.TextColor(p.Label2)).Selectable())
 			}
 		})
 	})
@@ -490,7 +495,7 @@ func (a *App) searchBar(t *ui.Theme, hitCount int) {
 				if hitCount == 0 {
 					count = a.tr("No matches")
 				}
-				mono(ui.Text(count)).Style(style.FontSize(12), style.TextColor(p.Label3), style.SingleLine(true), style.NoShrink(true))
+				ui.Text(count).Style(style.FontFeatures("tnum"), style.FontSize(12), style.TextColor(p.Label3), style.SingleLine(true), style.NoShrink(true))
 			}
 		})
 		kit.IconButton(t, iconArrowUp, a.tr("Previous match"), func() {
@@ -588,7 +593,7 @@ func (a *App) summaryTab(t *ui.Theme, m library.Media) {
 					kit.Label(t, a.tr("Key points"))
 					for i, point := range a.sum.KeyPoints {
 						ui.Row().Key(i).Style(style.Gap(10), style.Align(style.Start)).Children(func() {
-							mono(ui.Textf("%02d", i+1)).Style(style.FontSize(11), style.TextColor(p.Label3), style.Padding(2, 0, 0, 0), style.NoShrink(true))
+							ui.Textf("%d.", i+1).Style(style.FontFeatures("tnum"), style.FontSize(11), style.TextColor(p.Label3), style.Padding(2, 0, 0, 0), style.NoShrink(true))
 							ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 								a.highlightedText(t, point, 13, p.Label, false)
 							})
@@ -600,7 +605,7 @@ func (a *App) summaryTab(t *ui.Theme, m library.Media) {
 				ui.Column().Style(style.Gap(0)).Children(func() {
 					ui.Row().Style(style.Padding(0, 0, 8, 0)).Children(func() {
 						kit.Label(t, a.tr("Action items")).Style(style.Grow(1))
-						mono(ui.Textf("%d", len(a.sum.ActionItems))).Style(style.FontSize(11), style.TextColor(p.Label3))
+						ui.Textf("%d", len(a.sum.ActionItems)).Style(style.FontFeatures("tnum"), style.FontSize(11), style.TextColor(p.Label3))
 					})
 					for i, item := range a.sum.ActionItems {
 						ui.Row().Key(i).Style(style.Width(style.Fill), style.Padding(8, 0), style.Gap(10), style.Align(style.Center), style.BorderColor(p.Separator), style.BorderWidth(0, 0, 1, 0)).Children(func() {
@@ -641,11 +646,11 @@ func (a *App) summaryTab(t *ui.Theme, m library.Media) {
 	})
 }
 
-// numbered is a key point: its mono number and the text.
+// numbered is a key point: its number and the text.
 func numbered(t *ui.Theme, n, text string) {
 	p := pal(t)
 	ui.Row().Style(style.Gap(10), style.Align(style.Start)).Children(func() {
-		mono(ui.Text(n)).Style(style.FontSize(11), style.TextColor(p.Label3), style.Padding(2, 0, 0, 0), style.NoShrink(true))
+		ui.Text(n).Style(style.FontSize(11), style.TextColor(p.Label3), style.Padding(2, 0, 0, 0), style.NoShrink(true))
 		ui.Text(text).Style(style.FontSize(13), style.TextColor(p.Label), style.Grow(1)).Selectable()
 	})
 }
@@ -659,7 +664,7 @@ func (a *App) timedRow(t *ui.Theme, m library.Media, at int64, title, detail str
 	row.Style(style.Hover(style.Background(p.Grouped)))
 	row.Children(func() {
 		ui.Row().Style(style.Gap(12), style.Align(style.Start)).Children(func() {
-			mono(ui.Text(clock)).Style(style.FontSize(12), style.TextColor(p.AccentInk), style.Width(44), style.NoShrink(true))
+			ui.Text(clock).Style(style.FontFeatures("tnum"), style.FontSize(12), style.TextColor(p.AccentInk), style.Width(44), style.NoShrink(true))
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
 				ui.Text(title).Style(style.FontSize(13), style.TextColor(p.Label))
 				if detail != "" {
@@ -684,7 +689,7 @@ func (a *App) highlight(t *ui.Theme, m library.Media, at int64, note string) {
 	quote.Children(func() {
 		ui.Column().Style(style.Gap(6)).Children(func() {
 			ui.Text("“"+note+"”").Style(style.FontSize(13), style.TextColor(p.Label)).Selectable()
-			mono(ui.Text(clock)).Style(style.FontSize(12), style.TextColor(p.AccentInk))
+			ui.Text(clock).Style(style.FontFeatures("tnum"), style.FontSize(12), style.TextColor(p.AccentInk))
 		})
 	})
 	quote.OnClick(func() {

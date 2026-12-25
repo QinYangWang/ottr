@@ -1,65 +1,233 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import Icon from "@/components/ui/Icon.astro";
 import { copy } from "@/copy";
+
+const sections = [
+  ["local-data", "privacy_s1"],
+  ["offline-ai", "privacy_s2"],
+  ["network", "privacy_s3"],
+  ["permissions", "privacy_s4"],
+  ["telemetry", "privacy_s5"],
+  ["contact", "privacy_s6"],
+] as const;
 ---
 
-<BaseLayout title="Privacy Policy" description="Ottr privacy policy: local-first recordings, offline transcription, zero telemetry.">
-  <div class="shell section max-w-3xl">
-  <article class="doc-card" id="doc-en">
-    <h1>Privacy policy</h1>
-    <div class="updated">Last updated: December 2026</div>
-    <p>Ottr is a local-first desktop application for screen recording, offline speech recognition, live subtitles, and transcript organization. We do not operate user accounts, cloud storage, or analytics servers.</p>
-    <h2>1. Local data storage</h2>
-    <p>All screen recordings, audio files, transcripts, translations, summaries, and SQLite databases are stored exclusively on your device in folders you control.</p>
-    <h2>2. Offline speech recognition, translation, and OCR</h2>
-    <p>Speech recognition (CrispASR), local translation, proofreading and summaries (Qwen3.5 / Qwen3 via the bundled llama-server), and on-screen OCR (macOS Vision or Windows OCR) run entirely on your machine. Downloaded model files remain local. Audio, screenshots, and OCR-recognized screen text never leave your computer while using local models; images are never uploaded.</p>
-    <h2>3. Optional network requests</h2>
-    <ul>
-      <li>Downloading speech recognition, Qwen translation, and llama-server files from public repositories.</li>
-      <li>Checking GitHub Releases for signed application updates.</li>
-      <li>Sending transcript text — and, only when you explicitly enable on-screen OCR context, text recognized from your screen — to a third-party or cloud OpenAI-compatible AI provider that you configure in Settings. No screenshots or audio are uploaded by Ottr.</li>
-    </ul>
-    <h2>4. System permissions</h2>
-    <p>Ottr requests Screen Recording and Microphone permissions solely to capture displays, windows, system audio, and voice input when you start a recording or live subtitles session. When on-screen OCR is enabled for a recording, the same screen access is used locally to recognize visible text; Ottr asks for confirmation with a privacy warning before OCR starts.</p>
-    <h2>5. Zero telemetry</h2>
-    <p>Ottr collects no crash telemetry, usage analytics, advertising identifiers, or personal information.</p>
-    <h2>6. Contact</h2>
-    <p>Questions about this privacy policy can be filed at <a href="https://github.com/QinYangWang/ottr/issues" target="_blank" rel="noopener">github.com/QinYangWang/ottr/issues</a>.</p>
-  </article>
+<BaseLayout title="Privacy Policy — Ottr" description="Ottr privacy policy: local-first recordings, offline transcription, zero telemetry.">
+  <div class="privacy-page">
+    <div class="shell privacy-shell">
+      <a class="back-link" href={import.meta.env.BASE_URL}>
+        <span class="back-arrow"><Icon name="arrow-right" class="size-3.5" stroke={1.8} /></span>
+        <span data-i18n="back_home">{copy.en.back_home}</span>
+      </a>
 
-  <article class="doc-card" id="doc-zh" lang="zh-CN" hidden>
-    <h1>隐私政策</h1>
-    <div class="updated">最后更新：2026 年 12 月</div>
-    <p>Ottr 是一款本地优先的桌面应用，提供屏幕录制、离线语音识别、实时双语字幕与本地转录整理功能。我们不提供账号体系、云端存储，也不运行任何统计或遥测服务器。</p>
-    <h2>1. 本地数据存储</h2>
-    <p>所有录屏视频、音频文件、转录文本、译文、总结以及 SQLite 数据库均仅保存在你本机指定的目录中，由你完全掌控。</p>
-    <h2>2. 离线语音识别、本地翻译、摘要与本地 OCR</h2>
-    <p>语音识别（CrispASR）、本地翻译、纠错与摘要（通过内置 llama-server 运行 Qwen3.5 / Qwen3）以及本地屏幕 OCR（macOS Vision 或 Windows OCR）均完全在你的设备本地运行。下载的模型文件保留在本地；使用本地模型时，音视频、截图与 OCR 识别文字均不会离开本机，Ottr 也不会上传任何截图。</p>
-    <h2>3. 可选网络请求</h2>
-    <ul>
-      <li>你主动点击下载离线语音识别模型、Qwen 翻译模型与 llama-server 文件时。</li>
-      <li>检查 GitHub Releases 的签名应用更新时。</li>
-      <li>仅当你主动在设置中填写第三方或云端 OpenAI 兼容接口地址与 API Key，并使用在线翻译或 AI 总结时，才会向该服务商发送对应文本；仅当你额外明确开启“使用屏幕 OCR 辅助上下文”后，才会同时发送本地 OCR 识别出的屏幕文字。Ottr 不会上传截图或音频文件。</li>
-    </ul>
-    <h2>4. 系统权限说明</h2>
-    <p>Ottr 仅在你主动开启录屏、语音笔记或实时字幕时使用屏幕录制、系统音频与麦克风权限，不会在后台静默采集。开启录屏 OCR 辅助时，Ottr 会复用该屏幕权限在本机识别可见文字，并在 OCR 启动前弹出隐私警告要求你确认。</p>
-    <h2>5. 零遥测声明</h2>
-    <p>Ottr 不收集任何使用统计、设备标识、崩溃日志或个人信息。</p>
-    <h2>6. 联系方式</h2>
-    <p>如对本隐私政策有任何疑问，请在 <a href="https://github.com/QinYangWang/ottr/issues" target="_blank" rel="noopener">github.com/QinYangWang/ottr/issues</a> 提交反馈。</p>
-  </article>
-  <a class="link mt-8 inline-block" href={import.meta.env.BASE_URL} data-i18n="back_home">{copy.en.back_home}</a>
+      <div class="privacy-grid">
+        <aside class="privacy-toc" aria-label={copy.en.privacy_toc} data-i18n-label="privacy_toc">
+          <div class="toc-inner">
+            <h2 class="toc-title" data-i18n="privacy_toc">{copy.en.privacy_toc}</h2>
+            <nav class="toc-list">
+              {sections.map(([anchor, key]) => (
+                <a href={"#" + anchor} data-privacy-anchor={anchor} data-i18n={key}>{copy.en[key]}</a>
+              ))}
+            </nav>
+          </div>
+        </aside>
+
+        <div class="privacy-doc">
+          <article class="doc-card" id="doc-en">
+            <h1>Privacy policy</h1>
+            <p class="updated">Last updated: December 2026</p>
+            <p>Ottr is a local-first desktop application for screen recording, offline speech recognition, live subtitles, and transcript organization. We do not operate user accounts, cloud storage, or analytics servers.</p>
+            <h2 id="local-data">1. Local data storage</h2>
+            <p>All screen recordings, audio files, transcripts, translations, summaries, and SQLite databases are stored exclusively on your device in folders you control.</p>
+            <h2 id="offline-ai">2. Offline speech recognition, translation, and OCR</h2>
+            <p>Speech recognition (CrispASR), local translation, proofreading and summaries (Qwen3.5 / Qwen3 via the bundled llama-server), and on-screen OCR (macOS Vision or Windows OCR) run entirely on your machine. Downloaded model files remain local. Audio, screenshots, and OCR-recognized screen text never leave your computer while using local models; images are never uploaded.</p>
+            <h2 id="network">3. Optional network requests</h2>
+            <ul>
+              <li>Downloading speech recognition, Qwen translation, and llama-server files from public repositories.</li>
+              <li>Checking GitHub Releases for signed application updates.</li>
+              <li>Sending transcript text — and, only when you explicitly enable on-screen OCR context, text recognized from your screen — to a third-party or cloud OpenAI-compatible AI provider that you configure in Settings. No screenshots or audio are uploaded by Ottr.</li>
+            </ul>
+            <h2 id="permissions">4. System permissions</h2>
+            <p>Ottr requests Screen Recording and Microphone permissions solely to capture displays, windows, system audio, and voice input when you start a recording or live subtitles session. When on-screen OCR is enabled for a recording, the same screen access is used locally to recognize visible text; Ottr asks for confirmation with a privacy warning before OCR starts.</p>
+            <h2 id="telemetry">5. Zero telemetry</h2>
+            <p>Ottr collects no crash telemetry, usage analytics, advertising identifiers, or personal information.</p>
+            <h2 id="contact">6. Contact</h2>
+            <p>Questions about this privacy policy can be filed at <a href="https://github.com/QinYangWang/ottr/issues" target="_blank" rel="noopener">github.com/QinYangWang/ottr/issues</a>.</p>
+          </article>
+
+          <article class="doc-card" id="doc-zh" lang="zh-CN" hidden>
+            <h1>隐私政策</h1>
+            <p class="updated">最后更新：2026 年 12 月</p>
+            <p>Ottr 是一款本地优先的桌面应用，提供屏幕录制、离线语音识别、实时双语字幕与本地转录整理功能。我们不提供账号体系、云端存储，也不运行任何统计或遥测服务器。</p>
+            <h2 id="zh-local-data">1. 本地数据存储</h2>
+            <p>所有录屏视频、音频文件、转录文本、译文、总结以及 SQLite 数据库均仅保存在你本机指定的目录中，由你完全掌控。</p>
+            <h2 id="zh-offline-ai">2. 离线语音识别、本地翻译、摘要与本地 OCR</h2>
+            <p>语音识别（CrispASR）、本地翻译、纠错与摘要（通过内置 llama-server 运行 Qwen3.5 / Qwen3）以及本地屏幕 OCR（macOS Vision 或 Windows OCR）均完全在你的设备本地运行。下载的模型文件保留在本地；使用本地模型时，音视频、截图与 OCR 识别文字均不会离开本机，Ottr 也不会上传任何截图。</p>
+            <h2 id="zh-network">3. 可选网络请求</h2>
+            <ul>
+              <li>你主动点击下载离线语音识别模型、Qwen 翻译模型与 llama-server 文件时。</li>
+              <li>检查 GitHub Releases 的签名应用更新时。</li>
+              <li>仅当你主动在设置中填写第三方或云端 OpenAI 兼容接口地址与 API Key，并使用在线翻译或 AI 总结时，才会向该服务商发送对应文本；仅当你额外明确开启“使用屏幕 OCR 辅助上下文”后，才会同时发送本地 OCR 识别出的屏幕文字。Ottr 不会上传截图或音频文件。</li>
+            </ul>
+            <h2 id="zh-permissions">4. 系统权限说明</h2>
+            <p>Ottr 仅在你主动开启录屏、语音笔记或实时字幕时使用屏幕录制、系统音频与麦克风权限，不会在后台静默采集。开启录屏 OCR 辅助时，Ottr 会复用该屏幕权限在本机识别可见文字，并在 OCR 启动前弹出隐私警告要求你确认。</p>
+            <h2 id="zh-telemetry">5. 零遥测声明</h2>
+            <p>Ottr 不收集任何使用统计、设备标识、崩溃日志或个人信息。</p>
+            <h2 id="zh-contact">6. 联系方式</h2>
+            <p>如对本隐私政策有任何疑问，请在 <a href="https://github.com/QinYangWang/ottr/issues" target="_blank" rel="noopener">github.com/QinYangWang/ottr/issues</a> 提交反馈。</p>
+          </article>
+        </div>
+      </div>
+    </div>
   </div>
 </BaseLayout>
 
 <style>
+  .privacy-page {
+    min-height: 80vh;
+    background: var(--wash);
+    padding-block: clamp(1.75rem, 3vw, 2.75rem) clamp(4rem, 7vw, 6.5rem);
+  }
+
+  .back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-bottom: 1.5rem;
+    padding: 0.4rem 0.7rem 0.4rem 0.5rem;
+    border-radius: 0.55rem;
+    color: var(--ink-soft);
+    font-size: 0.875rem;
+    font-weight: 500;
+    transition: background-color 0.2s, color 0.2s;
+  }
+
+  .back-link:hover {
+    background: var(--card);
+    color: var(--ink);
+  }
+
+  .back-arrow {
+    display: inline-grid;
+    transform: rotate(180deg);
+    place-items: center;
+  }
+
+  .privacy-grid {
+    display: grid;
+    grid-template-columns: 14rem minmax(0, 1fr);
+    align-items: start;
+    gap: clamp(1.5rem, 3vw, 3rem);
+  }
+
+  .toc-inner {
+    position: sticky;
+    top: calc(var(--header-h) + 1.5rem);
+  }
+
+  .toc-title {
+    margin-bottom: 0.65rem;
+    padding-inline: 0.75rem;
+    color: var(--ink);
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+
+  .toc-list {
+    display: grid;
+    gap: 0.15rem;
+  }
+
+  .toc-list a {
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.55rem;
+    color: var(--ink-soft);
+    font-size: 0.875rem;
+    line-height: 1.4;
+    transition: background-color 0.2s, color 0.2s;
+  }
+
+  .toc-list a:hover {
+    background: var(--card);
+    color: var(--ink);
+  }
+
+  .doc-card {
+    max-width: 52rem;
+    padding: clamp(1.5rem, 3.5vw, 3rem);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: var(--surface);
+  }
+
   .doc-card h1 {
-    font-size: var(--text-display-md);
+    font-size: var(--text-display-lg);
     line-height: 1.1;
   }
-  .doc-card h2 { margin-top: 1.8rem; font-size: 1.15rem; font-weight: 500; }
-  .doc-card p, .doc-card ul { margin-top: 0.5rem; color: var(--ink-soft); }
-  .doc-card ul { list-style: disc; padding-inline-start: 1.25rem; }
-  .doc-card a { text-decoration: underline; overflow-wrap: anywhere; }
-  .updated { margin-block: 0.75rem 1.5rem; color: var(--muted); font-family: var(--font-mono); font-size: 0.85rem; }
+
+  .doc-card h2 {
+    margin-top: 2.1rem;
+    scroll-margin-top: calc(var(--header-h) + 1.5rem);
+    font-size: 1.15rem;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+  }
+
+  .doc-card p,
+  .doc-card ul {
+    margin-top: 0.6rem;
+    color: var(--ink-soft);
+    font-size: 0.95rem;
+    line-height: 1.75;
+  }
+
+  .doc-card ul {
+    display: grid;
+    gap: 0.4rem;
+    list-style: disc;
+    padding-inline-start: 1.25rem;
+  }
+
+  .doc-card a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-decoration-color: var(--accent-line);
+    text-underline-offset: 0.2em;
+    overflow-wrap: anywhere;
+  }
+
+  .updated {
+    margin-block: 0.75rem 1.5rem;
+    color: var(--ink-soft);
+    font-size: 0.85rem;
+  }
+
+  @media (max-width: 900px) {
+    .privacy-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .toc-inner {
+      position: static;
+      padding: 0.9rem;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--surface);
+    }
+
+    .toc-title {
+      padding-inline: 0.4rem;
+      margin-bottom: 0.4rem;
+    }
+
+    .toc-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .toc-list a {
+      padding: 0.45rem 0.4rem;
+      font-size: 0.82rem;
+    }
+  }
 </style>

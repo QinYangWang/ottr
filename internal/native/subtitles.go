@@ -415,7 +415,7 @@ func (a *App) subtitlesPage(t *ui.Theme) {
 	p := pal(t)
 	width, _ := winSize()
 	layout := layoutOf(width)
-	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Background(p.Window)).Children(func() {
+	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Background(p.Grouped)).Children(func() {
 		a.toolbar(t, func() {
 			if layout != "narrow" {
 				toolbarTitle(t, a.tr("Live Subtitles"))
@@ -493,7 +493,7 @@ func (a *App) subtitlePreview(t *ui.Theme) {
 	if !a.subtitling && len(lines) == 0 {
 		lines = []subtitlePair{{"月にはね、うさぎがいるんだって。", a.tr("They say there's a rabbit living on the moon.")}}
 	}
-	preview := ui.Column().Label(a.tr("Overlay preview")).Style(style.Width(style.Fill), style.MinHeight(200), style.NoShrink(true), style.Radius(kit.RadiusPanel), style.Overflow(style.Clip), style.Justify(style.End), style.Align(style.Center), style.Padding(46, 16, 24, 16)).Draw(func(p *ui.Painter, r ui.Rect) {
+	preview := ui.Column().Label(a.tr("Overlay preview")).Style(style.Width(style.Fill), style.MinHeight(230), style.NoShrink(true), style.Radius(kit.RadiusPanel), style.Overflow(style.Clip), style.BorderWidth(1), style.BorderColor(pal(t).Separator), style.Justify(style.End), style.Align(style.Center), style.Padding(46, 16, 28, 16)).Draw(func(p *ui.Painter, r ui.Rect) {
 		a.subtitleASCII.drawOttrASCII(p, r, kit.RadiusPanel, asciiModeSubtitles, t.Dark)
 	})
 
@@ -659,7 +659,7 @@ func (a *App) subtitleTextGroup(t *ui.Theme, narrow bool) {
 				if changed {
 					a.setSubtitleSize(float32(value))
 				}
-				mono(ui.Text(a.trf("%d px", int(a.subSize)))).Style(style.FontSize(12), style.TextColor(p.Label2), style.MinWidth(56), style.NoShrink(true), style.SingleLine(true), style.TextAlign(style.End))
+				ui.Text(a.trf("%d px", int(a.subSize))).Style(style.FontFeatures("tnum"), style.FontSize(12), style.TextColor(p.Label2), style.MinWidth(56), style.NoShrink(true), style.SingleLine(true), style.TextAlign(style.End))
 			})
 		})
 		for _, translation := range []bool{false, true} {
